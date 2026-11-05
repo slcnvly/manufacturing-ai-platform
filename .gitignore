@@ -1,0 +1,24 @@
+# 환경변수 파일 (실제 값은 커밋하지 않는다. 예시는 .env.example)
+.env
+
+# Python 가상환경과 캐시
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node.js
+node_modules/
+
+# 빌드 결과물
+dist/
+*.tsbuildinfo
+
+# 편집기/OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

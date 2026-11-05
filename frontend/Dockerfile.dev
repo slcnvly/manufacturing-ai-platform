@@ -1,0 +1,21 @@
+# 개발용 이미지(운영용 아님). 소스(/app)는 docker-compose.yml에서 bind mount로 연결한다.
+# Node.js 버전은 frontend/.nvmrc와 같게 유지한다.
+FROM node:26-slim
+
+# 컨테이너 사용자(node)를 호스트 사용자와 같은 UID/GID로 바꾼다.
+# bind mount(/app, node_modules 포함)에 생기는 파일이 root 소유가 되지 않게 하기 위함.
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+RUN groupmod --non-unique --gid "${HOST_GID}" node \
+    && usermod --non-unique --uid "${HOST_UID}" --gid "${HOST_GID}" node \
+    && mkdir -p /app \
+    && chown node:node /app
+
+ENV npm_config_update_notifier=false \
+    npm_config_fund=false \
+    npm_config_audit=false
+
+USER node
+WORKDIR /app
+
+# 의존성 설치(npm ci)와 개발 서버 실행은 docker-compose.yml의 command에서 한다.

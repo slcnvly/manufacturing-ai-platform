@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # CI 전용 더미 값(실제 비밀값 아님)
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: cipassword
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci -d app_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      # 테스트는 TEST_DATABASE_URL만 사용한다(이름이 _test로 끝나는 services DB).
+      TEST_DATABASE_URL: postgresql+psycopg://ci:cipassword@localhost:5432/app_test
+      # 설정이 DATABASE_URL을 필수로 요구하므로 더미 값을 둔다(접속하지 않음, _test 아님).
+      # 테스트 시작 시 안전장치 검사 후 TEST_DATABASE_URL 값으로 덮어써진다.
+      DATABASE_URL: postgresql+psycopg://ci:cipassword@localhost:5432/app_ci
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@v7
+        with:
+          # backend/Dockerfile.dev의 uv 이미지 버전과 같게 유지한다.
+          version: "0.13.7"
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy app tests alembic
+      # 테스트 DB migration은 pytest fixture(Alembic Python API)에서만 수행한다.
+      - run: uv run --locked pytest
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  compose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # 실제 .env나 GitHub Secrets 없이 .env.example만으로 통과해야 한다.
+      - run: docker compose --env-file .env.example config -q
+      - run: docker compose --env-file .env.example build
