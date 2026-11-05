@@ -97,6 +97,10 @@ docker compose exec frontend npm run build
 - **포트 충돌** (`port is already allocated`): `.env`의 `DB_HOST_PORT`, `DB_TEST_HOST_PORT`, `BACKEND_HOST_PORT`, `FRONTEND_HOST_PORT`를 비어 있는 포트로 바꾸세요.
 - **파일을 고쳐도 반영이 안 됨**: `.env`에서 `USE_POLLING=true`로 바꾸고 `docker compose up -d`로 다시 시작하세요(Vite와 uvicorn 모두 polling 사용). 저장소가 `/mnt/c` 아래에 있지 않은지도 확인하세요.
 - **root 소유 파일이 생기거나 권한 오류**: `.env`의 `HOST_UID`/`HOST_GID`가 `id -u`/`id -g`와 같은지 확인하고, 바꿨다면 `docker compose up --build`로 이미지를 다시 만드세요.
+- **같은 저장소를 여러 폴더에서 띄울 때**: `docker-compose.yml`에 프로젝트 이름(`name: manufacturing-ai-platform`)이 고정되어 있습니다.
+  다른 폴더에 clone해 `-p` 없이 띄우면 컨테이너와 개발 DB(`pgdata`)를 원래 것과 **공유**합니다.
+  한 PC에서는 하나만 띄우고, 검증용으로 따로 띄울 때는 다른 프로젝트 이름을 주세요.
+  (예: `docker compose -p skeleton-check up --build -d`. 이후 exec 등 모든 명령에도 같은 `-p`를 붙입니다.)
 - **개발 DB를 초기 상태로 되돌리기**: 개발 DB 데이터는 named volume `pgdata`에 있습니다.
   > ⚠️ `docker compose down -v`는 개발 DB 데이터를 **모두 삭제**합니다. 평소에는 사용하지 마세요.
   > 정말 초기화가 필요할 때만, 데이터가 지워진다는 것을 이해한 뒤 사용하세요.
