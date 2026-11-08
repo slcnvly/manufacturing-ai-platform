@@ -1,61 +1,55 @@
-import { useEffect, useState } from 'react'
+import { Result } from 'antd'
+import type { ComponentType } from 'react'
+import { Navigate, Route, Routes } from 'react-router'
+import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
+import { useMe } from './auth/context'
+import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
+import { AppLayout } from './layout/AppLayout'
+import { AuditLogsPage } from './pages/AuditLogsPage'
+import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { LoginPage } from './pages/LoginPage'
+import { PlaceholderPage } from './pages/PlaceholderPage'
+import { UsersPage } from './pages/UsersPage'
 
-type HealthState = 'loading' | 'ok' | 'error'
-
-const LABELS: Record<HealthState, string> = {
-  loading: '확인 중…',
-  ok: '정상',
-  error: '실패',
+// 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
+const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
+  'ADM-01': UsersPage,
+  'ADM-02': AuditLogsPage,
 }
 
-function isHealthyBody(body: unknown): boolean {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    'status' in body &&
-    body.status === 'ok' &&
-    'database' in body &&
-    body.database === 'ok'
-  )
-}
-
-// 백엔드 주소를 하드코딩하지 않고 상대 경로만 호출한다(Vite proxy가 전달).
-// 네트워크 오류와 503(또는 그 밖의 비정상 응답)은 모두 '실패'로 처리한다.
-async function fetchHealth(signal: AbortSignal): Promise<HealthState> {
-  try {
-    const response = await fetch('/api/health', { signal })
-    if (!response.ok) {
-      return 'error'
-    }
-    const body: unknown = await response.json()
-    return isHealthyBody(body) ? 'ok' : 'error'
-  } catch {
-    return 'error'
+function FeatureRoute({ feature }: { feature: Feature }) {
+  const me = useMe()
+  if (me.permissions[menuCodeOf(feature)] === undefined) {
+    return <Result status="403" title="이 기능을 사용할 권한이 없습니다." />
   }
+  const Page = IMPLEMENTED[feature.id]
+  return Page ? <Page /> : <PlaceholderPage feature={feature} />
+}
+
+function HomeRedirect() {
+  const me = useMe()
+  const first = MENU_GROUPS.find((g) => me.permissions[g.code] !== undefined)?.features[0]
+  if (!first) {
+    return <Result status="403" title="사용할 수 있는 메뉴가 없습니다." />
+  }
+  return <Navigate to={first.path} replace />
 }
 
 function App() {
-  const [state, setState] = useState<HealthState>('loading')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetchHealth(controller.signal).then((result) => {
-      if (!controller.signal.aborted) {
-        setState(result)
-      }
-    })
-    return () => {
-      controller.abort()
-    }
-  }, [])
-
   return (
-    <main style={{ fontFamily: 'sans-serif', padding: '2rem' }}>
-      <h1>시스템 상태</h1>
-      <p data-testid="health-status">
-        API / 데이터베이스: <strong>{LABELS[state]}</strong>
-      </p>
-    </main>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<RequireAuth />}>
+        <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
+        <Route element={<AppLayout />}>
+          <Route index element={<HomeRedirect />} />
+          {FEATURES.map((feature) => (
+            <Route key={feature.id} path={feature.path} element={<FeatureRoute feature={feature} />} />
+          ))}
+          <Route path="*" element={<Result status="404" title="페이지를 찾을 수 없습니다." />} />
+        </Route>
+      </Route>
+    </Routes>
   )
 }
 
