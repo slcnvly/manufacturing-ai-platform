@@ -23,7 +23,7 @@ from app.config import Settings, get_settings
 from app.db import get_engine
 from app.models import User
 from app.permissions import ADMIN_ROLE
-from app.security import PasswordPolicyError, hash_password
+from app.security import PasswordPolicyError, hash_password, normalize_password
 from app.user_ops import revoke_sessions, set_password
 
 GetPass = Callable[[str], str]
@@ -36,7 +36,8 @@ class CliError(Exception):
 def _read_new_password(getpass_fn: GetPass, settings: Settings) -> str:
     first = getpass_fn("새 비밀번호: ")
     second = getpass_fn("새 비밀번호 확인: ")
-    if first != second:
+    # 확인 입력도 정규화 후 비교한다(완성형/조합형으로 입력해도 같은 비밀번호).
+    if normalize_password(first) != normalize_password(second):
         raise CliError("두 비밀번호가 일치하지 않습니다.")
     try:
         return hash_password(first, settings)

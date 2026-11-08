@@ -1,6 +1,7 @@
 """관리 CLI 테스트: create-admin, reset-password (ADM-01, ADM-02)."""
 
 import io
+import unicodedata
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -113,3 +114,40 @@ def test_reset_password_unknown_user(test_engine: Engine) -> None:
     assert code == 1
     assert "찾을 수 없습니다" in output
     assert audit_rows(test_engine) == []
+
+
+# --- NFKC 정규화: CLI ---
+
+HANGUL_PASSWORD = "가나다라마바사아자차카타파하한글"  # 15음절
+NFC = unicodedata.normalize("NFC", HANGUL_PASSWORD)
+NFD = unicodedata.normalize("NFD", HANGUL_PASSWORD)
+
+
+def test_cli_hangul_password_nfc_nfd(
+    test_engine: Engine, make_client: Callable[[], TestClient]
+) -> None:
+    # 생성: 첫 입력은 조합형, 확인 입력은 완성형 → 같은 비밀번호로 인정
+    code, _ = _run(
+        test_engine, ["create-admin", "--login-id", "root", "--display-name", "관리자"], NFD, NFC
+    )
+    assert code == 0
+    assert login(make_client(), "root", NFC).status_code == 200
+
+    # 재설정: 완성형으로 설정 → 조합형으로 로그인
+    code, _ = _run(test_engine, ["reset-password", "--login-id", "root"], NFC + "끝", NFC + "끝")
+    assert code == 0
+    assert login(make_client(), "root", unicodedata.normalize("NFD", NFC + "끝")).status_code == 200
+
+
+def test_cli_counts_length_after_normalization(test_engine: Engine) -> None:
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
+
+    code, output = _run(
+        test_engine,
+        ["create-admin", "--login-id", "root", "--display-name", "관리자"],
+        nfd_14,
+        nfd_14,
+    )
+
+    assert code == 1
+    assert "15자 이상" in output

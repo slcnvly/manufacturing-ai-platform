@@ -1,5 +1,6 @@
 """사용자 관리 API 테스트 (ADM-01) + 감사 로그 기록 (ADM-02)."""
 
+import unicodedata
 from collections.abc import Callable
 
 import pytest
@@ -238,3 +239,40 @@ def test_admin_cannot_reset_own_password_or_use_short_password(
     assert own.status_code == 400
     assert short.status_code == 400
     assert audit_rows(test_engine, "user.password_reset") == []
+
+
+# --- NFKC 정규화: 관리자 생성·재설정 ---
+
+HANGUL_PASSWORD = "가나다라마바사아자차카타파하한글"  # 15음절
+
+
+def test_hangul_password_admin_create_and_reset_nfc_nfd(
+    admin: TestClient, make_client: ClientFactory, test_engine: Engine
+) -> None:
+    nfc = unicodedata.normalize("NFC", HANGUL_PASSWORD)
+    nfd = unicodedata.normalize("NFD", HANGUL_PASSWORD)
+
+    # 생성: 조합형으로 설정 → 완성형으로 로그인
+    created = admin.post("/admin/users", json={**NEW_USER, "password": nfd}, headers=CSRF)
+    assert created.status_code == 201
+    assert login(make_client(), "carol", nfc).status_code == 200
+
+    # 재설정: 완성형으로 설정 → 조합형으로 로그인
+    reset = admin.post(
+        f"/admin/users/{created.json()['id']}/reset-password",
+        json={"new_password": nfc + "끝"},
+        headers=CSRF,
+    )
+    assert reset.status_code == 204
+    assert (
+        login(make_client(), "carol", unicodedata.normalize("NFD", nfc + "끝")).status_code == 200
+    )
+
+
+def test_admin_create_counts_length_after_normalization(admin: TestClient) -> None:
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
+    assert len(nfd_14) > 15
+
+    response = admin.post("/admin/users", json={**NEW_USER, "password": nfd_14}, headers=CSRF)
+
+    assert response.status_code == 400
