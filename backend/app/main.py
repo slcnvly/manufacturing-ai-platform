@@ -2,11 +2,72 @@
 
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from app.admin_audit import router as admin_audit_router
+from app.admin_users import router as admin_users_router
+from app.auth import router as auth_router
+from app.auth_deps import (
+    PASSWORD_CHANGE_REQUIRED_CODE,
+    PASSWORD_CHANGE_REQUIRED_DETAIL,
+    PasswordChangeRequiredError,
+)
+from app.config import Settings, get_settings
 from app.health import router as health_router
+from app.middleware import install_middlewares
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-app = FastAPI(title="Manufacturing Internal System API")
-app.include_router(health_router)
+# 로그인 없이 호출할 수 있는 경로. API 문서 경로는 api_docs_enabled일 때만 추가된다.
+PUBLIC_PATHS = frozenset({"/health", "/auth/login"})
+API_DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
+
+
+def public_paths(settings: Settings) -> frozenset[str]:
+    return PUBLIC_PATHS | API_DOCS_PATHS if settings.api_docs_enabled else PUBLIC_PATHS
+
+
+async def _password_change_required(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"detail": PASSWORD_CHANGE_REQUIRED_DETAIL, "code": PASSWORD_CHANGE_REQUIRED_CODE},
+    )
+
+
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+    # 기본 422 응답은 입력값(input)을 그대로 돌려준다. 비밀번호가 응답에 실리지 않도록
+    # 위치·메시지·종류만 남긴다.
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else []
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": [
+                {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")} for e in errors
+            ]
+        },
+    )
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    docs = settings.api_docs_enabled
+    application = FastAPI(
+        title="Manufacturing Internal System API",
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+        swagger_ui_oauth2_redirect_url=None,
+    )
+    application.add_exception_handler(PasswordChangeRequiredError, _password_change_required)
+    application.add_exception_handler(RequestValidationError, _validation_error)
+    install_middlewares(application, settings)
+    application.include_router(health_router)
+    application.include_router(auth_router)
+    application.include_router(admin_users_router)
+    application.include_router(admin_audit_router)
+    return application
+
+
+app = create_app()

@@ -1,7 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Manufacturing internal system - backend walking skeleton"
+description = "Manufacturing internal system - backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
@@ -10,6 +10,7 @@ dependencies = [
     "psycopg[binary]>=3,<4",
     "alembic",
     "pydantic-settings",
+    "pwdlib[argon2]>=0.3.1,<0.4",
 ]
 
 [dependency-groups]

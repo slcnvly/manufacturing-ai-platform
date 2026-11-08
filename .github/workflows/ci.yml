@@ -15,7 +15,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:0.8.7-pg16-trixie
         env:
           # CI 전용 더미 값(실제 비밀값 아님)
           POSTGRES_USER: ci
@@ -34,6 +34,9 @@ jobs:
       # 설정이 DATABASE_URL을 필수로 요구하므로 더미 값을 둔다(접속하지 않음, _test 아님).
       # 테스트 시작 시 안전장치 검사 후 TEST_DATABASE_URL 값으로 덮어써진다.
       DATABASE_URL: postgresql+psycopg://ci:cipassword@localhost:5432/app_ci
+      # 기본값이 없는 필수 설정. 나머지(세션 만료, Secure 쿠키 등)는 코드 기본값을 쓴다.
+      DATA_ENVIRONMENT: synthetic
+      ALLOWED_ORIGINS: http://localhost:5173
       UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@v5
@@ -65,6 +68,17 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+
+  sync:
+    # docs/requirements.md 기능 표와 frontend/src/features.json 일치 검사(표준 라이브러리만 사용)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: backend/.python-version
+      - run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      - run: python scripts/check_features_sync.py
 
   compose:
     runs-on: ubuntu-24.04

@@ -14,7 +14,7 @@ name: manufacturing-ai-platform
 
 services:
   db:
-    image: postgres:16
+    image: pgvector/pgvector:0.8.7-pg16-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required (cp .env.example .env)}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (cp .env.example .env)}
@@ -34,7 +34,7 @@ services:
 
   db-test:
     # 테스트 전용 DB. 데이터는 메모리(tmpfs)에 저장되어 컨테이너가 멈추면 사라진다.
-    image: postgres:16
+    image: pgvector/pgvector:0.8.7-pg16-trixie
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -68,6 +68,13 @@ services:
       TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db-test:5432/${POSTGRES_TEST_DB}
       # 파일 변경 감지가 안 될 때 true로 바꾼다(uvicorn --reload가 사용하는 watchfiles 옵션).
       WATCHFILES_FORCE_POLLING: ${USE_POLLING:?USE_POLLING is required (true/false)}
+      # 인증·데이터 환경 설정(설명은 .env.example)
+      DATA_ENVIRONMENT: ${DATA_ENVIRONMENT:?DATA_ENVIRONMENT is required (synthetic/reference/onetouch)}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:?SESSION_COOKIE_SECURE is required (true/false)}
+      SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:?SESSION_IDLE_TIMEOUT_MINUTES is required}
+      SESSION_ABSOLUTE_TIMEOUT_HOURS: ${SESSION_ABSOLUTE_TIMEOUT_HOURS:?SESSION_ABSOLUTE_TIMEOUT_HOURS is required}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:?API_DOCS_ENABLED is required (true/false)}
     volumes:
       - ./backend:/app
     ports:

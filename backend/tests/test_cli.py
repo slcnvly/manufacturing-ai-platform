@@ -1,0 +1,153 @@
+"""관리 CLI 테스트: create-admin, reset-password (ADM-01, ADM-02)."""
+
+import io
+import unicodedata
+from collections.abc import Callable, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+from app.cli import main
+from app.config import get_settings
+from tests.helpers import audit_rows, audit_text, create_user, login, login_ok
+
+NEW_PASSWORD = "Cli-Entered-Passphrase-01"
+
+
+def _getpass(*answers: str) -> Callable[[str], str]:
+    it: Iterator[str] = iter(answers)
+    return lambda prompt: next(it)
+
+
+def _run(engine: Engine, argv: list[str], *answers: str) -> tuple[int, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = main(
+        argv,
+        getpass_fn=_getpass(*answers),
+        engine=engine,
+        settings=get_settings(),
+        out=out,
+        err=err,
+    )
+    return code, out.getvalue() + err.getvalue()
+
+
+def _user_count(engine: Engine) -> int:
+    with engine.connect() as connection:
+        return int(connection.execute(text("SELECT count(*) FROM users")).scalar_one())
+
+
+def test_create_admin(test_engine: Engine, client: TestClient) -> None:
+    code, output = _run(
+        test_engine,
+        ["create-admin", "--login-id", "Root", "--display-name", "관리자"],
+        NEW_PASSWORD,
+        NEW_PASSWORD,
+    )
+
+    assert code == 0
+    assert NEW_PASSWORD not in output
+    me = login(client, "root", NEW_PASSWORD).json()
+    assert me["role"] == "admin"
+    assert me["must_change_password"] is False
+    [row] = audit_rows(test_engine, "cli.admin_created")
+    assert row["actor_user_id"] is None
+    assert row["request_id"]
+    assert NEW_PASSWORD not in audit_text(test_engine)
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ((NEW_PASSWORD, NEW_PASSWORD + "x"), "일치하지 않습니다"),
+        (("x" * 14, "x" * 14), "15자 이상"),
+    ],
+)
+def test_create_admin_rejects_bad_password(
+    test_engine: Engine, answers: tuple[str, str], message: str
+) -> None:
+    code, output = _run(
+        test_engine, ["create-admin", "--login-id", "root", "--display-name", "관리자"], *answers
+    )
+
+    assert code == 1
+    assert message in output
+    assert _user_count(test_engine) == 0
+    assert audit_rows(test_engine) == []
+
+
+def test_create_admin_rejects_duplicate_and_bad_login_id(test_engine: Engine) -> None:
+    create_user(test_engine, "root")
+
+    dup, _ = _run(test_engine, ["create-admin", "--login-id", "root", "--display-name", "x"])
+    bad, _ = _run(test_engine, ["create-admin", "--login-id", "a b", "--display-name", "x"])
+
+    assert (dup, bad) == (1, 1)
+    assert _user_count(test_engine) == 1
+
+
+def test_reset_password_revokes_sessions(
+    test_engine: Engine, make_client: Callable[[], TestClient]
+) -> None:
+    create_user(test_engine, "root", role="admin", must_change_password=True)
+    old_session = make_client()
+    login_ok(old_session, "root")
+
+    code, output = _run(
+        test_engine, ["reset-password", "--login-id", "root"], NEW_PASSWORD, NEW_PASSWORD
+    )
+
+    assert code == 0
+    assert NEW_PASSWORD not in output
+    assert old_session.get("/auth/me").status_code == 401
+    me = login(make_client(), "root", NEW_PASSWORD).json()
+    assert me["must_change_password"] is False
+    [row] = audit_rows(test_engine, "cli.password_reset")
+    assert row["actor_user_id"] is None
+    assert "argon2" not in audit_text(test_engine)
+
+
+def test_reset_password_unknown_user(test_engine: Engine) -> None:
+    code, output = _run(test_engine, ["reset-password", "--login-id", "ghost"])
+
+    assert code == 1
+    assert "찾을 수 없습니다" in output
+    assert audit_rows(test_engine) == []
+
+
+# --- NFKC 정규화: CLI ---
+
+HANGUL_PASSWORD = "가나다라마바사아자차카타파하한글"  # 15음절
+NFC = unicodedata.normalize("NFC", HANGUL_PASSWORD)
+NFD = unicodedata.normalize("NFD", HANGUL_PASSWORD)
+
+
+def test_cli_hangul_password_nfc_nfd(
+    test_engine: Engine, make_client: Callable[[], TestClient]
+) -> None:
+    # 생성: 첫 입력은 조합형, 확인 입력은 완성형 → 같은 비밀번호로 인정
+    code, _ = _run(
+        test_engine, ["create-admin", "--login-id", "root", "--display-name", "관리자"], NFD, NFC
+    )
+    assert code == 0
+    assert login(make_client(), "root", NFC).status_code == 200
+
+    # 재설정: 완성형으로 설정 → 조합형으로 로그인
+    code, _ = _run(test_engine, ["reset-password", "--login-id", "root"], NFC + "끝", NFC + "끝")
+    assert code == 0
+    assert login(make_client(), "root", unicodedata.normalize("NFD", NFC + "끝")).status_code == 200
+
+
+def test_cli_counts_length_after_normalization(test_engine: Engine) -> None:
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
+
+    code, output = _run(
+        test_engine,
+        ["create-admin", "--login-id", "root", "--display-name", "관리자"],
+        nfd_14,
+        nfd_14,
+    )
+
+    assert code == 1
+    assert "15자 이상" in output

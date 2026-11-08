@@ -1,6 +1,8 @@
-# 제조업체 내부 업무 시스템 (Walking Skeleton)
+# 제조업체 내부 업무 시스템
 
-"브라우저 → Vite 개발 서버 → FastAPI → PostgreSQL" 연결만 확인하는 최소 뼈대입니다. 업무 기능은 아직 없습니다.
+"브라우저 → Vite 개발 서버 → FastAPI → PostgreSQL(pgvector)" 구성입니다.
+현재 구현: 로그인·세션, 역할별 권한, 사용자 관리(ADM-01), 감사 로그(ADM-02), 45개 메뉴 골격(나머지 43개는 "준비 중").
+업무 기능은 아직 없습니다. 요구사항은 `docs/requirements.md`를 기준으로 합니다.
 
 ## 필요한 도구
 
@@ -26,12 +28,44 @@ docker compose up --build
 
 | 주소 | 내용 |
 |---|---|
-| http://127.0.0.1:5173 | 화면. "API / 데이터베이스: 정상"이 보이면 성공 |
+| http://127.0.0.1:5173 | 화면(로그인 화면이 보이면 성공). 첫 관리자는 아래 절차로 만든다 |
 | http://127.0.0.1:5173/api/health | Vite proxy를 거친 health |
 | http://127.0.0.1:8000/health | FastAPI 직접 호출 |
+| http://127.0.0.1:8000/docs | API 문서. `API_DOCS_ENABLED=true`일 때만 열린다(로컬 개발 전용) |
 
 처음 실행할 때 frontend는 `npm ci`를 먼저 하므로 화면이 뜰 때까지 수십 초 걸릴 수 있습니다.
-화면은 페이지를 열 때 한 번 상태를 확인합니다. 상태가 바뀌면 새로고침하세요.
+
+> 화면은 `127.0.0.1:5173` 또는 `localhost:5173`으로 여세요. 상태를 바꾸는 요청은 `Origin`이
+> `ALLOWED_ORIGINS`에 있어야 하므로, 다른 주소(예: 다른 포트)로 열면 저장·로그인이 403으로 거부됩니다.
+
+## 첫 관리자 만들기
+
+기본 계정이나 기본 비밀번호는 없습니다. 서비스가 떠 있는 상태에서 CLI로 만듭니다.
+비밀번호는 화면에 표시되지 않는 대화형 입력으로 두 번 받습니다(명령행 인자로 넘기지 않습니다).
+
+```bash
+docker compose exec backend python -m app.cli create-admin --login-id admin --display-name 관리자
+# 새 비밀번호: (15자 이상 128자 이하, 조합 규칙 없음. 긴 문장형을 권장)
+# 새 비밀번호 확인:
+```
+
+- 아이디는 영문 소문자·숫자·`.`·`_`·`-`, 3~64자입니다(대문자로 입력해도 소문자로 저장·비교).
+- 관리자가 화면에서 만든 사용자는 첫 로그인 때 비밀번호를 바꿔야 합니다.
+- **비상 복구**(관리자가 비밀번호를 잊은 경우):
+  `docker compose exec backend python -m app.cli reset-password --login-id admin`
+  해당 사용자의 기존 로그인은 모두 종료됩니다.
+- CLI 작업도 감사 로그(로그 관리 화면)에 `CLI 관리자 생성`, `CLI 비밀번호 재설정`으로 남습니다.
+
+## 인증·권한 요약
+
+- 로그인하면 HttpOnly 세션 쿠키가 발급됩니다. 유휴 만료(`SESSION_IDLE_TIMEOUT_MINUTES`)와
+  절대 만료(`SESSION_ABSOLUTE_TIMEOUT_HOURS`, 활동해도 연장되지 않음)가 있습니다.
+- 역할: admin, estimator(영업·견적), production(생산·품질), logistics(입고·출하), viewer.
+  권한표는 `backend/app/permissions.py` 한 파일에 있습니다(원터치 조직 확인 전 임시값).
+- 메뉴 숨김은 편의 기능이며 권한 검사는 백엔드가 합니다.
+- 화면 상단에는 데이터 환경(`DATA_ENVIRONMENT`, 현재 synthetic = "가상 데이터 환경")이 항상 표시됩니다.
+- 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/requirements.md` 기능 표와
+  ID·상위 메뉴·기능명이 다르면 CI의 동기화 검사가 실패합니다.
 
 ## 포트: 컨테이너 내부 수신 주소와 호스트 바인딩
 
@@ -46,6 +80,10 @@ docker compose up --build
 - `.env` 값에 `$`가 있으면 Compose가 변수로 해석합니다. `$`를 쓰려면 `$$`로 쓰세요.
 - 비밀번호는 DB 접속 URL 안에 들어갑니다. 특수문자(`@ : / % #` 등)가 있으면 퍼센트 인코딩이 필요합니다. `.env.example`의 개발용 더미 비밀번호는 영문과 숫자만 사용합니다.
 - `.env`는 커밋하지 않습니다(`.gitignore`에 포함).
+- 예전에 만든 `.env`에는 T2에서 추가된 값(`DATA_ENVIRONMENT`, `ALLOWED_ORIGINS`, `SESSION_*`, `API_DOCS_ENABLED`)이 없어서
+  `... is required` 오류가 납니다. `.env.example`의 해당 줄을 `.env`에 추가하세요.
+- `SESSION_COOKIE_SECURE`(코드 기본값 true)와 `API_DOCS_ENABLED`(코드 기본값 false)는 `.env.example`에서만
+  로컬 http 개발용으로 각각 false/true입니다. 다른 환경에서는 그대로 복사하지 마세요.
 
 ## 기동 실패와 실행 중 장애는 다르게 동작합니다
 
@@ -75,6 +113,11 @@ docker compose exec backend pytest
 docker compose exec frontend npm run lint        # oxlint
 docker compose exec frontend npm run typecheck   # tsc --noEmit
 docker compose exec frontend npm run build
+
+# 요구사항 동기화 검사 (표준 라이브러리만 사용, 저장소를 읽기 전용으로 연결)
+docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD":/repo:ro -w /repo python:3.12-slim \
+  sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_features_sync.py'
 ```
 
 테스트 안전장치: `TEST_DATABASE_URL`이 비어 있거나, DB 이름이 `_test`로 끝나지 않거나, `DATABASE_URL`과 같은 DB(호스트·포트·DB 이름)를 가리키면 pytest는 DB에 접속하기 전에 중단합니다.

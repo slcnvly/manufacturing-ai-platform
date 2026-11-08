@@ -1,0 +1,152 @@
+"""관리 CLI (ADM-01).
+
+  python -m app.cli create-admin --login-id <아이디> --display-name <이름>
+  python -m app.cli reset-password --login-id <아이디>
+
+비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
+기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
+"""
+
+import argparse
+import getpass
+import re
+import sys
+from collections.abc import Callable, Sequence
+from typing import TextIO
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from app.admin_users import LOGIN_ID_PATTERN
+from app.audit import AuditContext, record_audit, user_snapshot
+from app.config import Settings, get_settings
+from app.db import get_engine
+from app.models import User
+from app.permissions import ADMIN_ROLE
+from app.security import PasswordPolicyError, hash_password, normalize_password
+from app.user_ops import revoke_sessions, set_password
+
+GetPass = Callable[[str], str]
+
+
+class CliError(Exception):
+    """사용자에게 보여줄 고정 문구. 비밀번호를 넣지 않는다."""
+
+
+def _read_new_password(getpass_fn: GetPass, settings: Settings) -> str:
+    first = getpass_fn("새 비밀번호: ")
+    second = getpass_fn("새 비밀번호 확인: ")
+    # 확인 입력도 정규화 후 비교한다(완성형/조합형으로 입력해도 같은 비밀번호).
+    if normalize_password(first) != normalize_password(second):
+        raise CliError("두 비밀번호가 일치하지 않습니다.")
+    try:
+        return hash_password(first, settings)
+    except PasswordPolicyError as exc:
+        raise CliError(str(exc)) from None
+
+
+def create_admin(
+    db: Session, settings: Settings, getpass_fn: GetPass, login_id: str, display_name: str
+) -> None:
+    login_id = login_id.strip().lower()
+    display_name = display_name.strip()
+    if not re.fullmatch(LOGIN_ID_PATTERN, login_id):
+        raise CliError("아이디 형식이 올바르지 않습니다(영문 소문자·숫자·._-, 3~64자).")
+    if not 1 <= len(display_name) <= 100:
+        raise CliError("이름은 1~100자여야 합니다.")
+    if db.scalar(select(User.id).where(User.login_id == login_id)) is not None:
+        raise CliError("이미 사용 중인 아이디입니다.")
+    password_hash = _read_new_password(getpass_fn, settings)
+    user = User(
+        login_id=login_id,
+        display_name=display_name,
+        password_hash=password_hash,
+        role=ADMIN_ROLE,
+        must_change_password=False,
+    )
+    db.add(user)
+    db.flush()
+    db.refresh(user)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.admin_created",
+        target_type="user",
+        target_id=user.id,
+        after=user_snapshot(user),
+    )
+    db.commit()
+
+
+def reset_password(db: Session, settings: Settings, getpass_fn: GetPass, login_id: str) -> None:
+    """비상 복구용. 운영자가 직접 정한 비밀번호이므로 변경 필요 상태로 만들지 않는다."""
+    user = db.scalars(
+        select(User).where(User.login_id == login_id.strip().lower()).with_for_update()
+    ).one_or_none()
+    if user is None:
+        raise CliError("사용자를 찾을 수 없습니다.")
+    password_hash = _read_new_password(getpass_fn, settings)
+    before = user_snapshot(user)
+    set_password(
+        db,
+        user_id=user.id,
+        password_hash=password_hash,
+        must_change_password=False,
+        updated_by=None,
+    )
+    revoke_sessions(db, user_id=user.id)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.password_reset",
+        target_type="user",
+        target_id=user.id,
+        before=before,
+        after=user_snapshot(user),
+    )
+    db.commit()
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m app.cli")
+    sub = parser.add_subparsers(dest="command", required=True)
+    create = sub.add_parser("create-admin", help="관리자 계정 생성")
+    create.add_argument("--login-id", required=True)
+    create.add_argument("--display-name", required=True)
+    reset = sub.add_parser("reset-password", help="비상 복구: 사용자 비밀번호 재설정")
+    reset.add_argument("--login-id", required=True)
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    getpass_fn: GetPass = getpass.getpass,
+    engine: Engine | None = None,
+    settings: Settings | None = None,
+    out: TextIO = sys.stdout,
+    err: TextIO = sys.stderr,
+) -> int:
+    args = _parser().parse_args(argv)
+    settings = settings or get_settings()
+    engine = engine or get_engine()
+    try:
+        with Session(engine) as db:
+            if args.command == "create-admin":
+                create_admin(db, settings, getpass_fn, args.login_id, args.display_name)
+                print("관리자 계정을 만들었습니다.", file=out)
+            else:
+                reset_password(db, settings, getpass_fn, args.login_id)
+                print("비밀번호를 재설정했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)
+    except CliError as exc:
+        print(f"오류: {exc}", file=err)
+        return 1
+    except Exception as exc:
+        # 예외 원문에는 접속 정보가 들어 있을 수 있으므로 클래스 이름만 출력한다.
+        print(f"오류: 작업에 실패했습니다 ({type(exc).__name__}).", file=err)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

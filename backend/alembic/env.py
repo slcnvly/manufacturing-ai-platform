@@ -15,6 +15,7 @@ from alembic import context
 from sqlalchemy import create_engine, make_url, pool
 
 from app.db import CONNECT_TIMEOUT_SECONDS
+from app.models import Base
 
 config = context.config
 
@@ -24,8 +25,8 @@ if config.config_file_name is not None and config.attributes.get("configure_logg
 
 logger = logging.getLogger("alembic.env")
 
-# 아직 모델(테이블 정의)이 없다.
-target_metadata = None
+# 모델 정의(app/models.py). migration은 직접 작성하고, 모델과 일치하는지는 테스트가 검사한다.
+target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
