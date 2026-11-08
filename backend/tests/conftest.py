@@ -4,12 +4,14 @@
   1) pytest_configure: 테스트 DB 안전장치 검사 → DATABASE_URL을 TEST_DATABASE_URL로 덮어쓰기
      (테스트 모듈 수집과 app/alembic 모듈 import보다 먼저 실행된다)
   2) 세션 fixture: Alembic Python API로 테스트 DB를 head까지 migration
-  3) 각 테스트: dependency override로 테스트 DB 엔진 주입
+  3) 각 테스트: 업무 테이블 비우기(TRUNCATE) → dependency override로 테스트 DB 엔진 주입
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +20,9 @@ from sqlalchemy import Engine
 # 주의: app, alembic 모듈은 여기서 import하지 않는다.
 # pytest_configure에서 DATABASE_URL을 덮어쓴 뒤 fixture 안에서 import한다.
 from tests.safety import UnsafeTestDatabaseError, validate_test_database_url
+
+if TYPE_CHECKING:
+    from alembic.config import Config
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -44,14 +49,20 @@ def test_database_url() -> str:
     return _validated_test_database_url
 
 
-@pytest.fixture(scope="session", autouse=True)
-def migrated_test_database(test_database_url: str) -> None:
-    from alembic import command
+@pytest.fixture(scope="session")
+def alembic_config(test_database_url: str) -> "Config":
     from alembic.config import Config
 
-    alembic_config = Config(str(BACKEND_DIR / "alembic.ini"))
-    alembic_config.attributes["database_url"] = test_database_url
-    alembic_config.attributes["configure_logger"] = False
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.attributes["database_url"] = test_database_url
+    config.attributes["configure_logger"] = False
+    return config
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_test_database(alembic_config: "Config") -> None:
+    from alembic import command
+
     command.upgrade(alembic_config, "head")
 
 
@@ -64,12 +75,35 @@ def test_engine(test_database_url: str, migrated_test_database: None) -> Iterato
     engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def clean_tables(test_engine: Engine) -> None:
+    """각 테스트 전에 이번 작업의 테이블을 비운다(테스트 DB에서만 실행된다)."""
+    from sqlalchemy import text
+
+    with test_engine.begin() as connection:
+        connection.execute(text("TRUNCATE audit_logs, sessions, users RESTART IDENTITY CASCADE"))
+
+
+# 세션 쿠키의 Secure 속성이 켜져 있어도 쿠키가 전송되도록 https 주소를 쓴다.
+TEST_BASE_URL = "https://testserver"
+
+
 @pytest.fixture
-def client(test_engine: Engine) -> Iterator[TestClient]:
+def make_client(test_engine: Engine) -> Iterator[Callable[[], TestClient]]:
+    """같은 앱에 붙는 독립된 TestClient(쿠키 저장소가 따로)를 여러 개 만든다."""
     from app.db import get_engine
     from app.main import app
 
     app.dependency_overrides[get_engine] = lambda: test_engine
-    with TestClient(app) as test_client:
-        yield test_client
+    with ExitStack() as stack:
+
+        def factory() -> TestClient:
+            return stack.enter_context(TestClient(app, base_url=TEST_BASE_URL))
+
+        yield factory
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(make_client: Callable[[], TestClient]) -> TestClient:
+    return make_client()

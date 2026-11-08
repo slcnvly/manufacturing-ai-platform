@@ -1,0 +1,244 @@
+"""인증 API: 로그인, 로그아웃, 현재 사용자, 본인 비밀번호 변경 (ADM-01, ADM-02).
+
+- 로그인 실패 메시지는 아이디 존재 여부·비활성 여부를 드러내지 않는 하나의 문구로 통일한다.
+- 세션 토큰 원문은 쿠키로만 내려보내고 DB에는 SHA-256만 저장한다.
+- 비밀번호·토큰·해시는 로그·응답·감사 로그 어디에도 남기지 않는다.
+"""
+
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import func, insert, select, update
+from sqlalchemy.orm import Session
+
+from app.audit import AuditContext, record_audit, user_snapshot
+from app.auth_deps import (
+    SESSION_COOKIE_NAME,
+    CurrentUser,
+    require_authenticated_allow_password_change,
+)
+from app.config import DataEnvironment, Settings, get_settings
+from app.db import get_db
+from app.models import User, UserSession
+from app.permissions import ROLES, Level, permissions_for
+from app.security import (
+    RAW_PASSWORD_INPUT_MAX,
+    PasswordPolicyError,
+    generate_session_token,
+    hash_password,
+    hash_session_token,
+    verify_dummy_password,
+    verify_password,
+)
+from app.user_ops import revoke_sessions, set_password
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+LOGIN_FAILED_DETAIL = "아이디 또는 비밀번호가 올바르지 않습니다."
+CURRENT_PASSWORD_WRONG_DETAIL = "현재 비밀번호가 올바르지 않습니다."
+
+
+class LoginRequest(BaseModel):
+    login_id: str = Field(min_length=1, max_length=64)
+    password: SecretStr = Field(min_length=1, max_length=RAW_PASSWORD_INPUT_MAX)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: SecretStr = Field(min_length=1, max_length=RAW_PASSWORD_INPUT_MAX)
+    new_password: SecretStr = Field(min_length=1, max_length=RAW_PASSWORD_INPUT_MAX)
+
+
+class MeResponse(BaseModel):
+    id: int
+    login_id: str
+    display_name: str
+    role: str
+    role_name: str
+    must_change_password: bool
+    # 상위 메뉴 코드 → read/write. 없는 메뉴는 권한 없음. 프런트 메뉴 숨김용(검사는 백엔드).
+    permissions: dict[str, Level]
+    data_environment: DataEnvironment
+
+
+def _me(user: User, settings: Settings) -> MeResponse:
+    return MeResponse(
+        id=user.id,
+        login_id=user.login_id,
+        display_name=user.display_name,
+        role=user.role,
+        role_name=ROLES.get(user.role, user.role),
+        must_change_password=user.must_change_password,
+        permissions=permissions_for(user.role),
+        data_environment=settings.data_environment,
+    )
+
+
+def _set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        token,
+        # 쿠키 수명 = 절대 만료 시간. 유휴 만료는 서버가 판단한다.
+        max_age=settings.session_absolute_timeout_hours * 3600,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.session_cookie_secure,
+    )
+
+
+def _delete_session_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.session_cookie_secure,
+    )
+
+
+@router.post("/login")
+def login(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MeResponse:
+    ctx = AuditContext.from_request(request)
+    login_id = body.login_id.strip().lower()
+    password = body.password.get_secret_value()
+
+    user = db.scalars(select(User).where(User.login_id == login_id)).one_or_none()
+    reason: str | None
+    if user is None:
+        verify_dummy_password()
+        reason = "unknown_login_id"
+    elif not verify_password(password, user.password_hash, settings):
+        reason = "invalid_password"
+    elif not user.is_active:
+        reason = "inactive_user"
+    else:
+        reason = None
+
+    if reason is not None or user is None:
+        # 존재하지 않는 아이디는 입력값을 저장하지 않는다(아이디 칸에 비밀번호를 넣었을 수 있음).
+        record_audit(
+            db,
+            ctx,
+            action="auth.login_failed",
+            target_type="user",
+            target_id=user.id if user is not None else None,
+            after={"reason": reason},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=LOGIN_FAILED_DETAIL)
+
+    # 요청에 딸려 온 기존 세션은 폐기하고 항상 새 토큰을 발급한다(세션 고정 방지).
+    previous_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if previous_token:
+        db.execute(
+            update(UserSession)
+            .where(
+                UserSession.token_hash == hash_session_token(previous_token),
+                UserSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=func.now())
+        )
+    token = generate_session_token()
+    db.execute(
+        insert(UserSession).values(
+            token_hash=hash_session_token(token),
+            user_id=user.id,
+            absolute_expires_at=func.now()
+            + timedelta(hours=settings.session_absolute_timeout_hours),
+        )
+    )
+    record_audit(
+        db,
+        ctx,
+        action="auth.login_succeeded",
+        target_type="user",
+        target_id=user.id,
+        actor_user_id=user.id,
+    )
+    db.commit()
+    _set_session_cookie(response, token, settings)
+    return _me(user, settings)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(
+    request: Request,
+    current: Annotated[CurrentUser, Depends(require_authenticated_allow_password_change)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    db.execute(
+        update(UserSession)
+        .where(UserSession.id == current.session_id)
+        .values(revoked_at=func.now())
+    )
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="auth.logout",
+        target_type="user",
+        target_id=current.user.id,
+        actor_user_id=current.user.id,
+    )
+    db.commit()
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _delete_session_cookie(response, settings)
+    return response
+
+
+@router.get("/me")
+def me(
+    current: Annotated[CurrentUser, Depends(require_authenticated_allow_password_change)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MeResponse:
+    return _me(current.user, settings)
+
+
+@router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    body: PasswordChangeRequest,
+    request: Request,
+    current: Annotated[CurrentUser, Depends(require_authenticated_allow_password_change)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """본인 비밀번호 변경. 성공 시 현재 세션을 제외한 모든 세션을 무효화한다."""
+    user = current.user
+    if not verify_password(body.current_password.get_secret_value(), user.password_hash, settings):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=CURRENT_PASSWORD_WRONG_DETAIL
+        )
+    try:
+        new_hash = hash_password(body.new_password.get_secret_value(), settings)
+    except PasswordPolicyError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+    before = user_snapshot(user)
+    set_password(
+        db,
+        user_id=user.id,
+        password_hash=new_hash,
+        must_change_password=False,
+        updated_by=user.id,
+    )
+    after = user_snapshot(user)
+    revoke_sessions(db, user_id=user.id, except_session_id=current.session_id)
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="auth.password_changed",
+        target_type="user",
+        target_id=user.id,
+        actor_user_id=user.id,
+        before=before,
+        after=after,
+    )
+    db.commit()

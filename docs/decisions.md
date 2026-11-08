@@ -25,3 +25,12 @@
 | (T1, QTE-01) 치수는 기하 측정값과 표시 텍스트를 모두 저장하고, 차이가 크면 "검토 필요"로 표시한다 | T1 자료의 치수 19.2%가 표시 텍스트를 덮어써 측정값과 다를 수 있다. |
 | (T1, QTE-04) 부품표 재구성은 격자선 기반 방식으로 원터치 도면 확보 후 재검토한다 | 텍스트 좌표만으로 표를 재구성하는 실험은 0/3 실패였다. |
 | (T1, QTE-01) CAD 처리 작업은 파일당 메모리 상한, 시간 제한, 실패 기록을 둔다 | T1에서 큰 도면 1개의 렌더링이 메모리 상한(2g)을 넘어 강제 종료됐다. 한 파일의 실패가 전체 처리를 멈추지 않게 한다. |
+| (T2) DB 이미지 `pgvector/pgvector:0.8.7-pg16-trixie` (db, db-test, CI 동일) | `pg16` 태그는 Debian bookworm(glibc 2.36) 기반이라 기존 pgdata(postgres:16 trixie, glibc 2.41)와 collation 버전이 어긋난다. trixie 변형은 PostgreSQL 16.15, glibc 2.41로 기존과 같고 pgvector 버전도 고정된다. 전환 후 `datcollversion`과 `pg_database_collation_actual_version`이 모두 2.41로 일치함을 확인했다. |
+| (T2, ADM-01) **세션 만료 판단의 기준 시각은 DB `now()` 하나로 통일** | 세션 생성 시각, `absolute_expires_at`(= 로그인 시점 `now()` + 절대 만료), 유휴 만료 비교(`last_seen_at >= now() - 유휴 시간`), 절대 만료 비교(`now() < absolute_expires_at`), `last_seen_at` 갱신, 감사 로그 `occurred_at`을 모두 SQL에서 `now()`로 처리한다. 앱 시계(`datetime.now()`)는 세션·감사 로그 판단에 쓰지 않는다. 앱 서버가 여러 대이거나 컨테이너 시계가 어긋나도 판단이 한 시계를 따르고, 테스트는 DB 값을 과거로 바꾸는 것만으로 만료를 재현할 수 있다. `now()`는 transaction 시작 시각이다. |
+| (T2, ADM-01) 서버 세션 + HttpOnly 쿠키, DB에는 토큰 SHA-256만 저장 | 토큰은 `secrets.token_urlsafe(32)`. 로그아웃·비활성화·비밀번호 재설정 시 즉시 무효화하려면 서버 세션이 필요하다. 역할은 세션에 저장하지 않고 매 요청 users에서 읽어 권한 변경이 바로 반영된다. `last_seen_at`은 1분 이상 지났을 때만 갱신해 매 요청 UPDATE를 피한다. |
+| (T2, ADM-01) CSRF: 사용자 정의 헤더 `X-CSRF-Protection: 1` + Origin 허용 목록, CSRF 토큰 방식은 쓰지 않음 | 교차 출처 요청은 CORS 사전 요청 없이 사용자 정의 헤더를 붙일 수 없고 CORS는 열지 않았다. Origin이 있으면 `ALLOWED_ORIGINS`와 정확히 일치해야 한다. SameSite=Lax 쿠키와 함께 이중 방어. |
+| (T2, ADM-01) 비밀번호: pwdlib(argon2), NFKC 정규화 후 길이 검사·해싱, 15~128자, 조합 규칙·주기 변경 강제 없음 | NIST SP 800-63B-4 단일 인증 요소 기준. 정규화는 설정(생성·재설정·본인 변경·CLI)과 검증(로그인·현재 비밀번호 확인) 모두에서 같은 함수로 해 완성형/조합형 한글이 같은 비밀번호가 된다. 없는 아이디 로그인에도 더미 해시 검증을 해 응답 시간 차이를 줄인다. 유출 비밀번호 목록 대조는 미구현(확인 필요 목록). |
+| (T2, ADM-01) 관리자 보호는 고정 번호 advisory lock(`pg_advisory_xact_lock`)으로 직렬화 | 두 관리자가 동시에 서로를 강등하는 경합을 행 잠금만으로는 막기 어렵다(서로 다른 행). lock을 잡은 뒤 요청자가 아직 활성 admin인지 다시 확인하므로 하나만 성공한다. |
+| (T2, ADM-02) 감사 로그는 업무 변경과 같은 transaction에서 `record_audit()`로 기록, 스냅샷은 명시적 필드 목록 | 변경이 rollback되면 감사 로그도 함께 rollback된다. 민감 키 제거 함수는 보조 수단이다. 클라이언트가 보낸 `X-Request-ID`는 무시하고 서버가 생성한다. |
+| (T2) API 문서(`/docs` 등)는 `API_DOCS_ENABLED`(코드 기본값 false)로만 공개 | 켜져 있을 때만 공개 허용 목록에 들어간다. 권한 검사 강제 테스트가 켜짐/꺼짐 두 경우를 모두 검사한다. |
+| (T2) 권한 검사 강제 테스트는 `fastapi.routing.iter_route_contexts`로 경로를 나열 | FastAPI 0.162부터 `include_router`로 붙인 경로가 `app.routes`에 펼쳐지지 않는다(`_IncludedRouter`). 공개 함수로 prefix 포함 실제 경로를 얻고, 나열 결과가 비어서 통과하는 일이 없도록 별도 테스트로 확인한다. |

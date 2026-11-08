@@ -1,0 +1,134 @@
+"""역할과 상위 메뉴별 권한표. 권한 정의는 이 파일 한 곳에만 둔다.
+
+역할과 권한표는 원터치 실제 조직 확인 전 임시값이다(docs/requirements.md 확인 필요 목록).
+권한 검사는 백엔드에서 한다. 프런트엔드의 메뉴 숨김은 /auth/me의 permissions를 쓰는 편의 기능이다.
+"""
+
+from collections.abc import Callable
+from typing import Annotated, Literal
+
+from fastapi import Depends, HTTPException, status
+
+from app.auth_deps import CurrentUser, require_authenticated
+
+Level = Literal["read", "write"]
+
+ADMIN_ROLE = "admin"
+
+# 역할 코드 → 화면 표시 이름
+ROLES: dict[str, str] = {
+    "admin": "관리자",
+    "estimator": "영업·견적",
+    "production": "생산·품질",
+    "logistics": "입고·출하",
+    "viewer": "조회",
+}
+
+# 상위 메뉴 코드(요구사항 ID 앞부분) → 메뉴 이름. 순서는 화면 메뉴 순서와 같다.
+MENUS: dict[str, str] = {
+    "DSH": "AI 대시보드",
+    "INB": "입고재고관리",
+    "QTE": "수주견적AI관리",
+    "SHP": "출하물류관리",
+    "PRC": "공정관리",
+    "ADM": "사용자/시스템관리",
+    "MST": "기준정보관리",
+    "HUB": "데이터허브관리",
+    "AGT": "AI Agent 통합관리",
+    "KPI": "KPI관리",
+}
+
+# 역할 × 상위 메뉴 권한. 없는 메뉴는 접근 불가. write는 read를 포함한다.
+_W: Level = "write"
+_R: Level = "read"
+PERMISSIONS: dict[str, dict[str, Level]] = {
+    "admin": {m: _W for m in MENUS},
+    "estimator": {
+        "DSH": _R,
+        "INB": _R,
+        "QTE": _W,
+        "SHP": _R,
+        "PRC": _R,
+        "MST": _R,
+        "HUB": _R,
+        "AGT": _W,
+        "KPI": _R,
+    },
+    "production": {
+        "DSH": _R,
+        "INB": _R,
+        "QTE": _R,
+        "SHP": _R,
+        "PRC": _W,
+        "MST": _R,
+        "HUB": _R,
+        "AGT": _W,
+        "KPI": _R,
+    },
+    "logistics": {
+        "DSH": _R,
+        "INB": _W,
+        "SHP": _W,
+        "PRC": _R,
+        "MST": _R,
+        "HUB": _R,
+        "AGT": _W,
+        "KPI": _R,
+    },
+    "viewer": {
+        "DSH": _R,
+        "INB": _R,
+        "QTE": _R,
+        "SHP": _R,
+        "PRC": _R,
+        "MST": _R,
+        "HUB": _R,
+        "AGT": _R,
+        "KPI": _R,
+    },
+}
+
+FORBIDDEN_DETAIL = "이 기능을 사용할 권한이 없습니다."
+
+
+def has_permission(role: str, menu: str, level: Level) -> bool:
+    granted = PERMISSIONS.get(role, {}).get(menu)
+    if granted is None:
+        return False
+    return level == "read" or granted == "write"
+
+
+def permissions_for(role: str) -> dict[str, Level]:
+    return dict(PERMISSIONS.get(role, {}))
+
+
+def _mark_permission_check[F: Callable[..., object]](func: F) -> F:
+    # 권한 검사 강제 테스트(tests/test_route_guards.py)가 이 표식으로 검사 여부를 확인한다.
+    setattr(func, "__permission_check__", True)  # noqa: B010
+    return func
+
+
+def require_permission(menu: str, level: Level) -> Callable[[CurrentUser], CurrentUser]:
+    """업무 API용 dependency: 상위 메뉴 권한이 없으면 403."""
+    if menu not in MENUS:
+        raise ValueError(f"unknown menu code: {menu}")
+
+    @_mark_permission_check
+    def dependency(
+        current: Annotated[CurrentUser, Depends(require_authenticated)],
+    ) -> CurrentUser:
+        if not has_permission(current.user.role, menu, level):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_DETAIL)
+        return current
+
+    return dependency
+
+
+@_mark_permission_check
+def require_admin(
+    current: Annotated[CurrentUser, Depends(require_authenticated)],
+) -> CurrentUser:
+    """관리 API(ADM-01, ADM-02)용 dependency: admin 역할만 허용."""
+    if current.user.role != ADMIN_ROLE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_DETAIL)
+    return current

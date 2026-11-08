@@ -4,9 +4,13 @@
 그래서 DB가 꺼져 있어도 애플리케이션 import와 시작은 성공한다.
 """
 
+from collections.abc import Iterator
 from functools import lru_cache
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
 
@@ -29,3 +33,9 @@ def create_db_engine(database_url: str) -> Engine:
 def get_engine() -> Engine:
     """FastAPI dependency. 테스트에서는 app.dependency_overrides로 교체한다."""
     return create_db_engine(get_settings().database_url.get_secret_value())
+
+
+def get_db(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
+    """요청마다 ORM 세션 하나. commit은 각 엔드포인트가 명시적으로 한다(미commit 변경은 버려짐)."""
+    with Session(engine) as session:
+        yield session
