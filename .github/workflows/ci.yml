@@ -69,6 +69,17 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  sync:
+    # docs/requirements.md 기능 표와 frontend/src/features.json 일치 검사(표준 라이브러리만 사용)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: backend/.python-version
+      - run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      - run: python scripts/check_features_sync.py
+
   compose:
     runs-on: ubuntu-24.04
     steps:
