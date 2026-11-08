@@ -1,0 +1,12 @@
+[project]
+name = "cad-spike"
+version = "0.0.0"
+description = "T1 CAD 기술 검증 spike (버리는 실험 코드)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ezdxf",
+    "matplotlib",
+]
+
+[tool.uv]
+package = false
