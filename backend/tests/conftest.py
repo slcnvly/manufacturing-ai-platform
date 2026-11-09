@@ -81,7 +81,13 @@ def clean_tables(test_engine: Engine) -> None:
     from sqlalchemy import text
 
     with test_engine.begin() as connection:
-        connection.execute(text("TRUNCATE audit_logs, sessions, users RESTART IDENTITY CASCADE"))
+        connection.execute(
+            text(
+                "TRUNCATE sales_orders, order_import_rows, order_import_files, "
+                "order_import_batches, items, customers, audit_logs, sessions, users "
+                "RESTART IDENTITY CASCADE"
+            )
+        )
 
 
 # 세션 쿠키의 Secure 속성이 켜져 있어도 쿠키가 전송되도록 https 주소를 쓴다.

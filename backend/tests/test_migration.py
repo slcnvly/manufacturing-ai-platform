@@ -1,4 +1,4 @@
-"""migration 테스트 (ADM-01, ADM-02 기반 테이블, pgvector 확장)."""
+"""migration 테스트 (ADM-01, ADM-02 기반 테이블, MST-03·HUB-01·HUB-02 테이블, pgvector 확장)."""
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -8,8 +8,19 @@ from sqlalchemy import Engine, inspect, text
 
 from app.models import Base
 
-# 이번 작업(T2)에서 정의한 테이블. 업무 테이블(품목, LOT, 재고 등)은 아직 없다.
-EXPECTED_TABLES = ["alembic_version", "audit_logs", "sessions", "users"]
+# T2 기반 테이블 + V0.5 수주 흐름 테이블(MST-03, HUB-01, HUB-02). LOT·재고 테이블은 아직 없다.
+EXPECTED_TABLES = [
+    "alembic_version",
+    "audit_logs",
+    "customers",
+    "items",
+    "order_import_batches",
+    "order_import_files",
+    "order_import_rows",
+    "sales_orders",
+    "sessions",
+    "users",
+]
 
 
 def _tables(engine: Engine) -> list[str]:

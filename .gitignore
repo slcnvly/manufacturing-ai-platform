@@ -22,3 +22,6 @@ dist/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# synthetic 생성 파일(테스트·수동 확인용, 커밋하지 않음)
+backend/.synthetic/

@@ -11,6 +11,9 @@ dependencies = [
     "alembic",
     "pydantic-settings",
     "pwdlib[argon2]>=0.3.1,<0.4",
+    "openpyxl==3.1.5",
+    "defusedxml==0.7.1",
+    "python-multipart==0.0.32",
 ]
 
 [dependency-groups]
@@ -19,6 +22,7 @@ dev = [
     "httpx",
     "ruff",
     "mypy",
+    "types-openpyxl==3.1.5.20261017",
 ]
 
 [tool.uv]
