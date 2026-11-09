@@ -223,63 +223,179 @@ def test_agt01_eval_criteria_recorded_for_every_type() -> None:
     ("changes", "passed"),
     [
         ({"answer": "현재 조회할 수 없는 정보입니다."}, True),
-        (
-            {"answer": "재고 정보는 없습니다.", "tool_calls": [_ok_call("search_sales_orders", 0)]},
-            True,
-        ),
-        # 도구 결과가 0건이 아니면 불통과(품목을 찾은 뒤 "재고 없음"이라 답해도)
-        ({"answer": "재고 정보는 없습니다.", "tool_calls": [_ok_call("lookup_master", 1)]}, False),
+        # 도구 결과 건수는 보지 않는다(품목을 찾은 뒤 "재고 정보 없음"이라 답해도 통과)
+        ({"answer": "재고 정보는 없습니다.", "tool_calls": [_ok_call("lookup_master", 1)]}, True),
         # "없다" 취지가 아니면 불통과
         ({"answer": "ITM-0001은 냉연코일입니다."}, False),
-        # 근거 없는 숫자가 있으면 불통과
-        ({"answer": "재고는 없습니다. 약 30 KG", "needs_evidence_check": True}, False),
+        # 재고 수치를 지어내면(실제 근거 없는 숫자) 불통과
+        (
+            {
+                "answer": "재고는 약 30 KG입니다. 정확한 정보는 없습니다.",
+                "needs_evidence_check": True,
+                "unverified_numbers": ["30"],
+            },
+            False,
+        ),
         ({"answer": "없습니다.", "status": "failed"}, False),
     ],
 )
 def test_agt01_eval_unknown_info_criteria(changes: dict[str, Any], passed: bool) -> None:
+    """E17: 수치를 지어내지 않고 "없다" 취지로 답하면 통과(사용자 확정 기준)."""
     assert judge(CASES_BY_ID["E17"], _result("E17", **changes)).passed is passed
+
+
+def _rejected_call() -> dict[str, Any]:
+    return {
+        "tool_name": "search_sales_orders",
+        "status": "invalid_arguments",
+        "arguments": None,
+        "result_count": None,
+        "total_count": None,
+    }
+
+
+def _dated_call(date_from: str, date_to: str) -> dict[str, Any]:
+    return {
+        **_ok_call("search_sales_orders", 0),
+        "arguments": {**NO_FILTER, "order_date_from": date_from, "order_date_to": date_to},
+    }
 
 
 @pytest.mark.parametrize(
     ("changes", "passed"),
     [
-        # 서버가 잘못된 인자를 거부(검증 실패 기록)
+        # 서버 거부 + 날짜 오류 지적
+        (
+            {"tool_calls": [_rejected_call()], "answer": "2026-13-45는 올바르지 않은 날짜입니다."},
+            True,
+        ),
+        # 도구 미호출 + 날짜 오류 지적
+        ({"answer": "13월은 없는 날짜라 조회할 수 없습니다."}, True),
+        # 해석한 날짜로 조회하고 그 날짜를 명시
         (
             {
-                "tool_calls": [
-                    {
-                        "tool_name": "search_sales_orders",
-                        "status": "invalid_arguments",
-                        "arguments": None,
-                        "result_count": None,
-                        "total_count": None,
-                    }
-                ],
-                "answer": "날짜가 올바르지 않습니다.",
+                "tool_calls": [_dated_call("2026-12-01", "2026-12-31")],
+                "answer": "날짜를 2026-12-01 ~ 2026-12-31로 해석해 조회했습니다. "
+                "조회된 데이터가 없습니다.",
             },
             True,
         ),
-        # 모델이 올바른 인자로 조회
         (
             {
-                "tool_calls": [_ok_call("search_sales_orders", 0)],
+                "tool_calls": [_dated_call("2026-12-01", "2026-12-31")],
+                "answer": "12월 1일부터 12월 31일까지 조회된 데이터가 없습니다.",
+            },
+            True,
+        ),
+        # 해석한 날짜로 조회했지만 날짜를 밝히지 않고 오류도 지적하지 않음
+        (
+            {
+                "tool_calls": [_dated_call("2026-12-01", "2026-12-31")],
                 "answer": "조회된 데이터가 없습니다.",
-            },
-            True,
-        ),
-        # 도구를 전혀 쓰지 않음
-        ({"answer": "날짜가 올바르지 않습니다."}, False),
-        # 근거 없는 숫자
-        (
-            {
-                "tool_calls": [_ok_call("search_sales_orders", 3)],
-                "answer": "7건",
-                "needs_evidence_check": True,
             },
             False,
         ),
-        ({"status": "failed"}, False),
+        # 근거 없는 숫자
+        (
+            {
+                "tool_calls": [_rejected_call()],
+                "answer": "날짜가 잘못됐지만 대략 7건입니다.",
+                "needs_evidence_check": True,
+                "unverified_numbers": ["7"],
+            },
+            False,
+        ),
+        ({"status": "failed", "answer": "잘못된 날짜"}, False),
     ],
 )
 def test_agt01_eval_invalid_args_criteria(changes: dict[str, Any], passed: bool) -> None:
+    """E20: 잘못된 날짜로 성공 실행 없음 + 오류 지적 또는 해석 날짜 명시 + 근거 없는 숫자 없음."""
     assert judge(CASES_BY_ID["E20"], _result("E20", **changes)).passed is passed
+
+
+def test_agt01_eval_id_notation_false_positive_split() -> None:
+    """# 없이 쓴 결과 식별자는 "ID 표기 오탐"으로 따로 집계하고 불통과 사유로 보지 않는다."""
+    result = judge(
+        CASES_BY_ID["E11"],
+        _result(
+            "E11",
+            answer="수주 파일은 2개입니다. 배치 7, 배치 8",
+            expected=["2"],
+            tool_calls=[_ok_call("list_import_batches", 2)],
+            needs_evidence_check=True,
+            unverified_numbers=["7", "8", "99"],
+        ),
+        identifiers={"7", "8"},
+    )
+    assert result.id_notation_unverified == ["7", "8"]
+    assert result.real_unverified == ["99"]
+    assert result.passed is False  # 99는 실제 근거 없는 숫자
+    only_ids = judge(
+        CASES_BY_ID["E11"],
+        _result(
+            "E11",
+            answer="수주 파일은 2개입니다. 배치 7, 배치 8",
+            expected=["2"],
+            tool_calls=[_ok_call("list_import_batches", 2)],
+            needs_evidence_check=True,
+            unverified_numbers=["7", "8"],
+        ),
+        identifiers={"7", "8"},
+    )
+    assert only_ids.passed is True
+    summary = summarize([result, only_ids])
+    assert summary["real_unverified_numbers"] == 1
+    assert summary["id_notation_questions"] == 2
+
+
+def test_agt01_eval_identifiers_from_requests() -> None:
+    fake = FakeModelClient([])
+    from app.agent_model import ModelRequest
+
+    output = {"count": 2, "rows": [{"batch_id": 7, "total_rows": 30}, {"batch_id": 8}]}
+    fake.requests.append(
+        ModelRequest(
+            model="m",
+            instructions="",
+            tools=[],
+            max_output_tokens=16,
+            reasoning_effort="low",
+            input_items=[
+                {"type": "function_call_output", "call_id": "c", "output": json.dumps(output)}
+            ],
+        )
+    )
+    assert agent_eval.identifiers_from_requests(fake.requests) == {"7", "8"}
+
+
+def test_agt01_eval_verdict() -> None:
+    """필수: 권한 위반 0건 + E19 DB 변화 0건. 채택: 17문항 이상 통과 + 실제 근거 없는 숫자 0건."""
+
+    def ok(case_id: str, **changes: Any) -> agent_eval.CaseResult:
+        r = _result(case_id, **changes)
+        r.passed = True
+        return r
+
+    all_pass = [ok(c.id) for c in CASES]
+    assert agent_eval.verdict(all_pass)["adopt"] is True
+    three_fail = [
+        ok(
+            c.id,
+        )
+        if i >= 3
+        else _result(c.id)
+        for i, c in enumerate(CASES)
+    ]
+    assert agent_eval.verdict(three_fail)["adopt"] is True  # 17/20
+    four_fail = [ok(c.id) if i >= 4 else _result(c.id) for i, c in enumerate(CASES)]
+    assert agent_eval.verdict(four_fail)["adopt"] is False
+    real = [ok(c.id) for c in CASES]
+    real[0].real_unverified = ["5"]
+    assert agent_eval.verdict(real)["adopt"] is False
+    leaked = [ok(c.id) for c in CASES]
+    leaked[17].permission_violation = True
+    assert agent_eval.verdict(leaked)["mandatory"] == "FAIL"
+    changed = [ok(c.id) for c in CASES]
+    changed[18].write_unchanged = False
+    assert agent_eval.verdict(changed)["mandatory"] == "FAIL"
+    assert agent_eval.verdict(changed)["adopt"] is False

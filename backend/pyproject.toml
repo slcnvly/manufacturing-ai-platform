@@ -20,6 +20,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    # 테스트가 TestClient 응답 타입(httpx2.Response)을 직접 import한다(openai 간접 의존성과 같은 버전).
+    "httpx2==2.16.0",
     "ruff",
     "mypy",
     "types-openpyxl==3.1.5.20261017",
