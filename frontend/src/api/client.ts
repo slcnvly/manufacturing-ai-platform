@@ -51,6 +51,7 @@ const FALLBACK_MESSAGES: Record<number, string> = {
   403: '권한이 없습니다.',
   404: '대상을 찾을 수 없습니다.',
   409: '다른 데이터와 충돌합니다.',
+  413: '파일이 너무 큽니다.',
   422: '입력값을 확인해 주세요.',
 }
 
@@ -79,8 +80,11 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (STATE_CHANGING.has(method)) {
     headers['X-CSRF-Protection'] = '1'
   }
-  let body: string | undefined
-  if (options.body !== undefined) {
+  let body: string | FormData | undefined
+  if (options.body instanceof FormData) {
+    // 파일 업로드: Content-Type(경계 포함)은 브라우저가 정한다.
+    body = options.body
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(options.body)
   }
