@@ -1,4 +1,4 @@
-// 백엔드 응답 타입(backend/app/auth.py, admin_users.py, admin_audit.py와 같게 유지)
+// 백엔드 응답 타입(backend/app/auth.py, admin_users.py, admin_audit.py, mst_codes.py, hub_orders.py와 같게 유지)
 
 export type PermissionLevel = 'read' | 'write'
 export type DataEnvironment = 'synthetic' | 'reference' | 'onetouch'
@@ -50,4 +50,83 @@ export interface AuditLogPage {
   total: number
   page: number
   page_size: number
+}
+
+export interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
+// MST-03
+export interface ItemRow {
+  id: number
+  item_code: string
+  item_name: string
+  default_unit: string
+  is_active: boolean
+  data_source: DataEnvironment
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomerRow {
+  id: number
+  customer_code: string
+  customer_name: string
+  is_active: boolean
+  data_source: DataEnvironment
+  created_at: string
+  updated_at: string
+}
+
+// HUB-01
+export type ImportStatus = 'validating' | 'preview' | 'confirmed' | 'cancelled'
+
+export interface ImportBatch {
+  id: number
+  file_name: string
+  file_size: number
+  file_sha256: string
+  sheet_name: string
+  data_source: DataEnvironment
+  status: ImportStatus
+  total_rows: number
+  valid_rows: number
+  error_rows: number
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+  confirmed_by_login_id: string | null
+  confirmed_at: string | null
+  cancelled_by_login_id: string | null
+  cancelled_at: string | null
+}
+
+export interface ImportRow {
+  row_number: number
+  raw_values: Record<string, string>
+  errors: { field: string | null; message: string }[]
+  is_valid: boolean
+}
+
+// HUB-02. 수량·단가는 Decimal 문자열(부동소수점으로 바꾸지 않고 그대로 표시)
+export interface SalesOrderRow {
+  id: number
+  order_no: string
+  line_no: number
+  order_date: string
+  customer_code: string
+  customer_name: string
+  item_code: string
+  item_name: string
+  quantity: string
+  unit: string
+  unit_price: string | null
+  due_date: string | null
+  drawing_no: string | null
+  quote_no: string | null
+  remarks: string | null
+  batch_id: number
+  data_source: DataEnvironment
 }

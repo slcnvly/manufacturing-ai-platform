@@ -7,14 +7,20 @@ import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
 import { AppLayout } from './layout/AppLayout'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { CodesPage } from './pages/CodesPage'
 import { LoginPage } from './pages/LoginPage'
+import { OrderImportPage } from './pages/OrderImportPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { UsersPage } from './pages/UsersPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
+  'MST-03': CodesPage,
+  'HUB-01': OrderImportPage,
+  'HUB-02': SalesOrdersPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

@@ -50,7 +50,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked mypy app tests alembic
+      - run: uv run --locked mypy app tests alembic simulator
       # 테스트 DB migration은 pytest fixture(Alembic Python API)에서만 수행한다.
       - run: uv run --locked pytest
 

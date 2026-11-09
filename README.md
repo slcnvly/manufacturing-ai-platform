@@ -98,6 +98,18 @@ docker compose stop db     # 몇 초 안에 /api/health → 503, 화면 새로�
 docker compose start db    # backend 재시작 없이 /api/health → 200
 ```
 
+## V0.5 수주 흐름 synthetic(가상) 데이터로 확인하기 (MST-03, HUB-01, HUB-02)
+
+```bash
+# 가상 품목 5건·거래처 3건을 개발 DB에 등록(DATA_ENVIRONMENT=synthetic에서만, 이미 있으면 건너뜀)
+docker compose exec backend python -m simulator.orders seed-master
+# 정상·오류 사례 엑셀 16개를 backend/.synthetic/orders/ 에 생성(커밋하지 않음, 고정 시드)
+docker compose exec backend python -m simulator.orders write-files --out .synthetic/orders
+```
+
+파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
+[docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
+
 ## 테스트, 린트, 타입 검사
 
 `docker compose up`으로 서비스가 떠 있는 상태에서 실행합니다.
@@ -106,7 +118,7 @@ docker compose start db    # backend 재시작 없이 /api/health → 200
 # 백엔드 (테스트는 db-test 컨테이너의 app_test DB만 사용)
 docker compose exec backend ruff check .
 docker compose exec backend ruff format --check .
-docker compose exec backend mypy app tests alembic
+docker compose exec backend mypy app tests alembic simulator
 docker compose exec backend pytest
 
 # 프런트엔드

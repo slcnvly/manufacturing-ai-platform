@@ -37,6 +37,14 @@ class Settings(BaseSettings):
     # /docs, /redoc, /openapi.json 공개 여부. 기본값 false. 로컬 개발에서만 true로 둔다.
     api_docs_enabled: bool = False
 
+    # 수주 엑셀 업로드 상한(HUB-01). 기본값은 V0.5 승인값(docs/decisions.md).
+    order_upload_max_file_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    # 압축 해제 총량과 파일(zip 항목)별 압축 비율 상한(zip bomb 방지)
+    order_upload_max_uncompressed_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
+    order_upload_max_compression_ratio: int = Field(default=100, gt=0)
+    # 헤더를 뺀 데이터 행 수 상한(완전히 빈 행은 세지 않는다)
+    order_upload_max_rows: int = Field(default=20_000, gt=0)
+
     @property
     def allowed_origin_set(self) -> frozenset[str]:
         return frozenset(o.strip() for o in self.allowed_origins.split(",") if o.strip())

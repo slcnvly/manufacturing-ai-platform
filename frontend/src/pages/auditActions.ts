@@ -11,6 +11,19 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.password_reset': '관리자 비밀번호 재설정',
   'cli.admin_created': 'CLI 관리자 생성',
   'cli.password_reset': 'CLI 비밀번호 재설정',
+  'item.created': '품목 등록',
+  'item.activated': '품목 사용',
+  'item.deactivated': '품목 사용 중지',
+  'customer.created': '거래처 등록',
+  'customer.activated': '거래처 사용',
+  'customer.deactivated': '거래처 사용 중지',
+  'cli.item.created': 'CLI 가상 품목 등록',
+  'cli.customer.created': 'CLI 가상 거래처 등록',
+  'order_import.uploaded': '수주 엑셀 업로드',
+  'order_import.rejected': '수주 엑셀 거부',
+  'order_import.confirmed': '수주 업로드 확정',
+  'order_import.confirm_rejected': '수주 확정 재검증 실패',
+  'order_import.cancelled': '수주 업로드 취소',
 }
 
 export function auditActionLabel(action: string): string {
