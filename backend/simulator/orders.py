@@ -301,12 +301,43 @@ def cases(max_rows: int = 20_000) -> list[Case]:
 OLE_SAMPLE = bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 504
 
 
-def write_files(out_dir: Path, max_rows: int) -> list[Path]:
+DEFAULT_KEY_PREFIX = "SO-"
+
+
+def apply_key_prefix(content: bytes, key_prefix: str) -> bytes:
+    """수주번호 열의 "SO-" 접두어를 key_prefix로 바꾼다.
+
+    시연 때 개발 DB에 이미 확정한 수주와 키가 겹치지 않게 하기 위함이다.
+
+    .xlsx가 아닌 표본(.xls)은 그대로 둔다. 같은 파일 안·파일 사이의 키 관계는 유지된다.
+    """
+    if key_prefix == DEFAULT_KEY_PREFIX or not content.startswith(b"PK"):
+        return content
+    from openpyxl import load_workbook
+
+    from app.order_excel import normalize_header
+
+    workbook = load_workbook(io.BytesIO(content))
+    for sheet in workbook.worksheets:
+        header = [normalize_header(c.value) if c.value is not None else "" for c in sheet[1]]
+        if "수주번호" not in header:
+            continue
+        column = header.index("수주번호") + 1
+        for (cell,) in sheet.iter_rows(min_row=2, min_col=column, max_col=column):
+            value = cell.value
+            if isinstance(value, str) and value.startswith(DEFAULT_KEY_PREFIX):
+                cell.value = key_prefix + value[len(DEFAULT_KEY_PREFIX) :]
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def write_files(out_dir: Path, max_rows: int, key_prefix: str = DEFAULT_KEY_PREFIX) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for case in cases(max_rows):
         path = out_dir / case.file_name
-        path.write_bytes(case.build())
+        path.write_bytes(apply_key_prefix(case.build(), key_prefix))
         written.append(path)
     return written
 
@@ -369,11 +400,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     write = sub.add_parser("write-files", help="정상·오류 사례 엑셀 파일 생성")
     write.add_argument("--out", type=Path, default=Path(".synthetic/orders"))
     write.add_argument("--max-rows", type=int, default=20_000, help="경계 사례의 행 수 상한")
+    write.add_argument(
+        "--key-prefix",
+        default=DEFAULT_KEY_PREFIX,
+        help='수주번호 접두어(기본 "SO-"). 개발 DB에 이미 확정한 수주와 겹치지 않게 할 때 바꾼다',
+    )
     sub.add_parser("seed-master", help="가상 품목·거래처를 개발 DB에 등록")
     args = parser.parse_args(argv)
 
     if args.command == "write-files":
-        for path in write_files(args.out, args.max_rows):
+        for path in write_files(args.out, args.max_rows, args.key_prefix):
             print(path)
         return 0
     items, customers = seed_master()

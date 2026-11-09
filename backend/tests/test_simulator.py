@@ -87,3 +87,22 @@ def test_hub01_write_files_cli(tmp_path: Path) -> None:
     names = sorted(p.name for p in tmp_path.iterdir())
     assert names == sorted(c.file_name for c in cases(20))
     assert len(names) == 16
+
+
+def test_hub01_key_prefix_changes_only_order_numbers(tmp_path: Path) -> None:
+    """시연용 접두어: 수주번호만 바뀌고, 파일 사이 키 겹침(01과 12)은 유지된다."""
+    from simulator.orders import apply_key_prefix, case_header_whitespace, case_other_batch_key
+
+    def order_nos(content: bytes) -> list[object]:
+        return [cells["수주번호"] for _, cells in read_sheet(content, LIMITS).rows]
+
+    normal = order_nos(apply_key_prefix(case_normal(), "DEMO1-"))
+    other = order_nos(apply_key_prefix(case_other_batch_key(), "DEMO1-"))
+    assert all(str(n).startswith("DEMO1-") for n in normal + other)
+    assert other[:2] == normal[:2]
+    assert order_nos(apply_key_prefix(case_header_whitespace(), "DEMO1-"))[0] == "DEMO1-2610-00001"
+    assert order_nos(apply_key_prefix(case_normal(), "SO-")) == order_nos(case_normal())
+    assert (
+        main(["write-files", "--out", str(tmp_path), "--max-rows", "20", "--key-prefix", "D-"]) == 0
+    )
+    assert order_nos((tmp_path / "01_normal.xlsx").read_bytes())[0] == "D-2610-00001"
