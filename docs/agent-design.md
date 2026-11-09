@@ -377,4 +377,24 @@ API 키, 세션 쿠키, 비밀번호, reference 자료는 어떤 테이블·로�
   (DB 연결은 psycopg의 libpq(C)가 하므로 영향이 없다. HTTP 계층이 httpx2라 httpx용 mocking은 적용되지 않을 수 있다.) Agent 흐름 테스트는 가짜 모델 클라이언트를 주입한다.
   실제 OpenAI 어댑터로 호출을 시도하면 차단되어 실패하는지(차단 함수가 실제로 호출됐는지 포함) 테스트한다.
 - 실제 키 차단: backend 컨테이너에는 compose가 실제 키를 넘기므로, conftest가 설정을 만들기 전에 `OPENAI_API_KEY`를 환경변수에서 지운다. 테스트 설정의 키가 비어 있음을 테스트한다.
-- 평가 스크립트(`backend/agent_eval/` [가정])는 synthetic 고정 시드 데이터로 20문항·SQL 정답을 만들고, 실제 모델 실행은 게이트 3에서 명시적 플래그로만 한다.
+- 평가 스크립트(`backend/simulator/agent_eval.py`)는 synthetic 고정 시드 데이터로 20문항·SQL 정답을 만들고, 실제 모델 실행은 게이트 3에서 `--real` 플래그로만 한다.
+
+### 8.12 게이트 2 구현 결과 (2026-11-10, 실제 모델 호출 없음)
+
+| 파일 | 내용 |
+|---|---|
+| `backend/app/agent_model.py` | `ModelClient` 인터페이스, `OpenAIModelClient`(store=false, `parallel_tool_calls=false`, SDK 재시도 끔), SDK 예외 → 오류 종류 분류 |
+| `backend/app/agent_tools.py` | 도구 5개 strict 스키마, pydantic 서버 검증, 실행 직전 권한 재검사, 읽기 전용 transaction(`SET TRANSACTION READ ONLY` + statement_timeout), 결과 문자 수 상한 |
+| `backend/app/agent_runner.py` | 시작 검사(시간당·하루 토큰·동시 진행), 요청 반복, 재시도 1회, 시간 초과, 숫자 대조, 이력·감사 로그 기록 |
+| `backend/app/agent_numbers.py` | 답변 숫자 추출·정규화·대조 |
+| `backend/app/agt_agent.py` | `/agt/status`, `/agt/questions`(POST·GET), `/agt/questions/{id}` |
+| `backend/alembic/versions/0004_agent_questions.py` | 새 테이블 3개 |
+| `backend/simulator/agent_eval.py` | 평가 20문항, SQL 정답, 판정 기준, `list`(모델 호출 없음)·`run --real` |
+| `frontend/src/pages/AgentQueryPage.tsx`, `AgentHistoryPage.tsx`, `components/AgentAnswer.tsx` | `/agt-01`, `/agt-05` 화면 |
+
+구현 중 확인한 사항
+- **TestClient의 HTTP 계층 변경**: openai 3.40.0이 httpx2를 가져오면서 Starlette 1.10 `TestClient`가 httpx 대신 httpx2를 쓴다(Starlette 코드: httpx2가 있으면 우선, httpx 사용은 deprecated). 기존 테스트 312개는 그대로 통과했고, 테스트 도우미의 응답 타입 import만 `httpx2.Response`로 바꿨다. dev 의존성 `httpx`는 그대로 두었다(정리는 별도 결정).
+- **간접 의존성 고정**: openai 3.40.0의 `jiter` 최신(0.19.0, 2026-11-06)이 출시 2주 미만이라 `[tool.uv] exclude-newer-package`로 0.18.0(2026-10-23)에 고정했다.
+- **숫자 대조의 한계**: "답변 숫자가 도구 결과 어딘가에 있는가"만 본다. 모델이 직접 계산한 값이 우연히 결과의 다른 숫자(근거 ID, 날짜, 다른 수량 등)와 같으면 잡지 못한다. 반대로 결과에 있는 숫자를 다른 의미로 써도 통과한다. 게이트 3에서 오탐·미탐 사례를 기록한다.
+- **동기 처리**: 질문 API는 최대 60초 동안 요청을 붙잡는다(동기 엔드포인트, 스레드풀). 사용자 수가 늘면 백그라운드 처리로 바꾼다(V1 검토).
+- **하루 토큰 상한**은 질문 시작 시점에만 검사한다. 진행 중인 질문은 끝까지 처리하므로 상한을 질문 1건분(최악 약 9.6만 토큰)까지 넘을 수 있다.

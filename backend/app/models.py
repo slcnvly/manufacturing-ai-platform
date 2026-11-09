@@ -255,3 +255,104 @@ class SalesOrder(Base):
     source_row_number: Mapped[int] = mapped_column(Integer)
     data_source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------------------------------------------------------------- AI Agent (AGT-01, AGT-05)
+
+AGENT_QUESTION_STATUSES = ("running", "completed", "failed", "aborted")
+
+
+class AgentQuestion(Base):
+    """Agent 질문 이력(AGT-05). 질문 하나 = 행 하나. 실패·중단한 질문도 상태와 함께 남긴다.
+
+    API 키·세션 쿠키·비밀번호·모델 입력 항목(도구 결과 전체)은 저장하지 않는다.
+    """
+
+    __tablename__ = "agent_questions"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('running', 'completed', 'failed', 'aborted')", name="status"),
+        Index("ix_agent_questions_user_id_asked_at", "user_id", "asked_at"),
+        Index("ix_agent_questions_asked_at", "asked_at"),
+        # 사용자당 동시 진행 질문 1건(동시 요청도 DB에서 막는다)
+        Index(
+            "uq_agent_questions_running_user_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    question: Mapped[str] = mapped_column(String(1000))
+    # 모델의 최종 답변 원문. 실패·중단이면 NULL(사용자 안내 문구는 abort_reason으로 만든다).
+    answer: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    # 실패·중단 사유 코드(app/agent_runner.py의 STOP_MESSAGES)
+    abort_reason: Mapped[str | None] = mapped_column(String(32))
+    needs_evidence_check: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    # 답변에 있으나 이번 질문의 도구 결과·질문에 없는 숫자 목록
+    unverified_numbers: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    model: Mapped[str] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+
+class AgentModelRequest(Base):
+    """질문 하나에서 보낸 모델 요청(재시도 포함). 토큰·소요 시간·오류 종류만 기록한다."""
+
+    __tablename__ = "agent_model_requests"
+    __table_args__ = (
+        Index("ix_agent_model_requests_question_id", "question_id"),
+        Index("ix_agent_model_requests_created_at", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    question_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("agent_questions.id"))
+    # 질문 안에서의 순번(1부터, 재시도도 하나로 센다)
+    seq: Mapped[int] = mapped_column(Integer)
+    # 1 = 첫 시도, 2 = 재시도
+    attempt: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String(64))
+    # completed / incomplete / failed(응답 status) / error(호출 예외)
+    status: Mapped[str] = mapped_column(String(16))
+    incomplete_reason: Mapped[str | None] = mapped_column(String(32))
+    # 오류 종류 코드만(예: rate_limited, http_503, network). 오류 메시지 원문은 저장하지 않는다.
+    error_kind: Mapped[str | None] = mapped_column(String(64))
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer)
+    # 설정 단가 × 토큰 / 1,000,000 (USD). 반올림하지 않는다. 단가가 없으면 NULL.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric)
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentToolCall(Base):
+    """모델이 요청한 도구 호출. 검증을 통과한 인자와 결과 요약(건수, 근거 ID 20개)만 저장한다."""
+
+    __tablename__ = "agent_tool_calls"
+    __table_args__ = (Index("ix_agent_tool_calls_question_id", "question_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    question_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("agent_questions.id"))
+    model_request_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("agent_model_requests.id"))
+    seq: Mapped[int] = mapped_column(Integer)
+    # 모델이 요청한 이름(목록에 없을 수 있음, 64자로 자름)
+    tool_name: Mapped[str] = mapped_column(String(64))
+    # 검증을 통과한 인자만. 검증 실패면 NULL
+    arguments: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # ok / unknown_tool / invalid_arguments / forbidden / limit_exceeded / error
+    status: Mapped[str] = mapped_column(String(32))
+    # 검증 실패한 인자 이름 목록(값은 저장하지 않는다)
+    error_fields: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    result_count: Mapped[int | None] = mapped_column(Integer)
+    total_count: Mapped[int | None] = mapped_column(Integer)
+    truncated: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    # {"kind": "sales_order" 등, "ids": [최대 20개]}
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    duration_ms: Mapped[int] = mapped_column(Integer)

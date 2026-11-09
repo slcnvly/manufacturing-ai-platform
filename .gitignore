@@ -26,3 +26,5 @@ dist/
 # synthetic 생성 파일·데이터 요청 템플릿(생성물, 커밋하지 않음)
 backend/.synthetic/
 backend/.data-requests/
+# Agent 평가 결과(게이트 3 실행 결과, synthetic 기준)
+backend/.agent-eval/
