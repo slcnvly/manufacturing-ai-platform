@@ -39,8 +39,10 @@
 
 ## 원터치 실데이터 처리
 - 원터치 실데이터(onetouch)는 저장소 밖 `~/onetouch-data/`에 보관한다. 저장소에 복사하거나 커밋하지 않는다.
-- PM·원터치의 AI 도구(Claude Code, OpenAI API) 처리 동의가 확인되기 전에는 Claude Code가 그 파일을 열거나 읽지 않는다(Claude Code가 읽는 것도 외부 AI 서비스 전송에 해당한다).
-- 동의 전에는 OpenAI API로 보내지 않는다. 동의 범위는 docs/requirements.md 확인 필요 목록과 docs/agent-design.md에 기록한다.
+- PM 승인(2026-11-10, 사용자 전달)으로 Claude Code가 그 파일을 열람·분석하는 것과 OpenAI API로 보내는 것을 허용한다(Claude Code가 읽는 것도 외부 AI 서비스 전송에 해당한다).
+- 실제 자료가 도착하면 처리하기 전에 승인 범위와 민감정보(개인정보, 단가 등) 포함 여부를 다시 확인하고 docs/decisions.md에 기록한다. 범위가 불분명하면 열지 않고 사용자에게 묻는다.
+- 분석 결과로 바로 테이블을 바꾸지 않는다. 구조 분석·매핑 계획은 사용자가 요청할 때 별도 작업으로 한다.
+- 승인 범위는 docs/requirements.md 확인 필요 목록과 docs/agent-design.md에 기록한다.
 
 ## 작업 환경
 - 호스트에 uv, Node.js를 설치하지 않는다. 의존성 설치, lock 파일 생성, 모든 검사는 컨테이너 안에서 실행한다.

@@ -47,6 +47,9 @@
 | 일정 | V1 → V2 → V3 | V1 전에 V0.5 중간 점검을 추가한다. V0.5는 중간 점검용이며 V1의 45개 기능 범위를 줄이거나 바꾸지 않는다 | 이번 주 중간 점검 회의 | PM 메일 2026-11-09 |
 | 작업 순서 | T2 다음 T3(기준정보·재고 원장·LOT) | V0.5 수직 흐름(MST-03 최소 + HUB-01 엑셀 수주 업로드 + HUB-02 수주 조회)을 먼저 하고, 재고 원장(INB-01 등)은 그다음 | 원터치에 요청하는 데이터(수주·BOM·견적서·CAD)와 바로 이어지고, 엑셀 업로드라는 실제 데이터 유입 경로를 먼저 검증할 수 있다 | PM 메일 2026-11-09 |
 | 개발 방식 | 작업 문서별 개별 진행 | 메뉴 개발 Skill(`.claude/skills/menu-dev/`)로 Backend → API 검증 → Frontend → synthetic QA 순서를 고정하고, 요구사항 변경 시 같은 Skill로 수정·회귀 테스트한다. 복잡한 Agent 구조와 하위 Agent는 만들지 않는다 | 메뉴마다 같은 품질 기준과 절차를 반복 적용 | PM 메일 2026-11-09 |
+| 원터치 실데이터 AI 처리 | PM·원터치 동의 확인 전에는 Claude Code가 열람하지 않고 OpenAI API로도 보내지 않음 | PM 승인으로 Claude Code 열람·분석과 OpenAI API 전송 허용. 원본은 계속 저장소 밖 `~/onetouch-data/`에 두고 커밋하지 않는다. 실제 자료 도착 시 승인 범위와 민감정보 포함 여부를 다시 확인한다 | 원터치 자료 구조 분석과 Agent 기능 개발에 필요 | PM, 2026-11-10 사용자 전달 |
+| AI Agent | 설계만(실제 API 호출·Agent 코드 작성 안 함) | 구현 시작(AGT-01, AGT-05). 읽기 전용 도구만, 게이트 2는 가짜 모델로만 테스트하고 실제 모델 평가는 별도 승인 후 | V0.5 점검에서 Agent 동작 확인 | PM, 2026-11-10 사용자 전달 (docs/tasks/06-agent-v05.md) |
+| Agent 평가·시연 데이터 | (해당 없음) | 이번 Agent 평가와 시연에는 synthetic 데이터만 사용한다. 결과는 "가상 데이터" 표시, 실제 업무 성능으로 주장하지 않는다 | 원터치 실데이터 미도착, 출처 등급 혼합 금지 | PM, 2026-11-10 사용자 전달 |
 | 브라우저 E2E 자동 테스트 | Playwright(@playwright/test 1.64.1) 도입 권고 (게이트 1) | V0.5 보류. 브라우저 확인은 사용자가 직접 하고, 메뉴 개발 Skill의 E2E 단계는 "승인된 경우"로 유지. V0.5 이후 재검토 | 노트북 메모리(WSL 약 5GB)와 이번 주 일정 | 사용자 승인 2026-11-09 |
 
 ## V0.5 수주 수직 흐름 결정 (MST-03, HUB-01, HUB-02)
@@ -88,3 +91,23 @@
 | 요청 문서의 필드 표는 specs.py에서 생성하고, 표식(`fields:begin/end`) 사이가 생성 결과와 같은지 CI에서 검사(`python -m data_requests.check_docs`) | 문서와 템플릿 정의를 한 기준으로 맞춘다. CI backend 작업은 저장소 전체를 체크아웃하므로 `../docs`를 읽을 수 있다. 로컬은 docs를 읽기 전용으로 연결한 `docker compose run`으로 실행한다(README). 다르면 CI 실패. |
 | AI Agent는 OpenAI Responses API + 함수 도구(strict 스키마), V1까지 읽기 전용 도구만, 쓰기는 "초안 → 사람 확인" | OpenAI 문서 "Responses is recommended for all new projects". 쓰기 자동화는 PM 승인 전 범위가 아니다. 상세는 [agent-design.md](agent-design.md). |
 | [가정] OpenAI 호출 시 `store: false` 권고 | Responses는 기본 저장되고 최소 30일 보관된다(OpenAI your-data 문서). 대화 상태는 우리 DB(AGT-05)에 둔다. |
+
+## AI Agent V0.5 결정 (AGT-01, AGT-05, 게이트 1 승인 2026-11-10)
+
+상세 근거와 실측 결과는 [agent-design.md 8장](agent-design.md#8-v05-구현-설계-게이트-1-2026-11-10).
+
+| 결정 | 이유 |
+|---|---|
+| 의존성 `openai==3.40.0`(2026-10-27), 간접 의존성은 `uv lock` 결과로 고정 | 출시 2주 이상 지난 최신 안정 버전. HTTP 계층이 httpx2다. |
+| `store=false` 기본, `previous_response_id` 없이 이전 output 항목을 그대로 다시 보냄 | 응답이 OpenAI에 저장되지 않게 한다. 실측: 응답 `store: false`, 같은 id 조회 404, 2단계 도구 흐름 정상. |
+| `parallel_tool_calls=false`(V0.5) | 한 요청에 도구 0~1개만 실행해 상한·로그·검증을 단순하게 한다. |
+| 새 테이블 `agent_questions`, `agent_model_requests`, `agent_tool_calls` | 질문 이력(AGT-05)과 토큰·도구 사용 기록. 도구 결과 전체 행과 모델 입력 항목은 저장하지 않는다. |
+| 이력 열람: 일반 사용자는 본인 것만, admin은 전체(타인 열람 시 감사 로그) | 사용자 승인. |
+| viewer 질문 허용(AGT read), 도구는 질문한 사용자의 현재 권한으로 실행 | 질문은 업무 데이터를 바꾸지 않는다. 권한 없는 데이터는 도구가 "권한 없음"만 돌려준다. |
+| 설정 기본값(agent-design 8.6), 추론 강도 low, 하루 토큰 상한 2,000,000, 도구 결과 상한 12,000**문자** | 사용자 승인. 기본 모델은 게이트 3에서 결정(그때까지 `OPENAI_MODEL` 비어 있으면 503). |
+| Agent 실행 데이터 환경 `AGENT_ALLOWED_DATA_ENVIRONMENTS` 기본 synthetic | 이번 평가·시연은 synthetic만 쓴다. |
+| 재시도: 500·502·503·네트워크 오류·429 rate limit만 1회. quota 소진 429는 재시도 없이 관리자 확인용 오류. SDK 자동 재시도 끔 | 공식 문서: 과금·한도 오류는 재시도해도 복구되지 않는다. 비용과 시간 상한을 앱이 통제한다. |
+| 출력 상한 도달(incomplete)은 부분 답변을 쓰지 않고 중단 처리 | 실측: incomplete에도 잘린 텍스트가 온다. 문서상 상한은 추론 토큰을 포함한다. |
+| 수주 도구 결과에서 비고(remarks) 제외(V0.5) | 사용자 승인. 자유 입력 텍스트를 모델에 보내지 않는다. |
+| 답변 숫자 대조는 예외 없이 엄격, 필요한 계산(합계·건수·전월 대비 차이)은 도구가 결과에 포함 | 모델의 직접 계산을 근거 없는 숫자로 본다. |
+| 테스트 네트워크 차단은 소켓 수준 + 가짜 모델 주입, 테스트는 실제 키를 읽지 않음 | httpx2에는 httpx용 mocking이 적용되지 않을 수 있다. DB는 libpq(C)라 소켓 차단의 영향을 받지 않는다. |
