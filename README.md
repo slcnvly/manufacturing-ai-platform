@@ -110,6 +110,15 @@ docker compose exec backend python -m simulator.orders write-files --out .synthe
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
 [docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
 
+## 원터치 데이터 요청 템플릿 만들기
+
+```bash
+# CAD 도면 목록·수주·BOM·견적서 엑셀 템플릿 4개를 backend/.data-requests/ 에 생성(커밋하지 않음)
+docker compose exec backend python -m data_requests.templates --out .data-requests
+```
+
+요청 문서와 연결 키, 미확보 데이터 목록은 [docs/data-requests/README.md](docs/data-requests/README.md)를 보세요.
+
 ## 테스트, 린트, 타입 검사
 
 `docker compose up`으로 서비스가 떠 있는 상태에서 실행합니다.
@@ -118,7 +127,7 @@ docker compose exec backend python -m simulator.orders write-files --out .synthe
 # 백엔드 (테스트는 db-test 컨테이너의 app_test DB만 사용)
 docker compose exec backend ruff check .
 docker compose exec backend ruff format --check .
-docker compose exec backend mypy app tests alembic simulator
+docker compose exec backend mypy app tests alembic simulator data_requests
 docker compose exec backend pytest
 
 # 프런트엔드
