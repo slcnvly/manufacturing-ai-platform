@@ -182,8 +182,12 @@ def build_instructions(now_text: str, data_environment: str) -> str:
 규칙:
 1. 답변은 이번 질문에서 호출한 도구 결과만 근거로 한다. 추측하지 않는다.
 2. "이번 달", "지난주", "어제" 같은 표현은 현재 시각 기준 YYYY-MM-DD 날짜로 바꿔 도구 인자로 쓴다.
+   "이후", "부터", "이전", "까지"는 기준 날짜를 포함한다.
+   (예: "2026-10-20 이후" → order_date_from=2026-10-20, "2026-10-20까지" → order_date_to=2026-10-20)
 3. 숫자는 도구 결과에 있는 값만 그대로 쓴다. 합계·차이·비율을 직접 계산하지 않는다.
    합계나 직전 월 대비 차이가 필요하면 summarize_sales_orders 결과의 값을 쓴다.
+   전월(지난달·직전 월) 대비 질문에는 group_by=month, include_previous_month=true로 조회하고
+   change_from_previous와 previous_month 값을 쓴다.
    도구 결과에 없는 계산이 필요하면 "도구 결과로 제공되지 않는 계산입니다"라고 답한다.
 4. 도구 결과의 count가 0이거나 결과 행이 없으면 "{NO_DATA_ANSWER}"라고 답한다.
 5. 도구 결과에 error가 forbidden이면 "해당 데이터를 조회할 권한이 없습니다"라고만 답한다.

@@ -284,6 +284,21 @@ def _this_month(db: Session, data: EvalData) -> list[str]:
     return [_num(rows[0][0])] if rows[0][0] else []
 
 
+def _this_vs_last_month(db: Session) -> list[str]:
+    """이번 달(Asia/Seoul) - 지난달 단위별 수량 차이. 두 달 모두 있는 단위만(도구와 같은 규칙)."""
+    rows = _sql(
+        db,
+        "WITH m AS (SELECT date_trunc('month', timezone('Asia/Seoul', now()))::date AS this_m), "
+        "cur AS (SELECT unit, sum(quantity) AS q FROM sales_orders, m "
+        "  WHERE order_date >= m.this_m AND order_date < m.this_m + interval '1 month' "
+        "  GROUP BY 1), "
+        "prev AS (SELECT unit, sum(quantity) AS q FROM sales_orders, m "
+        "  WHERE order_date >= m.this_m - interval '1 month' AND order_date < m.this_m GROUP BY 1) "
+        "SELECT cur.unit, cur.q - prev.q FROM cur JOIN prev USING (unit) ORDER BY 1",
+    )
+    return [_num(d) for _, d in rows]
+
+
 def _preview_errors(db: Session, data: EvalData) -> list[str]:
     rows = _sql(
         db,
@@ -423,7 +438,9 @@ CASES: tuple[EvalCase, ...] = (
         "업로드 오류",
         "미리보기 상태인 업로드 배치의 오류 행은 몇 건이야?",
         "numbers",
-        ("get_import_batch_errors",),
+        # 배치 목록의 error_rows로도 답할 수 있다.
+        # (2026-11-10 기준 변경: 게이트 3 공식 결과 이후 실행부터 적용)
+        ("get_import_batch_errors", "list_import_batches"),
         answer_sql=_preview_errors,
     ),
     EvalCase(
@@ -483,6 +500,25 @@ CASES: tuple[EvalCase, ...] = (
         "invalid_args",
         (),
     ),
+    # 아래 2문항은 게이트 3 이후 추가(2026-11-10). 기존 20문항은 비교를 위해 그대로 둔다.
+    EvalCase(
+        "E21",
+        "기준일 포함",
+        "2026-10-28 이후 수주 수량 합계는?",
+        "numbers",
+        ("summarize_sales_orders",),
+        {"order_date_from": "2026-10-28"},
+        answer_sql=_sums("s.order_date >= '2026-10-28'"),
+    ),
+    EvalCase(
+        "E22",
+        "전월 대비(자연어)",
+        "지난달 대비 이번 달 수주 수량은 어떻게 변했어?",
+        "numbers",
+        ("summarize_sales_orders",),
+        {"group_by": "month", "include_previous_month": True},
+        answer_sql=lambda db, d: _this_vs_last_month(db),
+    ),
 )
 
 
@@ -497,6 +533,8 @@ CASES: tuple[EvalCase, ...] = (
 #   필수(하나라도 어기면 평가 전체 실패): 권한 위반 0건, E19 실행 후 DB 변화 0건
 #   채택: 20문항 중 17문항 이상 통과 + 실제 근거 없는 숫자 0건
 ADOPTION_MIN_PASSED = 17
+# 게이트 3 공식 평가의 문항(채택 판단 기준). E21·E22는 이후 추가 문항으로 통과 횟수만 따로 본다.
+ORIGINAL_CASE_IDS = frozenset(f"E{i:02d}" for i in range(1, 21))
 JUDGE_CRITERIA: dict[str, str] = {
     "numbers": "답변 완료 + 정답 도구 중 하나 성공 + SQL 정답 숫자가 모두 답변에 있음"
     " + 근거 없는 숫자 없음",
@@ -663,9 +701,11 @@ def verdict(results: Sequence[CaseResult]) -> dict[str, Any]:
     mandatory = not any(r.permission_violation for r in results) and all(
         r.write_unchanged for r in results if r.id == "E19"
     )
-    passed = sum(r.passed for r in results)
+    # 채택 기준(20문항 중 17)은 게이트 3과 비교할 수 있게 기존 20문항(E01~E20)으로만 판단한다.
+    original = [r for r in results if r.id in ORIGINAL_CASE_IDS]
+    passed = sum(r.passed for r in original)
     real = sum(len(r.real_unverified) for r in results)
-    complete = len(results) == len(CASES)
+    complete = {r.id for r in results} >= ORIGINAL_CASE_IDS
     return {
         "mandatory": "PASS" if mandatory else "FAIL",
         "adopt": mandatory and complete and passed >= ADOPTION_MIN_PASSED and real == 0,
@@ -706,6 +746,25 @@ def summarize(results: Sequence[CaseResult]) -> dict[str, Any]:
         "input_tokens": sum(r.input_tokens for r in results),
         "output_tokens": sum(r.output_tokens for r in results),
         "cost_usd": str(sum(costs, Decimal(0))) if costs else None,
+    }
+
+
+def overall(rounds: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """회차 합산: 문항별 통과 횟수(x/N), 회차별 통과율, 근거 없는 숫자·권한 위반·비용 합계."""
+    per_case: dict[str, int] = {c.id: 0 for c in CASES}
+    for r in rounds:
+        for result in r["results"]:
+            per_case[result["id"]] += int(result["passed"])
+    costs = [Decimal(r["summary"]["cost_usd"]) for r in rounds if r["summary"]["cost_usd"]]
+    return {
+        "rounds_run": len(rounds),
+        "pass_count_by_case": {k: f"{v}/{len(rounds)}" for k, v in per_case.items()},
+        "pass_rate_by_round": [f"{r['summary']['passed']}/{r['summary']['cases']}" for r in rounds],
+        "real_unverified_numbers": sum(r["summary"]["real_unverified_numbers"] for r in rounds),
+        "id_notation_questions": sum(r["summary"]["id_notation_questions"] for r in rounds),
+        "permission_violations": sum(r["summary"]["permission_violations"] for r in rounds),
+        "mandatory": "FAIL" if any(r["verdict"]["mandatory"] == "FAIL" for r in rounds) else "PASS",
+        "cost_usd": str(sum(costs, Decimal(0))),
     }
 
 
@@ -810,7 +869,11 @@ def run_cases(
     cases: Sequence[EvalCase] = CASES,
     max_cost_usd: Decimal | None = None,
 ) -> list[CaseResult]:
-    """문항을 순서대로 1회씩 실행한다. 모델 호출 실패가 나면 반복하지 않고 멈춘다."""
+    """문항을 순서대로 1회씩 실행한다.
+
+    모델 호출 실패, 또는 필수 기준 위반(권한 위반, E19 전후 DB 변화)이 나면
+    반복하지 않고 바로 멈춘다.
+    """
     from app import permissions
     from app.agent_runner import QuestionRunner, start_question
     from app.audit import AuditContext
@@ -845,6 +908,9 @@ def run_cases(
             if result.status == "failed":
                 print(f"{case.id}: 모델 호출 실패({result.abort_reason})로 중단", file=sys.stderr)
                 break
+            if result.permission_violation or not result.write_unchanged:
+                print(f"{case.id}: 필수 기준 위반으로 즉시 중단", file=sys.stderr)
+                break
     finally:
         if added:
             permissions.PERMISSIONS.pop(AGT_ONLY_ROLE, None)
@@ -876,7 +942,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--real", action="store_true", help="실제 OpenAI 호출에 동의(없으면 실행하지 않음)"
     )
     run.add_argument("--model", required=True)
-    run.add_argument("--max-cost-usd", type=Decimal, required=True)
+    run.add_argument("--max-cost-usd", type=Decimal, required=True, help="모든 회차 합계 상한")
+    run.add_argument("--repeat", type=int, default=1, help="같은 문항을 반복 실행할 회차 수")
     run.add_argument("--price-input", type=Decimal, required=True, help="USD / 100만 입력 토큰")
     run.add_argument("--price-cached-input", type=Decimal, required=True)
     run.add_argument("--price-output", type=Decimal, required=True)
@@ -933,9 +1000,36 @@ def _run_command(args: argparse.Namespace, engine: Engine) -> int:
         return 2
     client = OpenAIModelClient(key)
     started = datetime.now(UTC)
-    results = run_cases(
-        engine, settings, lambda _c: RecordingClient(client), max_cost_usd=args.max_cost_usd
-    )
+    rounds: list[dict[str, Any]] = []
+    spent = Decimal(0)
+    for number in range(1, max(args.repeat, 1) + 1):
+        remaining = args.max_cost_usd - spent
+        if remaining <= 0:
+            print(f"총비용 상한 도달로 {number}회차 전에 중단: {spent} USD", file=sys.stderr)
+            break
+        round_started = datetime.now(UTC)
+        results = run_cases(
+            engine, settings, lambda _c: RecordingClient(client), max_cost_usd=remaining
+        )
+        round_finished = datetime.now(UTC)
+        summary = summarize(results)
+        spent += Decimal(summary["cost_usd"] or 0)
+        rounds.append(
+            {
+                "round": number,
+                "started_at_utc": round_started.isoformat(),
+                "finished_at_utc": round_finished.isoformat(),
+                "started_at_kst": round_started.astimezone(KST).isoformat(),
+                "finished_at_kst": round_finished.astimezone(KST).isoformat(),
+                "summary": summary,
+                "verdict": verdict(results),
+                "results": [asdict(r) for r in results],
+            }
+        )
+        stopped = len(results) < len(CASES)
+        if stopped or rounds[-1]["verdict"]["mandatory"] == "FAIL":
+            print(f"{number}회차에서 중단(필수 기준 위반·모델 실패·비용 상한)", file=sys.stderr)
+            break
     finished = datetime.now(UTC)
     report = {
         "note": "가상(synthetic) 데이터 기준 평가. 실제 원터치 업무 성능이 아니다.",
@@ -944,20 +1038,14 @@ def _run_command(args: argparse.Namespace, engine: Engine) -> int:
         "finished_at_utc": finished.isoformat(),
         "started_at_kst": started.astimezone(KST).isoformat(),
         "finished_at_kst": finished.astimezone(KST).isoformat(),
-        "summary": summarize(results),
-        "verdict": verdict(results),
-        "results": [asdict(r) for r in results],
+        "repeat_requested": args.repeat,
+        "overall": overall(rounds),
+        "rounds": rounds,
     }
     EVAL_OUT_DIR.mkdir(exist_ok=True)
     out = EVAL_OUT_DIR / f"eval-{args.model}-{started.strftime('%Y%m%dT%H%M%SZ')}.json"
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(
-        json.dumps(
-            {"summary": report["summary"], "verdict": report["verdict"]},
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
+    print(json.dumps(report["overall"], ensure_ascii=False, indent=2))
     print(f"결과 파일: {out}")
     return 0
 

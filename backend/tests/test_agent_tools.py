@@ -190,7 +190,7 @@ def test_agt01_summary_by_customer_matches_sql(seeded: dict[str, int], test_engi
         test_engine,
         seeded["admin"],
         "summarize_sales_orders",
-        {**NO_FILTER, "group_by": "customer"},
+        {**NO_FILTER, "group_by": "customer", "include_previous_month": False},
     )
     expected = _rows(
         test_engine,
@@ -223,7 +223,10 @@ def test_agt01_summary_by_month_change_matches_sql(
 ) -> None:
     """월 집계의 직전 월 대비 차이도 서버(SQL)가 계산한다."""
     outcome = _run(
-        test_engine, seeded["admin"], "summarize_sales_orders", {**NO_FILTER, "group_by": "month"}
+        test_engine,
+        seeded["admin"],
+        "summarize_sales_orders",
+        {**NO_FILTER, "group_by": "month", "include_previous_month": False},
     )
     expected = _rows(
         test_engine,
@@ -241,16 +244,129 @@ def test_agt01_summary_by_month_change_matches_sql(
     assert [g["key"] for g in outcome.output["groups"]] == sorted({r.m for r in expected})
 
 
+MONTH_SQL = (
+    "SELECT unit, count(*) AS n, sum(quantity) AS q FROM sales_orders "
+    "WHERE to_char(order_date, 'YYYY-MM') = :m GROUP BY unit ORDER BY unit"
+)
+
+
+def _month(engine: Engine, month: str) -> dict[str, tuple[int, Decimal]]:
+    return {r.unit: (r.n, r.q) for r in _rows(engine, MONTH_SQL, m=month)}
+
+
+def _units(entries: list[dict[str, Any]]) -> dict[str, tuple[int, Decimal]]:
+    return {u["unit"]: (u["order_line_count"], Decimal(u["quantity"])) for u in entries}
+
+
+@pytest.mark.parametrize("date_from", ["2026-11-01", "2026-11-05"])
+def test_agt01_summary_include_previous_month_matches_sql(
+    seeded: dict[str, int], test_engine: Engine, date_from: str
+) -> None:
+    """E08 대응: 조회 기간 첫 달(11월)의 바로 앞 달(10월 전체) 값과 전월 대비 차이를 SQL로 계산.
+
+    시작일이 월 중간이어도 직전 달은 한 달 전체이고, 첫 달에는 조회 기간만 들어간다.
+    """
+    args = {
+        **NO_FILTER,
+        "order_date_from": date_from,
+        "order_date_to": "2026-11-30",
+        "group_by": "month",
+        "include_previous_month": True,
+    }
+    out = _run(test_engine, seeded["admin"], "summarize_sales_orders", args).output
+    october = _month(test_engine, "2026-10")
+    november = {
+        r.unit: (r.n, r.q)
+        for r in _rows(
+            test_engine,
+            "SELECT unit, count(*) AS n, sum(quantity) AS q FROM sales_orders "
+            "WHERE order_date BETWEEN :f AND '2026-11-30' GROUP BY unit",
+            f=date_from,
+        )
+    }
+    assert november and october
+    # 직전 월은 달력 기준 한 달 전체(조회 시작일이 월 중간이어도 10월 1일~31일)
+    assert out["previous_month"]["key"] == "2026-10"
+    assert _units(out["previous_month"]["quantity_by_unit"]) == october
+    assert out["previous_month"]["order_line_count"] == sum(n for n, _ in october.values())
+    # 그룹·합계·건수에는 조회 기간만 들어간다
+    assert [g["key"] for g in out["groups"]] == ["2026-11"]
+    assert _units(out["totals"]["quantity_by_unit"]) == november
+    assert out["count"] == sum(n for n, _ in november.values())
+    # 전월 대비 차이 = 11월(조회 기간) - 10월(전체), SQL 결과와 같다
+    changes = {
+        c["unit"]: (c["compared_to"], Decimal(c["quantity"]))
+        for c in out["groups"][0]["change_from_previous"]
+    }
+    expected = {
+        unit: ("2026-10", november[unit][1] - october[unit][1])
+        for unit in november
+        if unit in october
+    }
+    assert changes == expected
+    assert len(changes) > 0
+
+
+def test_agt01_summary_previous_month_off_or_not_monthly(
+    seeded: dict[str, int], test_engine: Engine
+) -> None:
+    november_only = {
+        **NO_FILTER,
+        "order_date_from": "2026-11-01",
+        "order_date_to": "2026-11-30",
+        "group_by": "month",
+        "include_previous_month": False,
+    }
+    off = _run(test_engine, seeded["admin"], "summarize_sales_orders", november_only).output
+    # 옵션이 꺼져 있으면 E08처럼 기간 안에 직전 월이 없어 차이를 주지 않는다
+    assert off["previous_month"] is None
+    assert off["groups"][0]["change_from_previous"] == []
+    by_customer = _run(
+        test_engine,
+        seeded["admin"],
+        "summarize_sales_orders",
+        {**NO_FILTER, "group_by": "customer", "include_previous_month": True},
+    ).output
+    assert by_customer["previous_month"] is None
+
+
+def test_agt01_summary_previous_month_without_start_date(
+    seeded: dict[str, int], test_engine: Engine
+) -> None:
+    """시작일이 없으면 데이터의 첫 달(10월) 앞 달(9월, 0건)을 previous_month로 준다."""
+    out = _run(
+        test_engine,
+        seeded["admin"],
+        "summarize_sales_orders",
+        {**NO_FILTER, "group_by": "month", "include_previous_month": True},
+    ).output
+    assert out["previous_month"] == {
+        "key": "2026-09",
+        "order_line_count": 0,
+        "quantity_by_unit": [],
+    }
+    assert [g["key"] for g in out["groups"]] == ["2026-10", "2026-11"]
+    assert out["count"] == 30
+
+
 def test_agt01_summary_none_and_no_data(seeded: dict[str, int], test_engine: Engine) -> None:
     total = _run(
-        test_engine, seeded["admin"], "summarize_sales_orders", {**NO_FILTER, "group_by": "none"}
+        test_engine,
+        seeded["admin"],
+        "summarize_sales_orders",
+        {**NO_FILTER, "group_by": "none", "include_previous_month": False},
     )
     assert [g["key"] for g in total.output["groups"]] == ["all"]
     empty = _run(
         test_engine,
         seeded["admin"],
         "summarize_sales_orders",
-        {**NO_FILTER, "group_by": "item", "order_date_from": "2030-01-01"},
+        {
+            **NO_FILTER,
+            "group_by": "item",
+            "include_previous_month": False,
+            "order_date_from": "2030-01-01",
+        },
     )
     assert empty.output["count"] == 0
     assert empty.output["groups"] == []
@@ -389,7 +505,10 @@ def test_agt01_tool_blocked_without_data_menu_permission(
     user_id = create_user(test_engine, "agtonly", role=agt_only_role)
     cases: list[tuple[str, dict[str, Any]]] = [
         ("search_sales_orders", NO_FILTER),
-        ("summarize_sales_orders", {**NO_FILTER, "group_by": "none"}),
+        (
+            "summarize_sales_orders",
+            {**NO_FILTER, "group_by": "none", "include_previous_month": False},
+        ),
         (
             "list_import_batches",
             {"uploaded_date_from": None, "uploaded_date_to": None, "status": None},

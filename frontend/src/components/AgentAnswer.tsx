@@ -42,6 +42,7 @@ const ARG_LABELS: Record<string, string> = {
   status: '상태',
   kind: '종류',
   query: '검색어',
+  include_previous_month: '직전 월 포함',
 }
 
 function conditions(args: Record<string, unknown> | null): string {
@@ -49,8 +50,8 @@ function conditions(args: Record<string, unknown> | null): string {
     return '-'
   }
   const parts = Object.entries(args)
-    .filter(([, value]) => value !== null && value !== '')
-    .map(([key, value]) => `${ARG_LABELS[key] ?? key}: ${String(value)}`)
+    .filter(([, value]) => value !== null && value !== '' && value !== false)
+    .map(([key, value]) => (value === true ? (ARG_LABELS[key] ?? key) : `${ARG_LABELS[key] ?? key}: ${String(value)}`))
   return parts.length > 0 ? parts.join(', ') : '조건 없음(전체)'
 }
 

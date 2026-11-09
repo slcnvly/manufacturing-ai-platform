@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -28,7 +28,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import Engine, func, literal, select, text
+from sqlalchemy import Engine, and_, func, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder, User
@@ -87,10 +87,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     _function(
         "summarize_sales_orders",
         "확정된 수주를 집계한다. 그룹별 라인 수와 단위별 수량 합계, 전체 합계를 서버가 계산한다. "
-        "group_by=month이면 직전 월 대비 단위별 수량 차이도 준다. 최대 50그룹.",
+        "group_by=month이면 직전 월 대비 단위별 수량 차이도 준다. 최대 50그룹. "
+        "전월(지난달·직전 월) 대비 질문에는 group_by=month, include_previous_month=true를 쓴다.",
         {
             **_ORDER_FILTER_PROPERTIES,
             "group_by": {"type": "string", "enum": ["customer", "item", "month", "none"]},
+            "include_previous_month": {
+                "type": "boolean",
+                "description": "group_by=month일 때 조회 기간 첫 달의 바로 앞 달"
+                "(달력 기준 한 달 전체) 값을 previous_month로 주고, "
+                "첫 달의 전월 대비 차이도 계산한다. "
+                "전월 대비 질문에는 true, 그 밖에는 false",
+            },
         },
     ),
     _function(
@@ -184,6 +192,8 @@ class OrderFilterArgs(_DateRange):
 
 class SummaryArgs(OrderFilterArgs):
     group_by: Literal["customer", "item", "month", "none"]
+    # group_by=month일 때만 효과가 있다(다른 묶음 기준에서는 무시하고 previous_month=null).
+    include_previous_month: bool
 
 
 class BatchListArgs(_DateRange):
@@ -451,6 +461,42 @@ def _summarize_sales_orders(db: Session, args: Any, ctx: ToolContext) -> ToolOut
     conditions = _order_conditions(args, ctx.data_environment)
     key_col, label_col = _group_columns(args.group_by)
 
+    # 직전 월 포함(E08 대응): 조회 기간 첫 달의 바로 앞 달(달력 기준 한 달 전체)까지 하한을 넓혀
+    # 같은 SQL 창 함수(LAG)로 첫 달의 전월 대비 차이를 계산한다. 앞 달은 previous_month로 따로 주고
+    # 그룹 목록·합계·건수에는 넣지 않는다.
+    previous_key: str | None = None
+    first_key: str | None = None
+    query_conditions = conditions
+    if args.group_by == "month" and args.include_previous_month:
+        if args.order_date_from is not None:
+            first_month: date | None = date.fromisoformat(args.order_date_from).replace(day=1)
+        else:
+            first = db.scalar(
+                _order_join(
+                    select(func.min(func.date_trunc("month", SalesOrder.order_date))).select_from(
+                        SalesOrder
+                    )
+                ).where(*conditions)
+            )
+            first_month = None if first is None else first.date()
+        if first_month is not None:
+            previous_month = (first_month - timedelta(days=1)).replace(day=1)
+            first_key = first_month.strftime("%Y-%m")
+            previous_key = previous_month.strftime("%Y-%m")
+            # 원래 조회 기간 OR 직전 달 한 달 전체(조회 시작일이 월 중간이어도 첫 달에 섞이지 않게)
+            previous_only = args.model_copy(
+                update={
+                    "order_date_from": previous_month.isoformat(),
+                    "order_date_to": (first_month - timedelta(days=1)).isoformat(),
+                }
+            )
+            query_conditions = [
+                or_(
+                    and_(*conditions),
+                    and_(*_order_conditions(previous_only, ctx.data_environment)),
+                )
+            ]
+
     # 그룹 × 단위별 라인 수와 수량 합계(SQL). 월 집계는 직전 월 대비 차이도 SQL 창 함수로 계산한다.
     grouped = (
         _order_join(
@@ -462,14 +508,16 @@ def _summarize_sales_orders(db: Session, args: Any, ctx: ToolContext) -> ToolOut
                 func.sum(SalesOrder.quantity).label("quantity"),
             ).select_from(SalesOrder)
         )
-        .where(*conditions)
+        .where(*query_conditions)
         .group_by(key_col, label_col, SalesOrder.unit)
         .subquery()
     )
+    # 합계·건수는 조회 기간(첫 달 이후)만 센다. 직전 월 포함이 아니면 조건 없음.
+    in_range: list[Any] = [] if first_key is None else [grouped.c.group_key >= first_key]
     previous = func.lag(grouped.c.quantity).over(
         partition_by=grouped.c.unit, order_by=grouped.c.group_key
     )
-    previous_key = func.lag(grouped.c.group_key).over(
+    lag_key = func.lag(grouped.c.group_key).over(
         partition_by=grouped.c.unit, order_by=grouped.c.group_key
     )
     unit_rows = db.execute(
@@ -480,12 +528,18 @@ def _summarize_sales_orders(db: Session, args: Any, ctx: ToolContext) -> ToolOut
             grouped.c.line_count,
             grouped.c.quantity,
             (grouped.c.quantity - previous).label("change"),
-            previous_key.label("compared_to"),
+            lag_key.label("compared_to"),
         ).order_by(grouped.c.group_key, grouped.c.unit)
     ).all()
 
     groups: dict[str, dict[str, Any]] = {}
+    previous_units: list[dict[str, Any]] = []
     for r in unit_rows:
+        if previous_key is not None and str(r.group_key) == previous_key:
+            previous_units.append(
+                {"unit": r.unit, "order_line_count": r.line_count, "quantity": str(r.quantity)}
+            )
+            continue
         group = groups.setdefault(
             str(r.group_key),
             {"key": str(r.group_key), "label": str(r.group_label), "quantity_by_unit": []},
@@ -503,19 +557,34 @@ def _summarize_sales_orders(db: Session, args: Any, ctx: ToolContext) -> ToolOut
     # 그룹별 라인 수(단위 합산)와 전체 합계도 SQL로 계산한다.
     group_counts: dict[str, Any] = dict(
         db.execute(
-            select(grouped.c.group_key, func.sum(grouped.c.line_count)).group_by(
-                grouped.c.group_key
-            )
+            select(grouped.c.group_key, func.sum(grouped.c.line_count))
+            .where(*in_range)
+            .group_by(grouped.c.group_key)
         ).all()
     )
     for key, group in groups.items():
         group["order_line_count"] = int(group_counts[key])
     totals = db.execute(
         select(grouped.c.unit, func.sum(grouped.c.line_count), func.sum(grouped.c.quantity))
+        .where(*in_range)
         .group_by(grouped.c.unit)
         .order_by(grouped.c.unit)
     ).all()
-    total_lines = int(db.scalar(select(func.coalesce(func.sum(grouped.c.line_count), 0))) or 0)
+    total_lines = int(
+        db.scalar(select(func.coalesce(func.sum(grouped.c.line_count), 0)).where(*in_range)) or 0
+    )
+    previous_lines = (
+        int(
+            db.scalar(
+                select(func.coalesce(func.sum(grouped.c.line_count), 0)).where(
+                    grouped.c.group_key == previous_key
+                )
+            )
+            or 0
+        )
+        if previous_key is not None
+        else 0
+    )
     evidence_ids = list(
         db.scalars(
             _order_join(select(SalesOrder.id).select_from(SalesOrder))
@@ -544,6 +613,14 @@ def _summarize_sales_orders(db: Session, args: Any, ctx: ToolContext) -> ToolOut
             ],
         },
         "groups": shown,
+        # 직전 월 포함일 때만 값이 있다(조회 기간 첫 달의 바로 앞 달, 합계·건수에는 넣지 않음)
+        "previous_month": None
+        if previous_key is None
+        else {
+            "key": previous_key,
+            "order_line_count": previous_lines,
+            "quantity_by_unit": previous_units,
+        },
         "evidence_sales_order_ids": evidence_ids,
     }
     fit_rows(payload, "groups", ctx.max_result_chars)

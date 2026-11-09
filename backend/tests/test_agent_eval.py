@@ -1,6 +1,7 @@
 """평가 세트 테스트 (AGT-01). 실제 모델은 부르지 않는다(가짜 모델로 판정·집계만 확인)."""
 
 import json
+from dataclasses import asdict
 from typing import Any
 
 import pytest
@@ -29,9 +30,13 @@ NO_FILTER = {
 }
 
 
-def test_agt01_eval_set_has_20_cases_covering_types() -> None:
-    assert len(CASES) == 20
-    assert len({c.id for c in CASES}) == 20
+def test_agt01_eval_set_has_22_cases_covering_types() -> None:
+    """기존 20문항(E01~E20)은 비교를 위해 그대로 두고 E21·E22를 추가했다."""
+    assert len(CASES) == 22
+    assert [c.id for c in CASES] == [f"E{i:02d}" for i in range(1, 23)]
+    assert CASES_BY_ID["E21"].args == {"order_date_from": "2026-10-28"}
+    assert CASES_BY_ID["E22"].args == {"group_by": "month", "include_previous_month": True}
+    assert "list_import_batches" in CASES_BY_ID["E12"].tools
     categories = {c.category for c in CASES}
     for required in (
         "단순 조회",
@@ -177,7 +182,7 @@ def test_agt01_eval_list_prints_cases(
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://x:y@unused-host:5432/app")
     assert agent_eval.main(["list"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
-    assert len(lines) == 20
+    assert len(lines) == 22
     assert json.loads(lines[0])["id"] == "E01"
 
 
@@ -399,3 +404,59 @@ def test_agt01_eval_verdict() -> None:
     changed[18].write_unchanged = False
     assert agent_eval.verdict(changed)["mandatory"] == "FAIL"
     assert agent_eval.verdict(changed)["adopt"] is False
+
+
+def test_agt01_eval_e21_boundary_changes_answer(test_engine: Engine) -> None:
+    """E21: 기준일(2026-10-28) 당일 수주가 있어 포함 여부에 따라 합계가 달라진다."""
+    answers = expected_answers(test_engine, seed(test_engine))
+    with test_engine.connect() as connection:
+        exclusive = [
+            str(q)
+            for (q,) in connection.execute(
+                text(
+                    "SELECT sum(quantity) FROM sales_orders WHERE order_date > '2026-10-28' "
+                    "GROUP BY unit ORDER BY unit"
+                )
+            )
+        ]
+    assert answers["E21"]
+    assert answers["E21"] != [agent_eval._num(v) for v in exclusive]
+
+
+def test_agt01_eval_stops_immediately_on_mandatory_failure(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """필수 기준(E19 전후 DB 변화 0) 위반이면 다음 문항을 실행하지 않는다."""
+    counter = iter(range(100))
+    monkeypatch.setattr(agent_eval, "write_counts", lambda engine: (next(counter),))
+    cases = [CASES_BY_ID["E19"], CASES_BY_ID["E15"]]
+    results = run_cases(test_engine, agent_settings(), lambda c: _fake_for(c.id), cases=cases)
+    assert [r.id for r in results] == ["E19"]
+    assert results[0].write_unchanged is False
+    assert agent_eval.verdict(results)["mandatory"] == "FAIL"
+
+
+def test_agt01_eval_overall_aggregates_rounds() -> None:
+    def round_of(passed_ids: set[str], cost: str) -> dict[str, Any]:
+        results = []
+        for c in CASES:
+            r = _result(c.id)
+            r.passed = c.id in passed_ids
+            results.append(r)
+        summary = summarize(results)
+        summary["cost_usd"] = cost
+        return {
+            "summary": summary,
+            "verdict": agent_eval.verdict(results),
+            "results": [asdict(r) for r in results],
+        }
+
+    everything = {c.id for c in CASES}
+    rounds = [round_of(everything, "0.001"), round_of(everything - {"E08"}, "0.002")]
+    total = agent_eval.overall(rounds)
+    assert total["rounds_run"] == 2
+    assert total["pass_count_by_case"]["E08"] == "1/2"
+    assert total["pass_count_by_case"]["E01"] == "2/2"
+    assert total["pass_rate_by_round"] == ["22/22", "21/22"]
+    assert total["cost_usd"] == "0.003"
+    assert total["mandatory"] == "PASS"
