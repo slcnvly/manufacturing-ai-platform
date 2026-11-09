@@ -23,5 +23,6 @@ dist/
 .vscode/*
 !.vscode/extensions.json
 
-# synthetic 생성 파일(테스트·수동 확인용, 커밋하지 않음)
+# synthetic 생성 파일·데이터 요청 템플릿(생성물, 커밋하지 않음)
 backend/.synthetic/
+backend/.data-requests/

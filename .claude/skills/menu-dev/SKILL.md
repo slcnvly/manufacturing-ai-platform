@@ -18,7 +18,7 @@ arguments: [req_id, mode, change]
 ## 공통 명령 (컨테이너 안에서만 실행)
 
 ```
-docker compose exec -T backend sh -c 'ruff check . && ruff format --check . && mypy app tests alembic simulator'
+docker compose exec -T backend sh -c 'ruff check . && ruff format --check . && mypy app tests alembic simulator data_requests'
 docker compose exec -T backend pytest -q                      # 전체 회귀
 docker compose exec -T backend pytest -q tests/test_<대상>.py  # 대상만
 docker compose exec -T frontend sh -c 'npm run lint && npm run typecheck && npm run build'
