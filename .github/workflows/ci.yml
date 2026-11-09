@@ -50,9 +50,11 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked mypy app tests alembic simulator
+      - run: uv run --locked mypy app tests alembic simulator data_requests
       # 테스트 DB migration은 pytest fixture(Alembic Python API)에서만 수행한다.
       - run: uv run --locked pytest
+      # 문서-정의 일치 검사: docs/data-requests/ 필드 표 = backend/data_requests/specs.py 생성 결과
+      - run: uv run --locked python -m data_requests.check_docs --docs ../docs/data-requests
 
   frontend:
     runs-on: ubuntu-24.04
