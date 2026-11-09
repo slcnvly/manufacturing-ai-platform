@@ -197,3 +197,60 @@ def test_markdown_cli_rejects_unknown_key() -> None:
 
     assert markdown_main(["unknown"]) == 2
     assert markdown_main(["orders"]) == 0
+
+
+def _write_docs(tmp_path: Path) -> Path:
+    from data_requests.check_docs import DOC_FILES, FIELDS_BEGIN, FIELDS_END
+    from data_requests.markdown import field_table
+
+    by_key = {d.key: d for d in DATASETS}
+    for key, name in DOC_FILES.items():
+        table = field_table(by_key[key])
+        (tmp_path / name).write_text(
+            f"# 문서\n\n{FIELDS_BEGIN}\n{table}{FIELDS_END}\n\n끝\n", encoding="utf-8"
+        )
+    return tmp_path
+
+
+def test_doc_check_passes_when_tables_match(tmp_path: Path) -> None:
+    from data_requests.check_docs import check
+
+    assert check(_write_docs(tmp_path)) == []
+
+
+def test_doc_check_fails_on_changed_table_and_write_restores(tmp_path: Path) -> None:
+    from data_requests.check_docs import check
+    from data_requests.check_docs import main as check_main
+
+    docs = _write_docs(tmp_path)
+    bom = docs / "bom.md"
+    original = bom.read_text(encoding="utf-8")
+    bom.write_text(
+        original.replace("| 소요량 [가정] | 필수 |", "| 소요량 [가정] | 선택 |"), "utf-8"
+    )
+    assert check(docs) == ["bom.md: 필드 표가 specs.py와 다릅니다. --write로 다시 생성하세요."]
+    assert check_main(["--docs", str(docs)]) == 1
+    assert check(docs, write=True) == []
+    assert bom.read_text(encoding="utf-8") == original
+    assert check_main(["--docs", str(docs)]) == 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["# 표식 없음\n", "<!-- fields:end -->\n<!-- fields:begin -->\n"],
+)
+def test_doc_check_reports_missing_markers(tmp_path: Path, content: str) -> None:
+    from data_requests.check_docs import check
+
+    docs = _write_docs(tmp_path)
+    (docs / "cad.md").write_text(content, encoding="utf-8")
+    problems = check(docs)
+    assert len(problems) == 1 and problems[0].startswith("cad.md: ")
+
+
+def test_doc_check_reports_missing_file(tmp_path: Path) -> None:
+    from data_requests.check_docs import check
+
+    docs = _write_docs(tmp_path)
+    (docs / "quotes.md").unlink()
+    assert check(docs) == ["quotes.md: 문서가 없습니다."]

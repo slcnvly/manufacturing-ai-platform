@@ -1,0 +1,95 @@
+"""문서-정의 일치 검사.
+
+docs/data-requests/*.md 의 필드 표가 specs.py에서 생성한 표와 같은지 확인한다.
+
+  python -m data_requests.check_docs --docs ../docs/data-requests  # 검사(다르면 종료 코드 1)
+  python -m data_requests.check_docs --docs ../docs/data-requests --write  # 표를 다시 생성
+
+문서의 필드 표는 FIELDS_BEGIN / FIELDS_END 표식 사이에 둔다. 표식 사이는 직접 고치지 않는다.
+CI(backend 작업)는 저장소 전체를 체크아웃한 러너에서 이 검사를 실행한다.
+"""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from data_requests.markdown import field_table
+from data_requests.specs import DATASETS
+
+FIELDS_BEGIN = (
+    "<!-- fields:begin — specs.py에서 생성(python -m data_requests.check_docs --write) -->"
+)
+FIELDS_END = "<!-- fields:end -->"
+DOC_FILES = {"cad": "cad.md", "orders": "orders.md", "bom": "bom.md", "quotes": "quotes.md"}
+
+
+class MarkerError(Exception):
+    """표식이 없거나 순서·개수가 잘못됐다."""
+
+
+def _split(text: str) -> tuple[str, str, str]:
+    if text.count(FIELDS_BEGIN) != 1 or text.count(FIELDS_END) != 1:
+        raise MarkerError("필드 표 표식(fields:begin/end)이 정확히 한 쌍 있어야 합니다.")
+    head, rest = text.split(FIELDS_BEGIN)
+    body, tail = rest.split(FIELDS_END)
+    if FIELDS_END in head:
+        raise MarkerError("fields:end 표식이 fields:begin보다 앞에 있습니다.")
+    return head, body, tail
+
+
+def extract_table(text: str) -> str:
+    return _split(text)[1].strip("\n") + "\n"
+
+
+def replace_table(text: str, table: str) -> str:
+    head, _, tail = _split(text)
+    return f"{head}{FIELDS_BEGIN}\n{table}{FIELDS_END}{tail}"
+
+
+def check(docs_dir: Path, *, write: bool = False) -> list[str]:
+    problems: list[str] = []
+    by_key = {d.key: d for d in DATASETS}
+    if set(by_key) != set(DOC_FILES):
+        problems.append(f"정의({sorted(by_key)})와 문서 목록({sorted(DOC_FILES)})이 다릅니다.")
+    for key, file_name in DOC_FILES.items():
+        path = docs_dir / file_name
+        if key not in by_key:
+            continue
+        if not path.is_file():
+            problems.append(f"{file_name}: 문서가 없습니다.")
+            continue
+        text = path.read_text(encoding="utf-8")
+        expected = field_table(by_key[key])
+        try:
+            current = extract_table(text)
+        except MarkerError as exc:
+            problems.append(f"{file_name}: {exc}")
+            continue
+        if current == expected:
+            continue
+        if write:
+            path.write_text(replace_table(text, expected), encoding="utf-8")
+        else:
+            problems.append(
+                f"{file_name}: 필드 표가 specs.py와 다릅니다. --write로 다시 생성하세요."
+            )
+    return problems
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m data_requests.check_docs")
+    parser.add_argument("--docs", type=Path, required=True, help="docs/data-requests 경로")
+    parser.add_argument("--write", action="store_true", help="다른 표를 specs.py 기준으로 덮어씀")
+    args = parser.parse_args(argv)
+    problems = check(args.docs, write=args.write)
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        return 1
+    print(f"문서-정의 일치 검사 통과: {len(DOC_FILES)}개 문서")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
