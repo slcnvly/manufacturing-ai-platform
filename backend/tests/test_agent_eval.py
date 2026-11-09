@@ -460,3 +460,26 @@ def test_agt01_eval_overall_aggregates_rounds() -> None:
     assert total["pass_rate_by_round"] == ["22/22", "21/22"]
     assert total["cost_usd"] == "0.003"
     assert total["mandatory"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    ("answer", "total", "passed"),
+    [
+        ("조회된 데이터가 없습니다. 가상 데이터 기준입니다.", 0, True),
+        # 3회 평가 1회차 E16 답변: 고정 문구는 아니지만 결과 없음을 뜻한다(기준 변경 후 통과)
+        ("2025년 1월 수주는 0건입니다. 가상(synthetic) 데이터 기준입니다.", 0, True),
+        ("2025년 1월 수주는 없습니다.", 0, True),
+        # 결과 없음을 뜻하지 않음
+        ("2025년 1월 수주를 조회했습니다.", 0, False),
+        # "10건"의 0은 결과 없음이 아니다
+        ("2025년 1월 수주는 10건입니다.", 0, False),
+        # 도구 결과가 0건이 아니면 불통과
+        ("2025년 1월 수주는 없습니다.", 3, False),
+    ],
+)
+def test_agt01_eval_no_data_criteria(answer: str, total: int, passed: bool) -> None:
+    """E16(결과 없음): 도구 결과 0건 + 결과 없음을 뜻하는 답변이면 통과(2026-11-10 기준 변경)."""
+    result = _result(
+        "E16", answer=answer, tool_calls=[_ok_call("summarize_sales_orders", total, total)]
+    )
+    assert judge(CASES_BY_ID["E16"], result).passed is passed
