@@ -26,7 +26,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agent_model import ModelCallError, ModelClient, ModelRequest, ModelResult
-from app.agent_numbers import unverified_numbers
+from app.agent_numbers import Evidence, unverified_numbers
 from app.agent_tools import TOOL_DEFINITIONS, ToolContext, ToolOutcome, run_tool
 from app.audit import AuditContext, record_audit
 from app.config import Settings
@@ -193,14 +193,16 @@ def build_instructions(now_text: str, data_environment: str) -> str:
 8. 도구로 알 수 없는 정보(단가 계산, 재고, 생산, 도면 등)는
    "현재 조회할 수 없는 정보입니다"라고 답한다.
 9. truncated가 true이면 일부만 조회됐다고 함께 알린다.
-10. 답변 끝에 이 결과가 {source} 기준이라는 점을 짧게 밝힌다."""
+10. 답변 끝에 이 결과가 {source} 기준이라는 점을 짧게 밝힌다.
+11. ID·배치 ID·행 번호 같은 식별자는 "#12"처럼 # 뒤에 번호를 붙여 쓴다(예: 배치 #3, 행 #5).
+    건수·수량·합계에는 #를 붙이지 않는다."""
 
 
 @dataclass
 class _State:
     question_id: int
     input_items: list[dict[str, Any]]
-    evidence_texts: list[str]
+    evidence: Evidence
     model_requests: int = 0
     tool_calls: int = 0
     last_model_request_id: int | None = None
@@ -262,9 +264,11 @@ class QuestionRunner:
         state = _State(
             question_id=question.id,
             input_items=[{"role": "user", "content": question.question}],
-            # 숫자 대조의 근거: 질문 원문, 서버가 준 현재 시각, 도구 결과(성공한 것만)
-            evidence_texts=[question.question, now_text],
+            # 숫자 대조의 근거: 질문 원문, 서버가 준 현재 시각, 도구 결과의 값 필드(성공한 것만)
+            evidence=Evidence(),
         )
+        state.evidence.add_text(question.question)
+        state.evidence.add_text(now_text)
         while True:
             result, stop = self._request(state, instructions)
             if stop is not None:
@@ -292,7 +296,7 @@ class QuestionRunner:
             if not answer:
                 self._finish(question, "invalid_model_output")
                 return
-            self._finish(question, None, answer=answer, evidence_texts=state.evidence_texts)
+            self._finish(question, None, answer=answer, evidence=state.evidence)
             return
 
     # ------------------------------------------------------------ 모델 요청(재시도 1회)
@@ -415,7 +419,7 @@ class QuestionRunner:
             {"type": "function_call_output", "call_id": call_id, "output": output_json}
         )
         if outcome.status == "ok":
-            state.evidence_texts.append(output_json)
+            state.evidence.add_tool_output(outcome.output)
         return None
 
     def _user_id(self, state: _State) -> int:
@@ -474,12 +478,12 @@ class QuestionRunner:
         reason: str | None,
         *,
         answer: str | None = None,
-        evidence_texts: list[str] | None = None,
+        evidence: Evidence | None = None,
     ) -> None:
         values: dict[str, Any] = {"finished_at": func.now()}
         if reason is None:
-            assert answer is not None and evidence_texts is not None
-            numbers = unverified_numbers(answer, evidence_texts)
+            assert answer is not None and evidence is not None
+            numbers = unverified_numbers(answer, evidence)
             values |= {
                 "status": "completed",
                 "answer": answer,

@@ -17,7 +17,7 @@ from sqlalchemy import Engine, text
 
 from app import agent_runner, permissions
 from app.agent_model import ModelCallError, ModelRequest, ModelResult
-from app.agent_numbers import numbers_in
+from app.agent_numbers import Evidence, numbers_in
 from app.agent_runner import NO_DATA_ANSWER, STOP_MESSAGES
 from app.agent_tools import FORBIDDEN_OUTPUT, TOOL_DEFINITIONS
 from app.auth_deps import SESSION_COOKIE_NAME
@@ -238,6 +238,53 @@ def test_agt01_unverified_number_flagged(admin: TestClient, test_engine: Engine)
     assert body["unverified_numbers"] == ["9999"]
     row = _one(test_engine, "SELECT needs_evidence_check, unverified_numbers FROM agent_questions")
     assert row == (True, ["9999"])
+
+
+def test_agt01_wrong_number_equal_to_evidence_id_is_flagged(admin: TestClient) -> None:
+    """모델이 틀린 건수를 말했는데 그 숫자가 근거 ID(수주 라인 ID)와 같은 경우도 잡는다."""
+    chosen: list[str] = []
+
+    def build(out: dict[str, Any]) -> str:
+        evidence = Evidence()
+        evidence.add_tool_output(out)
+        # 값 필드(건수·수량·날짜)에 없는 수주 라인 ID를 골라 "건수"로 말하게 한다
+        candidates = [
+            str(r["sales_order_id"])
+            for r in out["rows"]
+            if str(r["sales_order_id"]) not in evidence.values
+            and r["sales_order_id"] != out["count"]
+        ]
+        assert candidates, "값 필드와 겹치지 않는 ID가 필요하다"
+        chosen.append(candidates[0])
+        return f"0071 거래처 수주는 {candidates[0]}건입니다."
+
+    steps = [
+        call("search_sales_orders", {**NO_FILTER, "customer_code": "0071"}),
+        answer_from_tool(build),
+    ]
+    with fake_agent(steps):
+        body = ask_ok(admin)
+    assert body["needs_evidence_check"] is True
+    assert body["unverified_numbers"] == chosen
+
+
+def test_agt01_id_reference_with_hash_is_allowed(admin: TestClient) -> None:
+    """결과에 있는 식별자를 "#번호" 형식으로 언급하면 근거 없는 숫자로 보지 않는다."""
+    steps = [
+        call(
+            "list_import_batches",
+            {"uploaded_date_from": None, "uploaded_date_to": None, "status": "preview"},
+        ),
+        answer_from_tool(
+            lambda out: (
+                f"미리보기 배치는 {out['count']}개이며 배치 #{out['rows'][0]['batch_id']}"
+                f"의 오류 행은 {out['rows'][0]['error_rows']}건입니다."
+            )
+        ),
+    ]
+    with fake_agent(steps):
+        body = ask_ok(admin)
+    assert body["needs_evidence_check"] is False, body["unverified_numbers"]
 
 
 def test_agt01_number_computed_by_model_is_flagged(admin: TestClient) -> None:

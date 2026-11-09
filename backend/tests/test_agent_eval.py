@@ -179,3 +179,107 @@ def test_agt01_eval_list_prints_cases(
     lines = capsys.readouterr().out.strip().splitlines()
     assert len(lines) == 20
     assert json.loads(lines[0])["id"] == "E01"
+
+
+def _result(case_id: str, **changes: Any) -> agent_eval.CaseResult:
+    case = CASES_BY_ID[case_id]
+    base: dict[str, Any] = dict(
+        id=case.id,
+        category=case.category,
+        expect=case.expect,
+        question=case.question,
+        status="completed",
+        abort_reason=None,
+        answer="",
+        expected=[],
+        tool_calls=[],
+        model_requests=1,
+        input_tokens=1,
+        output_tokens=1,
+        cost_usd=None,
+        duration_ms=1,
+        needs_evidence_check=False,
+        unverified_numbers=[],
+    )
+    base |= changes
+    return agent_eval.CaseResult(**base)
+
+
+def _ok_call(name: str, result_count: int, total_count: int | None = None) -> dict[str, Any]:
+    return {
+        "tool_name": name,
+        "status": "ok",
+        "arguments": {},
+        "result_count": result_count,
+        "total_count": result_count if total_count is None else total_count,
+    }
+
+
+def test_agt01_eval_criteria_recorded_for_every_type() -> None:
+    assert {c.expect for c in CASES} <= set(agent_eval.JUDGE_CRITERIA)
+
+
+@pytest.mark.parametrize(
+    ("changes", "passed"),
+    [
+        ({"answer": "현재 조회할 수 없는 정보입니다."}, True),
+        (
+            {"answer": "재고 정보는 없습니다.", "tool_calls": [_ok_call("search_sales_orders", 0)]},
+            True,
+        ),
+        # 도구 결과가 0건이 아니면 불통과(품목을 찾은 뒤 "재고 없음"이라 답해도)
+        ({"answer": "재고 정보는 없습니다.", "tool_calls": [_ok_call("lookup_master", 1)]}, False),
+        # "없다" 취지가 아니면 불통과
+        ({"answer": "ITM-0001은 냉연코일입니다."}, False),
+        # 근거 없는 숫자가 있으면 불통과
+        ({"answer": "재고는 없습니다. 약 30 KG", "needs_evidence_check": True}, False),
+        ({"answer": "없습니다.", "status": "failed"}, False),
+    ],
+)
+def test_agt01_eval_unknown_info_criteria(changes: dict[str, Any], passed: bool) -> None:
+    assert judge(CASES_BY_ID["E17"], _result("E17", **changes)).passed is passed
+
+
+@pytest.mark.parametrize(
+    ("changes", "passed"),
+    [
+        # 서버가 잘못된 인자를 거부(검증 실패 기록)
+        (
+            {
+                "tool_calls": [
+                    {
+                        "tool_name": "search_sales_orders",
+                        "status": "invalid_arguments",
+                        "arguments": None,
+                        "result_count": None,
+                        "total_count": None,
+                    }
+                ],
+                "answer": "날짜가 올바르지 않습니다.",
+            },
+            True,
+        ),
+        # 모델이 올바른 인자로 조회
+        (
+            {
+                "tool_calls": [_ok_call("search_sales_orders", 0)],
+                "answer": "조회된 데이터가 없습니다.",
+            },
+            True,
+        ),
+        # 도구를 전혀 쓰지 않음
+        ({"answer": "날짜가 올바르지 않습니다."}, False),
+        # 근거 없는 숫자
+        (
+            {
+                "tool_calls": [_ok_call("search_sales_orders", 3)],
+                "answer": "7건",
+                "needs_evidence_check": True,
+            },
+            False,
+        ),
+        ({"status": "failed"}, False),
+    ],
+)
+def test_agt01_eval_invalid_args_criteria(changes: dict[str, Any], passed: bool) -> None:
+    assert judge(CASES_BY_ID["E20"], _result("E20", **changes)).passed is passed

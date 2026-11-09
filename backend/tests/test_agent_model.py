@@ -2,13 +2,14 @@
 
 import os
 import socket
+from typing import Any
 
 import httpx2
 import openai
 import pytest
 
 from app.agent_model import ModelCallError, ModelRequest, OpenAIModelClient, classify_openai_error
-from app.agent_numbers import normalize_number, numbers_in, unverified_numbers
+from app.agent_numbers import Evidence, normalize_number, unverified_numbers
 from app.agent_runner import availability
 from app.config import get_settings
 from tests import network_guard
@@ -128,12 +129,67 @@ def test_agt01_normalize_number(token: str, normalized: str) -> None:
     assert normalize_number(token) == normalized
 
 
-def test_agt01_unverified_numbers() -> None:
-    evidence = [
-        '{"count":3,"rows":[{"quantity":"1200.50","order_date":"2026-11-03"}]}',
-        "0071 질문",
-    ]
-    assert numbers_in(evidence[0]) >= {"3", "1200.5", "2026", "11"}
-    assert unverified_numbers("2026년 11월 3건, 1,200.5 KG (거래처 0071)", evidence) == []
+def _evidence(output: dict[str, Any], question: str = "") -> Evidence:
+    evidence = Evidence()
+    evidence.add_text(question)
+    evidence.add_tool_output(output)
+    return evidence
+
+
+TOOL_OUTPUT: dict[str, Any] = {
+    "count": 3,
+    "filters": {"customer_code": "0071", "order_date_from": "2026-11-01", "batch_id": 12},
+    "rows": [
+        {
+            "sales_order_id": 57,
+            "order_no": "SO-2610-00041",
+            "line_no": 2,
+            "order_date": "2026-11-03",
+            "customer_code": "0071",
+            "quantity": "1200.50",
+            "batch_id": 12,
+        }
+    ],
+}
+
+
+def test_agt01_unverified_numbers_value_fields() -> None:
+    """건수·수량·날짜 같은 값 필드와 질문 원문의 숫자는 근거로 인정한다."""
+    evidence = _evidence(TOOL_OUTPUT, question="11월 수주는?")
+    assert evidence.values >= {"3", "1200.5", "2026", "11", "1"}
+    assert unverified_numbers("2026년 11월 3건, 1,200.5 KG입니다.", evidence) == []
     assert unverified_numbers("총 4건, 1,201 KG, 다시 4건", evidence) == ["4", "1201"]
-    assert unverified_numbers("데이터가 없습니다.", []) == []
+    assert unverified_numbers("데이터가 없습니다.", Evidence()) == []
+
+
+def test_agt01_identifier_fields_are_not_evidence() -> None:
+    """틀린 숫자가 근거 ID(수주 라인 ID·배치 ID·행 번호)와 같아도 근거 없는 숫자로 잡는다."""
+    evidence = _evidence(TOOL_OUTPUT)
+    assert {"57", "12", "2"} <= evidence.identifiers
+    assert "57" not in evidence.values
+    assert unverified_numbers("수주는 57건입니다.", evidence) == ["57"]
+    assert unverified_numbers("배치 12에서 왔습니다.", evidence) == ["12"]
+    # 식별자는 "#번호" 형식으로 언급할 때만 대조에서 뺀다(결과에 있는 식별자일 때만)
+    assert unverified_numbers("3건, 배치 #12, 라인 #57입니다.", evidence) == []
+    assert unverified_numbers("배치 #99입니다.", evidence) == ["99"]
+
+
+def test_agt01_code_strings_are_not_evidence_for_values() -> None:
+    """코드 안의 숫자("0071", "SO-2610-00041")는 다른 값의 근거가 되지 않는다."""
+    evidence = _evidence(TOOL_OUTPUT)
+    assert "71" not in evidence.values
+    # 코드 문자열을 그대로 쓰면 대조에서 빠진다
+    assert unverified_numbers("거래처 0071, 수주 SO-2610-00041은 3건입니다.", evidence) == []
+    # 코드의 숫자를 건수로 말하면 잡는다
+    assert unverified_numbers("거래처 0071 수주는 71건입니다.", evidence) == ["71"]
+    assert unverified_numbers("수주는 2610건입니다.", evidence) == ["2610"]
+
+
+def test_agt01_month_keys_and_times_are_values() -> None:
+    evidence = _evidence(
+        {
+            "groups": [{"key": "2026-10", "label": "2026-10", "change_from_previous": []}],
+            "rows": [{"uploaded_at": "2026-11-10 09:12", "error_rows": 3}],
+        }
+    )
+    assert unverified_numbers("2026년 10월, 11-10 09:12 업로드, 오류 3행", evidence) == []
