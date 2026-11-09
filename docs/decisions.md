@@ -85,6 +85,6 @@
 | 템플릿 구성: 입력 시트(헤더만) + "작성예시"(synthetic, "예시" 표시) + "필드 설명" | 사용자 지시. 예시 행을 입력 시트에 두면 실제 데이터와 섞일 위험이 있다. |
 | 코드 열 텍스트 서식은 열 서식과 입력 2~1001행 셀 서식을 함께 지정 | 열 서식만으로는 엑셀 버전·붙여넣기 방식에 따라 적용되지 않을 수 있다. 서식만 있는 빈 셀은 HUB-01에서 빈 행으로 건너뛴다(빈 템플릿 → "데이터 행이 없습니다." 테스트). |
 | CAD·BOM·견적서 템플릿은 헤더 셀 자체에 "[가정]" 표시, 업로드 기능 개발 시 확정 | 사용자 지시. 원터치에 기존 양식이 있으면 기존 양식을 우선한다. |
-| 요청 문서의 필드 표는 `python -m data_requests.markdown <키>`로 specs.py에서 생성 | 문서와 템플릿 정의를 한 기준으로 맞춘다. docs/ 는 backend 컨테이너에 마운트되지 않아 문서 자체의 자동 대조 테스트는 없다(정의를 바꾸면 표를 다시 생성). |
+| 요청 문서의 필드 표는 specs.py에서 생성하고, 표식(`fields:begin/end`) 사이가 생성 결과와 같은지 CI에서 검사(`python -m data_requests.check_docs`) | 문서와 템플릿 정의를 한 기준으로 맞춘다. CI backend 작업은 저장소 전체를 체크아웃하므로 `../docs`를 읽을 수 있다. 로컬은 docs를 읽기 전용으로 연결한 `docker compose run`으로 실행한다(README). 다르면 CI 실패. |
 | AI Agent는 OpenAI Responses API + 함수 도구(strict 스키마), V1까지 읽기 전용 도구만, 쓰기는 "초안 → 사람 확인" | OpenAI 문서 "Responses is recommended for all new projects". 쓰기 자동화는 PM 승인 전 범위가 아니다. 상세는 [agent-design.md](agent-design.md). |
 | [가정] OpenAI 호출 시 `store: false` 권고 | Responses는 기본 저장되고 최소 30일 보관된다(OpenAI your-data 문서). 대화 상태는 우리 DB(AGT-05)에 둔다. |

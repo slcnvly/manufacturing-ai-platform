@@ -107,6 +107,8 @@ docker compose exec backend python -m simulator.orders seed-master
 docker compose exec backend python -m simulator.orders write-files --out .synthetic/orders
 ```
 
+개발 DB에 이미 확정한 수주와 수주번호가 겹치면 `--key-prefix DEMO1-`처럼 접두어를 바꿔 생성하세요.
+V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-script.md)에 있습니다.
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
 [docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
 
@@ -139,6 +141,13 @@ docker compose exec frontend npm run build
 docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$PWD":/repo:ro -w /repo python:3.12-slim \
   sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_features_sync.py'
+
+# 문서-정의 일치 검사: docs/data-requests/ 필드 표가 backend/data_requests/specs.py 생성 결과와 같은지
+docker compose run --rm --no-deps -v "$PWD/docs:/docs:ro" backend \
+  python -m data_requests.check_docs --docs /docs/data-requests
+# specs.py를 바꾼 뒤 문서 표를 다시 생성할 때(:ro 없이 연결)
+docker compose run --rm --no-deps -v "$PWD/docs:/docs" backend \
+  python -m data_requests.check_docs --docs /docs/data-requests --write
 ```
 
 테스트 안전장치: `TEST_DATABASE_URL`이 비어 있거나, DB 이름이 `_test`로 끝나지 않거나, `DATABASE_URL`과 같은 DB(호스트·포트·DB 이름)를 가리키면 pytest는 DB에 접속하기 전에 중단합니다.
