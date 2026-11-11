@@ -265,7 +265,7 @@ output 항목은 수정하지 않고 되돌려 보낸다(phase·encrypted_conten
 
 | 구분 | 필드 | 대조에서의 취급 |
 |---|---|---|
-| 값 필드(근거로 씀) | 건수(`count`, `total_count`, `order_line_count`, `error_rows` 등), 수량·합계·차이(`quantity`), 날짜·월·시각(`YYYY-MM[-DD][ HH:MM]` 형식 문자열), 질문 원문, 서버가 준 현재 시각 | 이 숫자만 근거로 인정 |
+| 값 필드(근거로 씀) | 건수(`count`, `total_count`, `order_line_count`, `error_rows` 등), 수량·합계·차이(`quantity`), 날짜·월·시각(`YYYY-MM[-DD][ HH:MM]` 형식 문자열), 질문 원문. (2026-11-11 변경) 시스템 지시의 현재 날짜·시각은 근거에서 제외 | 이 숫자만 근거로 인정 |
 | 식별자 필드(근거로 안 씀) | `id`, `ids`, `sales_order_id`, `batch_id`, `row_number`, `line_no`, `evidence_sales_order_ids` | 틀린 건수가 우연히 ID와 같아도 통과하지 않는다. 답변에서 결과의 식별자를 `#번호`(예: 배치 #3, 행 #5)로 쓰면 그 부분만 대조에서 뺀다(시스템 지시 11번) |
 | 코드·이름 문자열(근거로 안 씀) | `order_no`, `customer_code`, `item_code`, `code`, `key`, `label`, 이름·파일명·오류 문구·검색어 | 안의 숫자("0071"의 71)는 다른 값의 근거가 되지 않는다. 답변에 같은 문자열이 그대로 있으면 문자열째 대조에서 뺀다 |
 

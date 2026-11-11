@@ -275,6 +275,24 @@ def test_agt01_wrong_number_equal_to_evidence_id_is_flagged(admin: TestClient) -
     assert body["unverified_numbers"] == chosen
 
 
+@pytest.mark.parametrize("wrong", ["23", "18", "2026"])
+def test_agt01_current_time_numbers_are_not_evidence(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch, wrong: str
+) -> None:
+    """AGT-01: 시스템 지시의 현재 시각(23:18 고정) 숫자는 근거가 아니다(실행 시각과 무관)."""
+    monkeypatch.setattr(
+        agent_runner.QuestionRunner, "_now_text", lambda self: "2026-11-11 23:18 (수요일)"
+    )
+    steps = [
+        call("search_sales_orders", {**NO_FILTER, "customer_code": "C-7777"}),
+        answer(f"C-7777 거래처 수주는 {wrong}건입니다."),
+    ]
+    with fake_agent(steps):
+        body = ask_ok(admin)
+    assert body["needs_evidence_check"] is True
+    assert body["unverified_numbers"] == [wrong]
+
+
 def test_agt01_id_reference_with_hash_is_allowed(admin: TestClient) -> None:
     """결과에 있는 식별자를 "#번호" 형식으로 언급하면 근거 없는 숫자로 보지 않는다."""
     steps = [
