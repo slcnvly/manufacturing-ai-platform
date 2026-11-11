@@ -166,3 +166,27 @@
 | (QTE) 시연 환경 | (해당 없음) | reference: 실제 경동 도면 → 추출 → Feature → "템플릿 없음"·"빠진 입력값"까지. synthetic: 가상 도면·템플릿·단가로 BOM·견적 전체 흐름. reference DB에 synthetic 데이터를 넣지 않는다 | 실제 템플릿 1개, 자재 단가 1건뿐 | 사용자 승인 2026-11-11 |
 | (QTE-03) 규칙 견적 기본값 | (해당 없음) | 공식·기본값(재질별 밀도 포함)은 설정·기준정보로 두고 화면에 [가정] 표시 | CLAUDE.md 업무 규칙 값 하드코딩 금지 | 사용자 승인 2026-11-11 |
 | (QTE-04) BOM 수량 | 게이트 설계: 기준 수량 그대로 [가정] | 템플릿 상세에 시스템용 산식 칸 추가(예: `ceil(pi * D / plate_width)`). ast 허용 목록 계산기(허용 변수, 사칙연산, 괄호, ceil·round·min·max, pi)만, eval 금지. 원문 산식은 참고 메모로 유지. 시스템 산식이 비면 기준 수량 + "산식 없음, 기준 수량 사용" 표시. 가상 템플릿에는 산식을 채운다 | 도면 치수가 BOM에 반영되어야 한다 | 사용자 승인 2026-11-11 |
+
+## QTE-1 구현 결정 (QTE-01, QTE-02, 2026-11-11)
+
+| 결정 | 이유 |
+|---|---|
+| 의존성 `ezdxf==1.4.5`(2026-10-16, T1 검증 버전·최신), `pillow==13.0.0`(2026-10-16, ezdxf SVG 그리기 모듈이 import). 간접 의존성 numpy 2.5.4, fonttools 4.68.0, pyparsing 3.3.3(모두 출시 2주 이상) | matplotlib 없이 SVG 미리보기(T1에서 matplotlib PNG는 큰 도면에서 메모리 초과) |
+| 처리 흐름: 업로드 API는 원본 저장 + 작업 대기열(`cad_jobs`)만, `cad-worker`(`python -m app.cad_worker`)가 `FOR UPDATE SKIP LOCKED`로 가져가 변환·추출 | 웹 요청 안에서 무거운 처리를 하지 않는다. worker를 늘려도 겹치지 않는다 |
+| 변환(dwg2dxf)과 추출(`python -m app.cad_extract`)은 각각 자식 프로세스, 시간 상한 + `RLIMIT_AS` 메모리 상한, `os.wait4`로 최대 RSS 기록 | 도면 하나가 worker 전체를 죽이지 않게 하고, 상한 조정 근거를 남긴다 |
+| 자식 프로세스 환경변수는 PATH·HOME·LANG·PYTHONPATH와 BLAS 스레드 1개만(DB URL·API 키 없음) | 신뢰할 수 없는 도면을 처리하는 프로세스에 비밀값을 주지 않는다 |
+| `RLIMIT_AS`는 가상 메모리 기준이라 numpy(OpenBLAS) import에만 256~384MB가 필요. 상한이 너무 낮으면 "시작 실패"(extract_start_failed)로 따로 기록 | 실측. 메모리 부족과 도면 문제를 구분한다 |
+| 실패는 고정 코드·문구(converter_missing, convert_timeout, convert_crashed, convert_failed, extract_start_failed, extract_memory, extract_timeout, read_failed, extract_failed, stale, internal) | 예외 원문·도면 텍스트를 로그에 남기지 않는다 |
+| dwg2dxf 결과 판정은 DXF 생성 여부(종료 코드 아님) | T1: 경고가 있어도 0이 아닌 코드로 끝나는 경우가 있다 |
+| 멈춘 작업: heartbeat(작업을 가져갈 때)가 `CAD_JOB_STALE_SECONDS`(600초)보다 오래되면 시도 상한(2회) 안에서 다시 대기, 넘으면 실패 | 상한은 변환 60초 + 추출 120초보다 길다 |
+| Feature 11개(도면번호·모델 코드·재질·D·H·t·용량·설계 압력·노즐 수·자켓·교반기), 각 Feature에 값·출처(블록 속성/치수/텍스트 규칙/파일명/20 매핑/사람)·신뢰도·근거(텍스트·핸들·좌표)·다른 후보 | 추출 방식(결정적·규칙·사람)을 화면에서 구분 [가정: 규칙 패턴은 T1 표본 기준] |
+| 모델 코드는 도면번호가 20 도면수주매핑에 있으면 그 모델(최신 Rev 우선), 없으면 사람이 입력 | 실제 20 매핑 도면 49건은 CAD 폴더 파일과 이름이 맞지 않는다 |
+| 사람이 고치거나(edited) 확정한(confirmed) Feature는 재처리해도 바꾸지 않는다. 수정·확정마다 `cad_feature_edits`에 전후 기록 + 감사 로그 | 수정 이력은 골든 데이터 후보(QTE-02) |
+| BOM 준비 완료 = 처리 성공 + BOM 필수 Feature(모델 코드·재질·D·H·t) 모두 확정 | QTE-04 입력 조건 |
+| 미리보기 SVG는 `Content-Security-Policy: default-src 'none'`·nosniff 헤더로 주고, 화면은 `<img>`(object URL)로만 표시 | 도면에서 만든 SVG에 스크립트가 들어가도 실행되지 않게 한다 |
+| cad-worker 이미지에 fonts-nanum 설치 | SVG 미리보기에서 한글 텍스트가 빠지지 않게(backend 이미지에는 글꼴이 없어 텍스트 없는 SVG) |
+| 도면 범위(extents)는 DXF 헤더 `$EXTMIN/$EXTMAX` 값 | ezdxf `bbox.extents`가 큰 도면(엔터티 약 12만 개)에서 119초 걸려 추출 시간 상한을 넘었다(실측). 표시용 값이다 |
+| 엔터티가 `CAD_PREVIEW_MAX_ENTITIES`(50,000 [가정])보다 많으면 SVG를 그리지 않고 "미리보기 없음: 엔터티가 많아…" | 실측: 23만 개 도면의 SVG는 13MB로 상한 초과 |
+| cad-worker 이미지에 `fonts-dejavu-core` 추가 | ezdxf 기본 대체 글꼴이 없으면 실제 도면 4/15개에서 SVG가 `FontNotFoundError`로 실패(실측) |
+| 용량 규칙: 강종 번호(304·316·310·321·430)에 L이 붙은 것(316L)은 용량으로 보지 않음. 재질 규칙에 "S.S 316L" 표기 추가 | 실제 도면에서 "S.S 316L"이 용량 316L로 잡힘(실측) |
+| 테스트는 `DATA_ENVIRONMENT=synthetic`으로 고정(conftest) | 개발 스택을 reference로 띄운 상태에서 테스트를 돌려도 synthetic 기준. KD-0 설계 5장 |

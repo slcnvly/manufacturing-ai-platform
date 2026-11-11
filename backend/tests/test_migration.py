@@ -1,4 +1,4 @@
-"""migration 테스트 (ADM-01·ADM-02, MST-03·HUB-01·HUB-02, AGT-01·AGT-05, KD-1, pgvector)."""
+"""migration 테스트 (ADM-01·ADM-02, MST-03·HUB-01·HUB-02, AGT-01·AGT-05, KD-1, QTE-01·02)."""
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -21,6 +21,12 @@ EXPECTED_TABLES = [
     "baseline_import_sheets",
     "bom_template_lines",
     "bom_templates",
+    "cad_extractions",
+    "cad_feature_edits",
+    "cad_features",
+    "cad_file_contents",
+    "cad_files",
+    "cad_jobs",
     "code_values",
     "customers",
     "drawing_order_links",

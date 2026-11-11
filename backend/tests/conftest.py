@@ -48,6 +48,9 @@ def pytest_configure(config: pytest.Config) -> None:
     for name in [n for n in os.environ if n.startswith("OPENAI_")]:
         del os.environ[name]
     os.environ["AGENT_ENABLED"] = "false"
+    # 테스트는 항상 synthetic 환경으로 실행한다(개발 스택이 reference여도 같게, KD-1).
+    os.environ["DATA_ENVIRONMENT"] = "synthetic"
+    os.environ.pop("REFERENCE_DATA_LABEL", None)
     # 외부 네트워크 차단(소켓 수준). 테스트 DB 호스트 이름 조회만 허용한다.
     network_guard.install([make_url(url).host or ""])
 
@@ -93,6 +96,8 @@ def clean_tables(test_engine: Engine) -> None:
         connection.execute(
             text(
                 "TRUNCATE agent_tool_calls, agent_model_requests, agent_questions, "
+                "cad_feature_edits, cad_features, cad_extractions, cad_jobs, cad_file_contents, "
+                "cad_files, "
                 "quote_history, drawing_order_links, drawing_revisions, drawings, quote_rates, "
                 "bom_template_lines, bom_templates, product_models, processes, locations, "
                 "code_values, baseline_import_rows, baseline_import_sheets, "

@@ -459,3 +459,24 @@ def rows_with(changes: dict[str, list[dict[str, Any]]]) -> Rows:
     data = deepcopy(normal_rows())
     data.update(changes)
     return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    """python -m simulator.baseline write --out <파일.xlsx>: 가상 기초데이터 양식 파일."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(prog="python -m simulator.baseline")
+    sub = parser.add_subparsers(dest="command", required=True)
+    write = sub.add_parser("write", help="가상 양식 파일(.xlsx) 생성")
+    write.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+    path = Path(args.out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(workbook_bytes())
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

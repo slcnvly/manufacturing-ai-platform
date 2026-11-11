@@ -254,3 +254,89 @@ export interface BaselineRow {
   changes: Record<string, { before: string | null; after: string | null }> | null
   excluded: boolean
 }
+
+// QTE-01·QTE-02 도면 분석(backend/app/qte_cad.py)
+export type CadJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type CadFeatureStatus = 'suggested' | 'missing' | 'edited' | 'confirmed'
+
+export interface CadFileSummary {
+  id: number
+  file_name: string
+  file_size: number
+  file_format: 'dwg' | 'dxf'
+  dwg_version: string | null
+  data_source: DataEnvironment
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+  job_status: CadJobStatus
+  error_message: string | null
+  drawing_no: string | null
+  model_code: string | null
+  confirmed_features: number
+}
+
+export interface CadEvidence {
+  text?: string
+  handle?: string
+  x?: number
+  y?: number
+  layer?: string
+}
+
+export interface CadFeature {
+  name: string
+  label: string
+  kind: 'number' | 'text' | 'yn'
+  unit: string | null
+  required_for_bom: boolean
+  value: string | null
+  source: string | null
+  confidence: 'high' | 'medium' | 'low' | 'none' | null
+  status: CadFeatureStatus
+  evidence: CadEvidence[]
+  candidates: { value: string; count: number }[]
+  updated_by_login_id: string | null
+  updated_at: string | null
+  edit_count: number
+}
+
+export interface CadFileDetail extends CadFileSummary {
+  file_sha256: string
+  job: {
+    status: CadJobStatus
+    attempts: number
+    error_code: string | null
+    error_message: string | null
+    created_at: string
+    started_at: string | null
+    finished_at: string | null
+    convert_ms: number | null
+    convert_peak_rss_kb: number | null
+    extract_ms: number | null
+    extract_peak_rss_kb: number | null
+  }
+  extraction: {
+    dxf_version: string | null
+    insunits: number | null
+    entity_counts: Record<string, number>
+    text_count: number
+    dimension_count: number
+    layer_count: number
+    extents: { min: number[]; max: number[] } | null
+    warnings: string[]
+    has_preview: boolean
+    preview_bytes: number | null
+    preview_note: string | null
+  } | null
+  features: CadFeature[]
+  bom_ready: boolean
+  missing_for_bom: string[]
+}
+
+export interface CadFeatureEdit {
+  edited_by_login_id: string | null
+  edited_at: string
+  before: { value: string | null; status: string; source: string }
+  after: { value: string | null; status: string; source: string }
+  comment: string | null
+}

@@ -110,6 +110,19 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   return (await response.json()) as T
 }
 
+// 이미지 등 JSON이 아닌 응답(GET 전용). 화면은 object URL로 <img>에만 쓴다.
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const response = await fetch(buildUrl(path, undefined), { credentials: 'same-origin' })
+  if (!response.ok) {
+    const error = await toApiError(response)
+    if (error.status === 401 || error.code === PASSWORD_CHANGE_REQUIRED) {
+      authErrorListener?.(error)
+    }
+    throw error
+  }
+  return response.blob()
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : '서버에 연결하지 못했습니다.'
 }

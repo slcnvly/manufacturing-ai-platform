@@ -1,0 +1,408 @@
+"""CAD 도면 업로드·처리·Feature 검토 테스트 (QTE-01, QTE-02).
+
+도면은 모두 ezdxf로 만든 가상(synthetic) 압력용기 DXF다(simulator/cad.py).
+실제 DWG 변환은 로컬에서만 검증한다(CI에는 dwg2dxf가 없다).
+DWG 경로는 가짜 변환기 스크립트로 시험한다.
+"""
+
+import stat
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy import Engine, text
+
+from app.cad_processing import child_env, process_job
+from app.cad_worker import claim_next_job, recover_stale_jobs
+from app.config import Settings, get_settings
+from simulator.baseline import workbook_bytes
+from simulator.cad import VesselSpec, vessel_dxf_bytes
+from tests.baseline_helpers import confirm_all
+from tests.baseline_helpers import upload_ok as baseline_upload_ok
+from tests.helpers import CSRF, audit_rows, execute
+from tests.order_helpers import admin_client, override_settings, role_client
+
+MakeClient = Callable[[], TestClient]
+DWG_HEADER = b"AC1021" + b"\x00" * 64
+
+
+def upload(
+    client: TestClient, content: bytes, name: str = "vessel.dxf", data_source: str = "synthetic"
+) -> Response:
+    response: Response = client.post(
+        "/qte/cad-files",
+        files={"file": (name, content, "application/octet-stream")},
+        data={"data_source": data_source},
+        headers=CSRF,
+    )
+    return response
+
+
+def upload_ok(client: TestClient, content: bytes, name: str = "vessel.dxf") -> dict[str, Any]:
+    response = upload(client, content, name)
+    assert response.status_code == 201, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def run_worker(engine: Engine, settings: Settings | None = None) -> int:
+    """대기 작업을 모두 처리한다(worker 한 바퀴씩). 처리한 작업 수."""
+    settings = settings or get_settings()
+    done = 0
+    while (job_id := claim_next_job(engine, "test-worker")) is not None:
+        process_job(engine, settings, job_id)
+        done += 1
+    return done
+
+
+def features(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {f["name"]: f for f in body["features"]}
+
+
+def detail(client: TestClient, file_id: int) -> dict[str, Any]:
+    response = client.get(f"/qte/cad-files/{file_id}")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def patch(client: TestClient, file_id: int, name: str, **body: Any) -> Response:
+    response: Response = client.patch(
+        f"/qte/cad-files/{file_id}/features/{name}", json=body, headers=CSRF
+    )
+    return response
+
+
+def fake_converter(tmp_path: Path, name: str, script: str) -> str:
+    path = tmp_path / f"fake-dwg2dxf-{name}"
+    path.write_text("#!/bin/sh\n" + script)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def test_dxf_upload_process_and_features(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01 정상 경로: DXF 업로드 → 대기 → worker 처리 → 구조 요약·Feature·SVG 미리보기."""
+    client = admin_client(make_client, test_engine)
+    body = upload_ok(client, vessel_dxf_bytes())
+    assert body["job_status"] == "queued"
+    assert body["file_format"] == "dxf"
+    assert run_worker(test_engine) == 1
+
+    result = detail(client, body["id"])
+    assert result["job"]["status"] == "succeeded"
+    assert result["job"]["extract_peak_rss_kb"] > 0
+    assert result["job"]["convert_ms"] is None  # DXF는 변환하지 않는다
+    by_name = features(result)
+    assert by_name["drawing_no"]["value"] == "VD-0001"
+    assert by_name["drawing_no"]["source"] == "dxf_attrib"
+    assert by_name["drawing_no"]["confidence"] == "high"
+    assert by_name["material"]["value"] == "SUS316L"
+    assert by_name["shell_inner_diameter_mm"]["value"] == "1100"
+    assert by_name["shell_height_mm"]["value"] == "1400"
+    assert by_name["shell_thickness_mm"]["value"] == "6"
+    assert by_name["capacity_l"]["value"] == "1000"
+    assert by_name["design_pressure"]["value"] == "3.5 KG/CM2G"
+    assert by_name["nozzle_count"]["value"] == "4"
+    assert by_name["has_jacket"]["value"] == "Y"
+    assert by_name["model_code"]["status"] == "missing"
+    assert all(f["status"] in ("suggested", "missing") for f in result["features"])
+    assert by_name["material"]["evidence"][0]["text"].startswith("MATERIAL")
+    assert result["extraction"]["dimension_count"] == 2
+    assert result["extraction"]["has_preview"] is True
+    assert result["bom_ready"] is False
+    assert "모델 코드" in result["missing_for_bom"]
+
+    preview = client.get(f"/qte/cad-files/{body['id']}/preview")
+    assert preview.status_code == 200
+    assert preview.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in preview.headers["content-security-policy"]
+    assert preview.text.lstrip().startswith("<?xml") and "<svg" in preview.text
+    listing = client.get("/qte/cad-files").json()
+    assert listing["items"][0]["drawing_no"] == "VD-0001"
+
+
+def test_drawing_dimensions_change_features(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01: 도면 치수가 바뀌면 추출 Feature가 바뀐다. 라벨 옆 도면번호는 낮은 신뢰도."""
+    client = admin_client(make_client, test_engine)
+    spec = VesselSpec(
+        inner_diameter_mm=1600, height_mm=2100, thickness_mm=8, title_attrib=False, jacket=False
+    )
+    body = upload_ok(client, vessel_dxf_bytes(spec))
+    run_worker(test_engine)
+    by_name = features(detail(client, body["id"]))
+    assert by_name["shell_inner_diameter_mm"]["value"] == "1600"
+    assert by_name["shell_height_mm"]["value"] == "2100"
+    assert by_name["shell_thickness_mm"]["value"] == "8"
+    assert by_name["has_jacket"]["value"] == "N"
+    assert by_name["drawing_no"]["value"] == "VD-0001"
+    assert by_name["drawing_no"]["confidence"] == "low"
+
+
+def test_model_code_from_drawing_mapping(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01: 도면번호가 20 도면수주매핑에 있으면 모델 코드를 매핑으로 제안한다."""
+    client = admin_client(make_client, test_engine)
+    assert confirm_all(client, baseline_upload_ok(client, workbook_bytes())).status_code == 200
+    body = upload_ok(client, vessel_dxf_bytes())
+    run_worker(test_engine)
+    model = features(detail(client, body["id"]))["model_code"]
+    assert (model["value"], model["source"], model["status"]) == (
+        "VM-R1000",
+        "mapping",
+        "suggested",
+    )
+
+
+def test_review_edit_confirm_and_history(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-02: 수정은 edited·manual, 확정은 confirmed. 필수 Feature를 모두 확정하면 BOM 준비."""
+    client = admin_client(make_client, test_engine)
+    file_id = upload_ok(client, vessel_dxf_bytes())["id"]
+    run_worker(test_engine)
+
+    response = patch(client, file_id, "shell_inner_diameter_mm", value="1,150", set_value=True)
+    assert response.status_code == 200, response.text
+    diameter = features(response.json())["shell_inner_diameter_mm"]
+    assert (diameter["value"], diameter["status"], diameter["source"]) == (
+        "1150",
+        "edited",
+        "manual",
+    )
+    patch(client, file_id, "model_code", value="VM-R1000", set_value=True, confirm=True)
+    for name in ("material", "shell_inner_diameter_mm", "shell_height_mm", "shell_thickness_mm"):
+        assert patch(client, file_id, name, confirm=True).status_code == 200
+    result = detail(client, file_id)
+    assert result["bom_ready"] is True
+    assert result["missing_for_bom"] == []
+    assert result["confirmed_features"] == 5
+
+    edits = client.get(f"/qte/cad-files/{file_id}/features/shell_inner_diameter_mm/edits").json()
+    assert [e["after"]["status"] for e in edits] == ["confirmed", "edited"]
+    assert edits[1]["before"] == {"value": "1100", "status": "suggested", "source": "text_rule"}
+    # 바뀐 것이 없는 요청은 이력을 남기지 않는다
+    patch(client, file_id, "material", confirm=True)
+    assert len(client.get(f"/qte/cad-files/{file_id}/features/material/edits").json()) == 1
+    assert len(audit_rows(test_engine, "cad_feature.updated")) == 6
+
+    # 다시 처리해도 사람이 고친·확정한 값은 그대로
+    assert client.post(f"/qte/cad-files/{file_id}/reprocess", headers=CSRF).status_code == 200
+    run_worker(test_engine)
+    after = features(detail(client, file_id))
+    assert after["shell_inner_diameter_mm"]["value"] == "1150"
+    assert after["shell_inner_diameter_mm"]["status"] == "confirmed"
+    assert after["capacity_l"]["status"] == "suggested"
+
+
+def test_review_input_errors_and_permissions(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-02 실패 경로: 잘못된 값, 값 없는 확정, 처리 전 수정, 권한."""
+    client = admin_client(make_client, test_engine)
+    file_id = upload_ok(client, vessel_dxf_bytes())["id"]
+    assert patch(client, file_id, "material", confirm=True).status_code == 409  # 처리 전
+    run_worker(test_engine)
+    bad = patch(client, file_id, "shell_thickness_mm", value="육", set_value=True)
+    assert bad.status_code == 400
+    assert patch(client, file_id, "has_jacket", value="있음", set_value=True).status_code == 400
+    assert patch(client, file_id, "model_code", confirm=True).status_code == 400
+    assert patch(client, file_id, "unknown", confirm=True).status_code == 404
+    assert (
+        patch(client, file_id, "shell_thickness_mm", value="-1", set_value=True).status_code == 400
+    )
+
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    assert viewer.get(f"/qte/cad-files/{file_id}").status_code == 200
+    assert patch(viewer, file_id, "material", confirm=True).status_code == 403
+    assert upload(viewer, vessel_dxf_bytes(VesselSpec(drawing_no="X"))).status_code == 403
+    logistics = role_client(make_client, test_engine, "log1", "logistics")
+    assert logistics.get("/qte/cad-files").status_code == 403
+    estimator = role_client(make_client, test_engine, "est1", "estimator")
+    assert patch(estimator, file_id, "material", confirm=True).status_code == 200
+
+
+def test_upload_rejections(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01 실패 경로: 확장자·매직 바이트·크기·중복·데이터 환경."""
+    client = admin_client(make_client, test_engine)
+    content = vessel_dxf_bytes()
+    assert upload(client, content, "vessel.pdf").status_code == 400
+    assert upload(client, content, "vessel.dwg").json()["detail"].startswith("파일 내용이")
+    assert upload(client, DWG_HEADER, "vessel.dxf").status_code == 400
+    assert upload(client, b"hello", "a.dwg").status_code == 400
+    assert upload(client, b"", "a.dxf").status_code == 400
+    assert upload(client, content, data_source="reference").status_code == 400
+    with override_settings(cad_upload_max_file_bytes=len(content) - 1):
+        assert upload(client, content).status_code == 413
+    assert upload(client, content).status_code == 201
+    duplicate = upload(client, content, "copy.dxf")
+    assert duplicate.status_code == 409
+    assert "도면 #1" in duplicate.json()["detail"]
+    assert upload(client, DWG_HEADER, "a.dwg").json()["dwg_version"] == "AC1021"
+
+
+def test_dwg_conversion_paths(make_client: MakeClient, test_engine: Engine, tmp_path: Path) -> None:
+    """QTE-01: DWG 변환(가짜 변환기) 성공·도구 없음·시간 초과·변환 실패를 작업에 기록한다."""
+    client = admin_client(make_client, test_engine)
+    source = tmp_path / "vessel.dxf"
+    source.write_bytes(vessel_dxf_bytes())
+    base = get_settings()
+
+    missing = upload_ok(client, DWG_HEADER + b"1", "a.dwg")["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_dwg2dxf_path": "/nonexistent/dwg2dxf"}))
+    job = detail(client, missing)["job"]
+    assert (job["status"], job["error_code"]) == ("failed", "converter_missing")
+
+    # dwg2dxf -y -o <target> <source>
+    ok = fake_converter(tmp_path, "ok", f'cp "{source}" "$3"\n')
+    converted = upload_ok(client, DWG_HEADER + b"2", "b.dwg")["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_dwg2dxf_path": ok}))
+    result = detail(client, converted)
+    assert result["job"]["status"] == "succeeded"
+    assert result["job"]["convert_ms"] is not None
+    assert result["job"]["convert_peak_rss_kb"] > 0
+    assert features(result)["material"]["value"] == "SUS316L"
+
+    slow = fake_converter(tmp_path, "slow", "sleep 5\n")
+    timed = upload_ok(client, DWG_HEADER + b"3", "c.dwg")["id"]
+    run_worker(
+        test_engine,
+        base.model_copy(update={"cad_dwg2dxf_path": slow, "cad_convert_timeout_seconds": 1}),
+    )
+    assert detail(client, timed)["job"]["error_code"] == "convert_timeout"
+
+    empty = fake_converter(tmp_path, "fail", "exit 1\n")
+    failed = upload_ok(client, DWG_HEADER + b"4", "d.dwg")["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_dwg2dxf_path": empty}))
+    job = detail(client, failed)["job"]
+    assert (job["error_code"], job["error_message"]) == (
+        "convert_failed",
+        "DWG를 DXF로 변환하지 못했습니다.",
+    )
+    # 실패한 도면은 다시 처리할 수 있다
+    assert client.post(f"/qte/cad-files/{failed}/reprocess", headers=CSRF).status_code == 200
+    run_worker(test_engine, base.model_copy(update={"cad_dwg2dxf_path": ok}))
+    assert detail(client, failed)["job"]["status"] == "succeeded"
+
+
+def test_extract_limits_and_unreadable(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01 실패 경로: 메모리 상한이 너무 낮음, 손상 DXF(복구 읽기), 미리보기 상한."""
+    client = admin_client(make_client, test_engine)
+    base = get_settings()
+    memory = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="M")))["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_extract_max_memory_mb": 64}))
+    assert detail(client, memory)["job"]["error_code"] == "extract_start_failed"
+
+    broken = b"0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n" + b"\xff" * 100
+    unreadable = upload_ok(client, broken, "broken.dxf")["id"]
+    run_worker(test_engine)
+    broken_result = detail(client, unreadable)
+    # ezdxf recover 모드가 읽어 낸다: 성공하되 경고를 남기고, 값 Feature는 비어 있다.
+    assert broken_result["job"]["status"] == "succeeded"
+    assert "recover 모드로 읽었습니다." in broken_result["extraction"]["warnings"]
+    assert features(broken_result)["material"]["status"] == "missing"
+
+    small = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="S")))["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_preview_max_bytes": 100}))
+    extraction = detail(client, small)["extraction"]
+    assert extraction["has_preview"] is False
+    assert extraction["preview_note"].startswith("미리보기 없음")
+    assert client.get(f"/qte/cad-files/{small}/preview").status_code == 404
+
+    many = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="E")))["id"]
+    run_worker(test_engine, base.model_copy(update={"cad_preview_max_entities": 5}))
+    note = detail(client, many)["extraction"]["preview_note"]
+    assert note.startswith("미리보기 없음: 엔터티가 많아")
+
+
+def test_worker_claims_and_stale_recovery(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01: 작업은 하나씩 가져가고, 멈춘 작업은 시도 상한 안이면 다시 대기, 넘으면 실패."""
+    client = admin_client(make_client, test_engine)
+    first = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="A")))["id"]
+    second = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="B")))["id"]
+    a = claim_next_job(test_engine, "w1")
+    b = claim_next_job(test_engine, "w2")
+    assert a is not None and b is not None and a != b
+    assert claim_next_job(test_engine, "w3") is None
+
+    settings = get_settings().model_copy(update={"cad_job_max_attempts": 2})
+    execute(test_engine, "UPDATE cad_jobs SET heartbeat_at = now() - interval '1 hour'")
+    assert recover_stale_jobs(test_engine, settings) == 2
+    assert detail(client, first)["job"]["status"] == "queued"
+    for _ in range(2):
+        claim_next_job(test_engine, "w1")
+        claim_next_job(test_engine, "w2")
+        execute(test_engine, "UPDATE cad_jobs SET heartbeat_at = now() - interval '1 hour'")
+        recover_stale_jobs(test_engine, settings)
+    job = detail(client, second)["job"]
+    assert (job["status"], job["error_code"]) == ("failed", "stale")
+
+
+def test_child_process_gets_no_secrets() -> None:
+    """QTE-01: 변환·추출 자식 프로세스에는 DB 접속 정보·API 키를 넘기지 않는다."""
+    env = child_env()
+    assert set(env) == {
+        "PATH",
+        "HOME",
+        "LANG",
+        "PYTHONPATH",
+        "PYTHONDONTWRITEBYTECODE",
+        "OPENBLAS_NUM_THREADS",
+        "OMP_NUM_THREADS",
+    }
+
+
+@pytest.mark.parametrize(
+    ("returncode", "timed_out", "code"),
+    [
+        (4, False, "extract_memory"),
+        (-9, False, "extract_memory"),
+        (5, False, "extract_start_failed"),
+        (2, False, "read_failed"),
+        (3, False, "extract_failed"),
+        (0, True, "extract_timeout"),
+    ],
+)
+def test_extract_exit_code_mapping(returncode: int, timed_out: bool, code: str) -> None:
+    """QTE-01: 추출 자식 프로세스 종료 상태를 고정 실패 코드로 바꾼다(메모리 상한 초과 포함)."""
+    from app.cad_processing import StepResult, _extract_error
+
+    error = _extract_error(get_settings(), StepResult(returncode, timed_out, 1, 1))
+    assert error is not None and error.code == code
+
+
+def test_capacity_ignores_material_codes() -> None:
+    """QTE-01: SUS316L의 "316L"을 용량 316L로 읽지 않는다(실제 도면 확인 중 발견)."""
+    from app.cad_extract import TextItem, _capacity, _material
+
+    texts = [TextItem("MATERIAL : SUS316L", "1", 0, 0, "0"), TextItem("CAP. 200L", "2", 0, 0, "0")]
+    assert _capacity(texts)["value_number"] == "200"
+    assert _capacity([TextItem("STS316L 3T", "1", 0, 0, "0")])["value_number"] is None
+    # 강종 표기 "S.S 316L"도 용량이 아니고, 재질로 읽는다
+    assert _capacity([TextItem("S.S 316L", "1", 0, 0, "0")])["value_number"] is None
+    assert _material([TextItem("MATERIAL S.S 316L", "1", 0, 0, "0")])["value_text"] == "S.S316L"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("%%c1100", "Ø1100"),
+        ("\\U+B3D9\\U+CCB4 SHELL", "동체 SHELL"),
+        ("  ±%%p  ", "±±"),
+    ],
+)
+def test_text_normalization(text: str, expected: str) -> None:
+    """QTE-01: DXF 특수 코드(%%c)와 유니코드 이스케이프(\\U+XXXX)를 바꾼다."""
+    from app.cad_extract import normalize_text
+
+    assert normalize_text(text) == expected
+
+
+def test_original_file_is_not_exposed(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-01: 원본은 DB에만 있고 API 응답에 들어가지 않는다."""
+    client = admin_client(make_client, test_engine)
+    body = upload_ok(client, vessel_dxf_bytes())
+    assert "content" not in body
+    with test_engine.connect() as connection:
+        size = connection.execute(
+            text("SELECT length(content) FROM cad_file_contents WHERE file_id = :id"),
+            {"id": body["id"]},
+        ).scalar_one()
+    assert size == body["file_size"]

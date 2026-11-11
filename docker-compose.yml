@@ -94,6 +94,38 @@ services:
       db:
         condition: service_healthy
 
+  cad-worker:
+    # 도면 변환·추출 worker(QTE-01). 기본 기동에 포함하지 않는다: docker compose --profile cad up -d
+    # 이미지는 T1 spike 이미지(cad-spike:t1)의 LibreDWG를 복사한다(README "CAD 도면 처리").
+    profiles: ["cad"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.cad
+      args:
+        HOST_UID: ${HOST_UID:?HOST_UID is required (id -u)}
+        HOST_GID: ${HOST_GID:?HOST_GID is required (id -g)}
+        LIBREDWG_IMAGE: ${LIBREDWG_IMAGE:-cad-spike:t1}
+    # 시작 시 DB 환경 표식을 확인한다(다르면 종료). migration은 backend가 한다.
+    command: python -m app.cad_worker
+    restart: on-failure:5
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      DATA_ENVIRONMENT: ${DATA_ENVIRONMENT:?DATA_ENVIRONMENT is required (synthetic/reference/onetouch)}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required}
+      # 처리 상한(선택, 비우면 코드 기본값). 노트북 메모리가 부족하면 낮춘다(README).
+      CAD_EXTRACT_MAX_MEMORY_MB: ${CAD_EXTRACT_MAX_MEMORY_MB:-1536}
+      CAD_CONVERT_MAX_MEMORY_MB: ${CAD_CONVERT_MAX_MEMORY_MB:-1024}
+    # 컨테이너 전체 메모리 상한(자식 프로세스 상한보다 크게)
+    mem_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
+    memswap_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+
   frontend:
     build:
       context: ./frontend

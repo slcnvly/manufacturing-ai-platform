@@ -31,6 +31,7 @@ DATA_SOURCE_TABLES = (
     "drawing_order_links",
     "quote_history",
     "baseline_import_batches",
+    "cad_files",
 )
 
 # 표식 생성을 직렬화하는 advisory lock 번호(이 용도 전용 고정값)

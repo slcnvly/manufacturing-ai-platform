@@ -134,6 +134,37 @@ docker compose exec backend python -m app.cli create-admin --login-id <아이디
 - 원본 양식 파일은 저장하지 않습니다(SHA-256만). 담당자 연락처·이메일, 02 사용자 시트는 읽지 않습니다.
 - reference 데이터를 지우려면 `pgdata_reference` 볼륨만 삭제합니다(synthetic DB에는 영향 없음).
 
+## CAD 도면 처리 (QTE-01, QTE-02)
+
+도면 변환·추출은 별도 컨테이너 `cad-worker`(compose profile `cad`)가 합니다. 기본 `docker compose up`에는 포함되지 않습니다.
+
+> **새로 clone한 PC에서는 T1 spike 이미지를 먼저 빌드해야 합니다(LibreDWG 소스 빌드, 약 28분).**
+> `cad-worker` 이미지는 이 이미지에서 빌드된 LibreDWG(`/opt/libredwg`)를 복사합니다.
+> 메모리 4~5GB 노트북에서는 빌드 중 WSL이 끊길 수 있으니 다른 컨테이너를 내리고 빌드하세요.
+>
+> ```bash
+> docker build -t cad-spike:t1 --build-arg HOST_UID=$(id -u) --build-arg HOST_GID=$(id -g) spikes/cad
+> ```
+
+```bash
+docker compose --profile cad up -d --build cad-worker   # 이미지가 있으면 1분 이내
+docker compose logs -f cad-worker                       # "cad worker started"
+```
+
+- 화면: 수주견적AI관리 → CAD도면분석(업로드·상태) → 객체 인식 결과 관리(미리보기·Feature 검토·수정·확정).
+- 받는 파일: `.dwg`/`.dxf`, 20MB 이하, 매직 바이트 확인. 원본은 DB에 저장하고, 변환한 DXF는 저장하지 않습니다.
+- 처리 상한(`.env`로 바꿀 수 있음, 기본값 [가정]):
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `CAD_WORKER_MEM_LIMIT` | 2g | cad-worker 컨테이너 전체 메모리 |
+| `CAD_EXTRACT_MAX_MEMORY_MB` | 1536 | 추출 자식 프로세스 주소 공간 상한(가상 메모리 기준, numpy 때문에 384 이상 필요) |
+| `CAD_CONVERT_MAX_MEMORY_MB` | 1024 | dwg2dxf 자식 프로세스 주소 공간 상한 |
+
+- 시연용 가상 도면: `docker compose exec backend python -m simulator.cad write --out .synthetic/cad`
+  (`backend/.synthetic/cad/`에 생김, synthetic 환경에서만 업로드).
+- CI에는 dwg2dxf가 없습니다. 자동 테스트는 ezdxf로 만든 가상 DXF와 가짜 변환기 스크립트로 하고, 실제 DWG 변환은 로컬에서만 확인합니다.
+
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash

@@ -1,0 +1,74 @@
+# 수주견적AI관리(QTE) 시연 대본 — 경동 양식 기준 (KD·QTE)
+
+대상 기능: HUB-01(기초데이터 양식 업로드), QTE-01(CAD도면분석), QTE-02(객체 인식 결과 관리).
+QTE-04(BOM 생성)·QTE-03(규칙 견적)은 QTE-2 구현 후 이 대본에 추가한다.
+
+환경을 둘로 나눈다(docs/decisions.md 2026-11-11). **reference DB에 synthetic 데이터를 넣지 않는다.**
+
+| 환경 | 데이터 | 보여줄 흐름 | 상단 표시 |
+|---|---|---|---|
+| reference | 실제 경동 양식·도면 | 양식 업로드(오류·경고) → 실제 DWG 변환·추출 → Feature 검토 → "템플릿 없음"·"빠진 입력값" | 참고 데이터(경동글로벌텍) |
+| synthetic | 가상 양식·가상 압력용기 도면 | 도면 치수 → Feature → (QTE-2) BOM·견적 전체 흐름 | 가상 데이터 환경 |
+
+## 1. 사전 준비
+
+```bash
+cd ~/projects/manufacturing-ai-platform
+# cad-worker 이미지(처음 한 번, spike 이미지 필요: README "CAD 도면 처리")
+docker compose --profile cad build cad-worker
+# 가상 시연 파일(synthetic 환경용)
+docker compose exec backend python -m simulator.cad write --out .synthetic/cad
+docker compose exec backend python -m simulator.baseline write --out .synthetic/baseline/synthetic_form.xlsx
+```
+
+- reference DB 관리자 계정이 없으면 만든다(reference 환경으로 전환한 뒤 `python -m app.cli create-admin`).
+- 실제 경동 파일(양식 xlsx, DWG)은 저장소 밖 `~/reference-data/kyungdong/`에 있다. 화면 업로드 때 Windows 탐색기에서 `\\wsl$\...` 경로로 고른다. 바탕화면 등 다른 곳에 복사하지 않는다.
+
+## 2. 환경 전환 절차
+
+`.env`의 세 값을 같이 바꾸고 db·backend·cad-worker를 다시 만든다. 데이터는 각 볼륨에 남는다.
+
+| 값 | synthetic | reference |
+|---|---|---|
+| `DATA_ENVIRONMENT` | synthetic | reference |
+| `DB_VOLUME` | pgdata | pgdata_reference |
+| `POSTGRES_DB` | app | app_reference |
+| `REFERENCE_DATA_LABEL` | (비움) | 경동글로벌텍 |
+
+```bash
+# .env 수정 후
+docker compose --profile cad up -d --force-recreate db backend cad-worker
+docker compose logs backend --since 1m | grep "DB 환경 표식"   # "확인: reference" 또는 "확인: synthetic"
+```
+
+- 브라우저를 새로 고쳐 상단 표시가 바뀌었는지 확인한다. 로그인 세션은 DB마다 따로라 다시 로그인한다.
+- 값을 하나라도 빠뜨리면 backend가 "DB 환경 불일치로 기동 중단"으로 멈춘다(의도한 안전장치). 세 값을 다시 확인한다.
+
+## 3. 시연 순서
+
+### 3-1. reference 환경 (실제 경동 자료)
+
+| # | 화면 | 동작 | 설명할 한 문장 |
+|---|---|---|---|
+| R1 | 상단 | "참고 데이터(경동글로벌텍)" 확인 | 납품 대상이 아닌 개발 기준 자료입니다. |
+| R2 | 데이터통합관리 → 기초데이터 양식 업로드 | 경동 양식 v1.6 이력 선택(이미 확정) | 시트별 오류·경고와 신규·변경 건수를 시스템이 찾아냅니다(21 견적 금액 누락 1건 제외 확정). |
+| R3 | CAD도면분석 | 실제 DWG 업로드 → "처리 중" → "완료" | LibreDWG로 DXF 변환 후 ezdxf로 구조·텍스트를 읽습니다. 변환한 DXF는 저장하지 않습니다. |
+| R4 | 객체 인식 결과 관리 | 미리보기, Feature 표(출처·신뢰도·근거) | 재질·직경·두께를 텍스트 규칙으로 제안하고, 사람이 확정합니다. |
+| R5 | 같은 화면 | 값 하나 수정 → 저장 → 이력 | 수정 이력은 골든 데이터 후보입니다. |
+| R6 | 같은 화면 | "BOM 생성 전에 확정할 Feature" 경고 | (QTE-2) 표준 BOM 템플릿이 1개뿐이라 대부분 "템플릿 없음"이 나옵니다. |
+
+### 3-2. synthetic 환경 (가상 도면, 전체 흐름)
+
+| # | 화면 | 동작 | 설명할 한 문장 |
+|---|---|---|---|
+| S1 | 상단 | "가상 데이터 환경" 확인 | 여기부터는 가상 데이터입니다. |
+| S2 | 기초데이터 양식 업로드 | `synthetic_form.xlsx` 업로드 → 전체 확정 | 같은 양식 구조로 만든 가상 데이터입니다. |
+| S3 | CAD도면분석 | `VD-0001_vessel_1000L.dxf`, `VD-0002_vessel_2000L.dxf` 업로드 | 치수가 다른 두 도면입니다. |
+| S4 | 객체 인식 결과 관리 | 두 도면의 D·H·t 비교, VD-0001 모델 코드가 20 매핑으로 제안됨 | 도면 치수가 바뀌면 Feature가 바뀝니다. |
+| S5 | (QTE-2) | BOM 생성·규칙 견적 | 도면 치수로 BOM 수량이 바뀝니다. |
+
+## 4. 보여줄 수 없는 것
+
+- 견적 정확도: 실제 원가가 0건이라 계산할 수 없다.
+- 실제 도면의 20 매핑 자동 연결: 20 시트의 도면 49건은 CAD 폴더 파일과 이름이 맞지 않는다.
+- 가상 데이터 결과는 실제 성능이 아니다.

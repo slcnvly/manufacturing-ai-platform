@@ -678,6 +678,142 @@ class QuoteHistory(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+# ------------------------------------------------------- CAD 도면 분석 (QTE-01, QTE-02)
+
+CAD_JOB_STATUSES = ("queued", "running", "succeeded", "failed")
+CAD_FEATURE_SOURCES = ("dxf_attrib", "dimension", "text_rule", "filename", "mapping", "manual")
+CAD_FEATURE_STATUSES = ("suggested", "missing", "edited", "confirmed")
+
+
+class CadFile(Base):
+    """업로드한 도면 파일(QTE-01). 원본은 cad_file_contents, 변환 DXF는 저장하지 않는다."""
+
+    __tablename__ = "cad_files"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("file_format IN ('dwg', 'dxf')", name="file_format"),
+        Index("ix_cad_files_uploaded_at", "uploaded_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    file_format: Mapped[str] = mapped_column(String(8))
+    # DWG 머리 6바이트(예: AC1021). DXF는 NULL
+    dwg_version: Mapped[str | None] = mapped_column(String(16))
+    data_source: Mapped[str] = mapped_column(String(16))
+    uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class CadFileContent(Base):
+    """도면 원본(bytea). 목록 조회가 원본을 읽지 않도록 분리한다."""
+
+    __tablename__ = "cad_file_contents"
+
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class CadJob(Base):
+    """도면 처리 작업(변환 → 추출). 파일당 1행, 재시도는 같은 행을 다시 대기로 돌린다."""
+
+    __tablename__ = "cad_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="status"),
+        Index("ix_cad_jobs_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16))
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 실패 코드와 고정 문구(예외 원문은 저장하지 않는다)
+    error_code: Mapped[str | None] = mapped_column(String(32))
+    error_message: Mapped[str | None] = mapped_column(String(200))
+    worker_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 단계별 소요 시간과 최대 메모리(자식 프로세스 RSS, KB). 메모리 상한 조정 근거
+    convert_ms: Mapped[int | None] = mapped_column(Integer)
+    convert_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
+    extract_ms: Mapped[int | None] = mapped_column(Integer)
+    extract_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
+
+
+class CadExtraction(Base):
+    """DXF 구조 요약(엔터티 수, 텍스트·치수 수, 범위 등)과 미리보기 SVG."""
+
+    __tablename__ = "cad_extractions"
+
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), primary_key=True)
+    dxf_version: Mapped[str | None] = mapped_column(String(16))
+    insunits: Mapped[int | None] = mapped_column(Integer)
+    entity_counts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    text_count: Mapped[int] = mapped_column(Integer)
+    dimension_count: Mapped[int] = mapped_column(Integer)
+    layer_count: Mapped[int] = mapped_column(Integer)
+    extents: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    warnings: Mapped[list[Any]] = mapped_column(JSONB)
+    # SVG 미리보기. 상한을 넘으면 NULL이고 preview_note에 사유
+    preview_svg: Mapped[str | None] = mapped_column(Text)
+    preview_bytes: Mapped[int | None] = mapped_column(Integer)
+    preview_note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CadFeature(Base):
+    """도면 Feature(재질, 동체 내경 D 등). 추출 제안값과 사람 확정값(QTE-02)."""
+
+    __tablename__ = "cad_features"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('dxf_attrib', 'dimension', 'text_rule', 'filename', 'mapping', 'manual')",
+            name="source",
+        ),
+        CheckConstraint("status IN ('suggested', 'missing', 'edited', 'confirmed')", name="status"),
+        CheckConstraint("confidence IN ('high', 'medium', 'low', 'none')", name="confidence"),
+        UniqueConstraint("file_id", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    name: Mapped[str] = mapped_column(String(50))
+    value_text: Mapped[str | None] = mapped_column(String(500))
+    # 숫자 Feature의 값(정밀도 미정, 자릿수 제한 없는 NUMERIC)
+    value_number: Mapped[Decimal | None] = mapped_column(Numeric)
+    source: Mapped[str] = mapped_column(String(20))
+    confidence: Mapped[str] = mapped_column(String(10))
+    # 근거 [{"text", "handle", "x", "y", "layer"}] — 도면 텍스트이므로 저장소·로그에 내보내지 않는다
+    evidence: Mapped[list[Any]] = mapped_column(JSONB)
+    # 다른 후보 [{"value", "count"}]
+    candidates: Mapped[list[Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CadFeatureEdit(Base):
+    """Feature 수정 이력(QTE-02). 사람이 고친 값은 골든 데이터 후보다."""
+
+    __tablename__ = "cad_feature_edits"
+    __table_args__ = (Index("ix_cad_feature_edits_feature_id", "feature_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    feature_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_features.id"))
+    edited_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # {"value_text", "value_number", "status", "source"}
+    before: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    comment: Mapped[str | None] = mapped_column(String(500))
+
+
 # ---------------------------------------------------------------- AI Agent (AGT-01, AGT-05)
 
 AGENT_QUESTION_STATUSES = ("running", "completed", "failed", "aborted")

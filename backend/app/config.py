@@ -50,6 +50,25 @@ class Settings(BaseSettings):
     # 헤더를 뺀 데이터 행 수 상한(완전히 빈 행은 세지 않는다)
     order_upload_max_rows: int = Field(default=20_000, gt=0)
 
+    # ---- CAD 도면 분석(QTE-01, QTE-02). 기본값은 승인값(파일 20MB) 외에는 [가정].
+    cad_upload_max_file_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # SVG 미리보기 상한(바이트). 넘으면 "미리보기 없음"
+    cad_preview_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    # 엔터티가 이보다 많은 도면은 SVG를 그리지 않는다 [가정]
+    # (실측: 큰 도면은 그리기가 추출 시간 상한 120초를 넘김)
+    cad_preview_max_entities: int = Field(default=50_000, gt=0)
+    # LibreDWG dwg2dxf 실행 파일(cad-worker 이미지에만 있다). subprocess로만 호출한다.
+    cad_dwg2dxf_path: str = "dwg2dxf"
+    cad_convert_timeout_seconds: int = Field(default=60, gt=0)
+    # 자식 프로세스 주소 공간 상한(MB, RLIMIT_AS). 넘으면 메모리 부족 실패로 기록한다.
+    cad_convert_max_memory_mb: int = Field(default=1024, gt=0)
+    cad_extract_timeout_seconds: int = Field(default=120, gt=0)
+    cad_extract_max_memory_mb: int = Field(default=1536, gt=0)
+    cad_worker_poll_seconds: float = Field(default=2.0, gt=0)
+    # 실행 중 작업의 heartbeat가 이보다 오래되면 멈춘 것으로 보고 다시 대기(시도 상한 안) 또는 실패
+    cad_job_stale_seconds: int = Field(default=600, gt=0)
+    cad_job_max_attempts: int = Field(default=2, gt=0)
+
     # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
     # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).
     agent_enabled: bool = False
