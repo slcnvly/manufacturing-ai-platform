@@ -14,12 +14,14 @@ dependencies = [
     "openpyxl==3.1.5",
     "defusedxml==0.7.1",
     "python-multipart==0.0.32",
+    "openai==3.40.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest",
-    "httpx",
+    # 테스트가 TestClient 응답 타입(httpx2.Response)을 직접 import한다(openai 간접 의존성과 같은 버전).
+    "httpx2==2.16.0",
     "ruff",
     "mypy",
     "types-openpyxl==3.1.5.20261017",
@@ -27,6 +29,8 @@ dev = [
 
 [tool.uv]
 package = false
+# openai 3.40.0의 간접 의존성 jiter는 최신(0.19.0)이 출시 2주 미만이라 그 이전 버전으로 제한한다.
+exclude-newer-package = { jiter = "2026-10-27T00:00:00Z" }
 
 [tool.ruff]
 line-length = 100

@@ -24,6 +24,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'order_import.confirmed': '수주 업로드 확정',
   'order_import.confirm_rejected': '수주 확정 재검증 실패',
   'order_import.cancelled': '수주 업로드 취소',
+  'agent.tool_forbidden': 'Agent 도구 권한 거부',
+  'agent.tool_invalid': 'Agent 도구 요청 검증 실패',
+  'agent.limit_exceeded': 'Agent 한도 초과',
+  'agent.history_view_other': 'Agent 타인 질문 이력 열람',
 }
 
 export function auditActionLabel(action: string): string {

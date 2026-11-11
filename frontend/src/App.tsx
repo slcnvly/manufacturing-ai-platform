@@ -5,6 +5,8 @@ import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
 import { useMe } from './auth/context'
 import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
 import { AppLayout } from './layout/AppLayout'
+import { AgentHistoryPage } from './pages/AgentHistoryPage'
+import { AgentQueryPage } from './pages/AgentQueryPage'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
@@ -21,6 +23,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'MST-03': CodesPage,
   'HUB-01': OrderImportPage,
   'HUB-02': SalesOrdersPage,
+  'AGT-01': AgentQueryPage,
+  'AGT-05': AgentHistoryPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

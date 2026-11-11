@@ -75,6 +75,11 @@ services:
       SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:?SESSION_IDLE_TIMEOUT_MINUTES is required}
       SESSION_ABSOLUTE_TIMEOUT_HOURS: ${SESSION_ABSOLUTE_TIMEOUT_HOURS:?SESSION_ABSOLUTE_TIMEOUT_HOURS is required}
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:?API_DOCS_ENABLED is required (true/false)}
+      # AI Agent(AGT-01). 모두 선택 값이다. 키가 없어도 compose 검증·기동·CI가 통과하고,
+      # 그때 Agent API는 503(비활성)을 반환한다. 키 값은 로그·화면에 출력하지 않는다.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      AGENT_ENABLED: ${AGENT_ENABLED:-false}
     volumes:
       - ./backend:/app
     ports:

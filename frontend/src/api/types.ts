@@ -1,4 +1,4 @@
-// 백엔드 응답 타입(backend/app/auth.py, admin_users.py, admin_audit.py, mst_codes.py, hub_orders.py와 같게 유지)
+// 백엔드 응답 타입(backend/app/auth.py, admin_users.py, admin_audit.py, mst_codes.py, hub_orders.py, agt_agent.py와 같게 유지)
 
 export type PermissionLevel = 'read' | 'write'
 export type DataEnvironment = 'synthetic' | 'reference' | 'onetouch'
@@ -129,4 +129,60 @@ export interface SalesOrderRow {
   remarks: string | null
   batch_id: number
   data_source: DataEnvironment
+}
+
+// AGT-01, AGT-05
+export type AgentDisabledReason = 'disabled' | 'no_key' | 'no_model' | 'environment'
+
+export interface AgentStatus {
+  enabled: boolean
+  reason: AgentDisabledReason | null
+  model: string | null
+  data_environment: DataEnvironment
+}
+
+export type AgentQuestionStatus = 'running' | 'completed' | 'failed' | 'aborted'
+
+export interface AgentToolCall {
+  seq: number
+  tool_name: string
+  status: string
+  arguments: Record<string, unknown> | null
+  error_fields: string[]
+  result_count: number | null
+  total_count: number | null
+  truncated: boolean
+  evidence: { kind: string; ids: (number | string)[]; [key: string]: unknown } | null
+}
+
+export interface AgentQuestionSummary {
+  id: number
+  user_id: number
+  user_login_id: string
+  user_display_name: string
+  asked_at: string
+  finished_at: string | null
+  question: string
+  answer: string | null
+  status: AgentQuestionStatus
+  abort_reason: string | null
+  message: string | null
+  needs_evidence_check: boolean
+  unverified_numbers: string[]
+  model: string
+  data_source: DataEnvironment
+  duration_ms: number | null
+}
+
+export interface AgentQuestion extends AgentQuestionSummary {
+  tool_calls: AgentToolCall[]
+  usage: {
+    model_requests: number
+    input_tokens: number
+    cached_input_tokens: number
+    output_tokens: number
+    reasoning_tokens: number
+    // 서버 계산 비용(USD, Decimal 문자열). 단가 설정이 없으면 null
+    cost_usd: string | null
+  }
 }

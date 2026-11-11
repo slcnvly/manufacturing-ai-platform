@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.admin_audit import router as admin_audit_router
 from app.admin_users import router as admin_users_router
+from app.agt_agent import router as agt_agent_router
 from app.auth import router as auth_router
 from app.auth_deps import (
     PASSWORD_CHANGE_REQUIRED_CODE,
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_audit_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
+    application.include_router(agt_agent_router)
     return application
 
 

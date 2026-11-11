@@ -1,5 +1,6 @@
 """애플리케이션 설정. 모든 값은 환경변수에서 읽는다."""
 
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -45,9 +46,46 @@ class Settings(BaseSettings):
     # 헤더를 뺀 데이터 행 수 상한(완전히 빈 행은 세지 않는다)
     order_upload_max_rows: int = Field(default=20_000, gt=0)
 
+    # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
+    # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).
+    agent_enabled: bool = False
+    # 키는 SecretStr로만 다룬다(repr·로그에 값이 나오지 않음). 응답·이력에 넣지 않는다.
+    openai_api_key: SecretStr = SecretStr("")
+    # 기본 모델은 게이트 3에서 결정한다. 비어 있으면 비활성.
+    openai_model: str = ""
+    # Agent가 켜지는 데이터 환경(쉼표 구분). 이번 평가·시연은 synthetic만.
+    agent_allowed_data_environments: str = "synthetic"
+    agent_reasoning_effort: Literal["none", "low", "medium", "high"] = "low"
+    # 질문당 도구 실행 상한(모델이 요청한 도구 호출 수, 검증 실패 포함)
+    agent_max_tool_calls: int = Field(default=5, gt=0)
+    # 질문당 모델 요청 상한(재시도 포함)
+    agent_max_model_requests: int = Field(default=6, gt=0)
+    # 요청별 max_output_tokens(추론 토큰 포함, OpenAI 최솟값 16)
+    agent_max_output_tokens: int = Field(default=2000, ge=16)
+    # 질문 전체 시간 제한(초). 남은 시간이 없으면 후속 호출을 하지 않는다.
+    agent_question_timeout_seconds: int = Field(default=60, gt=0)
+    # 도구 결과 최대 크기. 단위는 문자(모델에 보내는 JSON 문자열의 len), 토큰이 아니다.
+    agent_tool_result_max_chars: int = Field(default=12_000, gt=0)
+    agent_question_max_chars: int = Field(default=1000, gt=0)
+    agent_hourly_questions_per_user: int = Field(default=20, gt=0)
+    # 전체 하루(Asia/Seoul 날짜) 입력+출력 토큰 합계 상한. 넘으면 그날은 질문을 받지 않는다.
+    agent_daily_token_limit: int = Field(default=2_000_000, gt=0)
+    # 질문 이력 보관 기간 [가정]. 자동 삭제는 V1(현재는 값만 둔다).
+    agent_history_retention_days: int = Field(default=180, gt=0)
+    # 서버 비용 계산용 단가(USD, 100만 토큰당). 하나라도 비어 있으면 비용을 계산하지 않는다(NULL).
+    agent_price_input_per_mtok: Decimal | None = None
+    agent_price_cached_input_per_mtok: Decimal | None = None
+    agent_price_output_per_mtok: Decimal | None = None
+
     @property
     def allowed_origin_set(self) -> frozenset[str]:
         return frozenset(o.strip() for o in self.allowed_origins.split(",") if o.strip())
+
+    @property
+    def agent_allowed_environment_set(self) -> frozenset[str]:
+        return frozenset(
+            e.strip() for e in self.agent_allowed_data_environments.split(",") if e.strip()
+        )
 
 
 @lru_cache

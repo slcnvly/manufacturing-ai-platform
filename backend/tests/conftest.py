@@ -15,10 +15,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, make_url
 
 # 주의: app, alembic 모듈은 여기서 import하지 않는다.
 # pytest_configure에서 DATABASE_URL을 덮어쓴 뒤 fixture 안에서 import한다.
+from tests import network_guard
 from tests.safety import UnsafeTestDatabaseError, validate_test_database_url
 
 if TYPE_CHECKING:
@@ -41,6 +42,14 @@ def pytest_configure(config: pytest.Config) -> None:
     # 설정 객체(get_settings)는 lru_cache로 처음 호출될 때 만들어지므로, 이 시점 이후에 생성된다.
     os.environ["DATABASE_URL"] = url
     _validated_test_database_url = url
+
+    # AGT-01: backend 컨테이너에는 compose가 실제 OpenAI 키를 넘긴다. 테스트가 실제 키를 읽지 않도록
+    # 설정 객체가 만들어지기 전에 OpenAI 관련 환경변수를 지운다(SDK도 환경변수를 읽지 못하게).
+    for name in [n for n in os.environ if n.startswith("OPENAI_")]:
+        del os.environ[name]
+    os.environ["AGENT_ENABLED"] = "false"
+    # 외부 네트워크 차단(소켓 수준). 테스트 DB 호스트 이름 조회만 허용한다.
+    network_guard.install([make_url(url).host or ""])
 
 
 @pytest.fixture(scope="session")
@@ -83,7 +92,8 @@ def clean_tables(test_engine: Engine) -> None:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE sales_orders, order_import_rows, order_import_files, "
+                "TRUNCATE agent_tool_calls, agent_model_requests, agent_questions, "
+                "sales_orders, order_import_rows, order_import_files, "
                 "order_import_batches, items, customers, audit_logs, sessions, users "
                 "RESTART IDENTITY CASCADE"
             )
