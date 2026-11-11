@@ -60,6 +60,8 @@ class MeResponse(BaseModel):
     # 상위 메뉴 코드 → read/write. 없는 메뉴는 권한 없음. 프런트 메뉴 숨김용(검사는 백엔드).
     permissions: dict[str, Level]
     data_environment: DataEnvironment
+    # reference 환경의 자료 출처 이름(설정값 REFERENCE_DATA_LABEL). 그 밖의 환경에서는 빈 값.
+    data_environment_label: str
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -72,6 +74,11 @@ def _me(user: User, settings: Settings) -> MeResponse:
         must_change_password=user.must_change_password,
         permissions=permissions_for(user.role),
         data_environment=settings.data_environment,
+        data_environment_label=(
+            settings.reference_data_label.strip()
+            if settings.data_environment == "reference"
+            else ""
+        ),
     )
 
 

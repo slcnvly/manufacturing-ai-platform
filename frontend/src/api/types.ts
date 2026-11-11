@@ -12,6 +12,8 @@ export interface Me {
   must_change_password: boolean
   permissions: Partial<Record<string, PermissionLevel>>
   data_environment: DataEnvironment
+  // reference 환경의 자료 출처 이름(서버 설정값). 그 밖의 환경에서는 빈 값
+  data_environment_label: string
 }
 
 export interface Role {
@@ -185,4 +187,70 @@ export interface AgentQuestion extends AgentQuestionSummary {
     // 서버 계산 비용(USD, Decimal 문자열). 단가 설정이 없으면 null
     cost_usd: string | null
   }
+}
+
+// HUB-01 기초데이터 양식 업로드(KD-1, backend/app/hub_baseline.py)
+export type BaselineBatchStatus = 'preview' | 'completed' | 'cancelled'
+export type BaselineSheetStatus = 'preview' | 'confirmed' | 'cancelled'
+export type BaselineRowFilter = 'all' | 'errors' | 'warnings' | 'changed' | 'excluded'
+
+export interface BaselineSheet {
+  sheet_name: string
+  status: BaselineSheetStatus
+  total_rows: number
+  error_rows: number
+  warning_rows: number
+  insert_rows: number
+  update_rows: number
+  unchanged_rows: number
+  excluded_rows: number
+  confirmed_by_login_id: string | null
+  confirmed_at: string | null
+  headers: string[]
+  price_headers: string[]
+}
+
+export interface BaselineBatch {
+  id: number
+  file_name: string
+  file_size: number
+  file_sha256: string
+  data_source: DataEnvironment
+  status: BaselineBatchStatus
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+  cancelled_by_login_id: string | null
+  cancelled_at: string | null
+  can_exclude_error_rows: boolean
+  prices_visible: boolean
+  sheets: BaselineSheet[]
+  skipped_sheets: { sheet: string; reason: string }[]
+}
+
+export interface BaselineBatchSummary {
+  id: number
+  file_name: string
+  data_source: DataEnvironment
+  status: BaselineBatchStatus
+  sheet_count: number
+  total_rows: number
+  error_rows: number
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+}
+
+export interface BaselineIssue {
+  field: string | null
+  message: string
+}
+
+export interface BaselineRow {
+  row_number: number
+  raw_values: Record<string, string>
+  errors: BaselineIssue[]
+  warnings: BaselineIssue[]
+  is_valid: boolean
+  action: 'insert' | 'update' | 'unchanged' | null
+  changes: Record<string, { before: string | null; after: string | null }> | null
+  excluded: boolean
 }

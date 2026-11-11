@@ -2,6 +2,7 @@
 
   python -m app.cli create-admin --login-id <아이디> --display-name <이름>
   python -m app.cli reset-password --login-id <아이디>
+  python -m app.cli check-data-environment   (기동 시 DB 환경 표식 확인, KD-1)
 
 비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
 기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.admin_users import LOGIN_ID_PATTERN
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.config import Settings, get_settings
+from app.data_environment import DataEnvironmentMismatch, check_or_claim
 from app.db import get_engine
 from app.models import User
 from app.permissions import ADMIN_ROLE
@@ -115,6 +117,7 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--display-name", required=True)
     reset = sub.add_parser("reset-password", help="비상 복구: 사용자 비밀번호 재설정")
     reset.add_argument("--login-id", required=True)
+    sub.add_parser("check-data-environment", help="DB 환경 표식 확인(없으면 생성, 다르면 실패)")
     return parser
 
 
@@ -131,6 +134,9 @@ def main(
     settings = settings or get_settings()
     engine = engine or get_engine()
     try:
+        if args.command == "check-data-environment":
+            print(check_or_claim(engine, settings.data_environment), file=out)
+            return 0
         with Session(engine) as db:
             if args.command == "create-admin":
                 create_admin(db, settings, getpass_fn, args.login_id, args.display_name)
@@ -138,7 +144,7 @@ def main(
             else:
                 reset_password(db, settings, getpass_fn, args.login_id)
                 print("비밀번호를 재설정했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)
-    except CliError as exc:
+    except (CliError, DataEnvironmentMismatch) as exc:
         print(f"오류: {exc}", file=err)
         return 1
     except Exception as exc:

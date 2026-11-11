@@ -1,4 +1,4 @@
-"""migration 테스트 (ADM-01·ADM-02 기반, MST-03·HUB-01·HUB-02, AGT-01·AGT-05 테이블, pgvector)."""
+"""migration 테스트 (ADM-01·ADM-02, MST-03·HUB-01·HUB-02, AGT-01·AGT-05, KD-1, pgvector)."""
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -8,20 +8,36 @@ from sqlalchemy import Engine, inspect, text
 
 from app.models import Base
 
-# T2 기반 + V0.5 수주 흐름(MST-03, HUB-01, HUB-02) + Agent 이력(AGT-01, AGT-05). LOT·재고 없음.
+# T2 기반 + V0.5 수주 흐름(MST-03, HUB-01, HUB-02) + Agent 이력(AGT-01, AGT-05)
+# + KD-1 DB 환경 표식·양식 업로드·견적 경로 기준정보. LOT·재고 없음.
 EXPECTED_TABLES = [
     "agent_model_requests",
     "agent_questions",
     "agent_tool_calls",
     "alembic_version",
     "audit_logs",
+    "baseline_import_batches",
+    "baseline_import_rows",
+    "baseline_import_sheets",
+    "bom_template_lines",
+    "bom_templates",
+    "code_values",
     "customers",
+    "drawing_order_links",
+    "drawing_revisions",
+    "drawings",
     "items",
+    "locations",
     "order_import_batches",
     "order_import_files",
     "order_import_rows",
+    "processes",
+    "product_models",
+    "quote_history",
+    "quote_rates",
     "sales_orders",
     "sessions",
+    "system_environment",
     "users",
 ]
 

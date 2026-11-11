@@ -93,6 +93,10 @@ def clean_tables(test_engine: Engine) -> None:
         connection.execute(
             text(
                 "TRUNCATE agent_tool_calls, agent_model_requests, agent_questions, "
+                "quote_history, drawing_order_links, drawing_revisions, drawings, quote_rates, "
+                "bom_template_lines, bom_templates, product_models, processes, locations, "
+                "code_values, baseline_import_rows, baseline_import_sheets, "
+                "baseline_import_batches, system_environment, "
                 "sales_orders, order_import_rows, order_import_files, "
                 "order_import_batches, items, customers, audit_logs, sessions, users "
                 "RESTART IDENTITY CASCADE"

@@ -83,6 +83,7 @@ AGT-05(사용자 질문이력), INB-05(입고 AI Agent), SHP-05(출하 AI Agent)
   - 키가 다시 노출되면 즉시 폐기·재발급하고 OpenAI 사용량 대시보드에서 노출 기간의 사용 내역을 확인한다.
 - (2026-11-10 변경) 원터치 실데이터는 PM 승인으로 Claude Code 열람·분석과 OpenAI API 전송이 허용됐다. 실제 자료 도착 시 승인 범위와 민감정보를 다시 확인한다. **이번 Agent 평가·시연은 synthetic만** 쓰며, 설정 `AGENT_ALLOWED_DATA_ENVIRONMENTS`(기본 synthetic) [가정]으로 Agent가 켜지는 데이터 환경을 제한한다(8.6).
 - reference 자료(외부 기업 도면·양식)는 계속 OpenAI API로 보내지 않는다(CLAUDE.md).
+  - (2026-11-11 변경) 예외: 경동글로벌텍 자료는 PM 승인으로 Claude Code 열람·분석과 OpenAI API 전송 허용. 저장소 커밋 금지는 유지하고, 사용자 개인정보(이름·휴대전화·이메일)와 단가·원가는 도구 결과에서 빼거나 관리자 이상으로 제한한다(설계: [kyungdong-baseline.md](kyungdong-baseline.md) 8장). Agent를 reference 환경에서 켜려면 `.env`의 `AGENT_ALLOWED_DATA_ENVIRONMENTS`에 reference를 넣어야 한다(코드 기본값 synthetic 유지).
 - 도구 결과에서 필요 없는 필드(원본 파일, 사용자 정보)는 빼고 보낸다.
 
 ### OpenAI 데이터 보관 정책 확인 항목

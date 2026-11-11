@@ -98,6 +98,18 @@ def has_permission(role: str, menu: str, level: Level) -> bool:
     return level == "read" or granted == "write"
 
 
+# 단가·견적 금액·실제 원가를 볼 수 있는 역할(사용자 승인 2026-11-11).
+# estimator = 양식의 "견적 담당", production = "생산·품질 관리자"에 대응한다.
+# 역할 6종 교체는 미팅 후.
+PRICE_VIEW_ROLES = frozenset({"admin", "production", "estimator"})
+PRICE_HIDDEN_TEXT = "(권한 없음)"
+
+
+def can_view_prices(role: str) -> bool:
+    """단가·금액·원가 열람 판단. 화면 API와 Agent 도구가 모두 이 함수를 쓴다."""
+    return role in PRICE_VIEW_ROLES
+
+
 def permissions_for(role: str) -> dict[str, Level]:
     return dict(PERMISSIONS.get(role, {}))
 

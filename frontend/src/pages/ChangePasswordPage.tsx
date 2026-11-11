@@ -33,7 +33,7 @@ export function ChangePasswordPage() {
 
   return (
     <>
-      <DataEnvironmentBanner environment={me.data_environment} />
+      <DataEnvironmentBanner environment={me.data_environment} label={me.data_environment_label} />
       <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '10vh' }}>
         <Card style={{ width: 420 }}>
           <Typography.Title level={4}>비밀번호 변경</Typography.Title>

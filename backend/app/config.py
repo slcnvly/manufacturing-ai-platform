@@ -20,6 +20,10 @@ class Settings(BaseSettings):
 
     # 현재 데이터 환경. 화면 상단 표시와 /auth/me 응답에 쓴다. 기본값 없음(잘못된 표시 방지).
     data_environment: DataEnvironment
+    # reference 환경의 화면 상단 표시에 넣을 자료 출처 이름(회사 이름).
+    # 코드에 넣지 않고 .env로만 준다.
+    # 비어 있으면 "참고 데이터"만 표시한다.
+    reference_data_label: str = Field(default="", max_length=100)
 
     # 상태 변경 요청의 Origin 헤더가 있으면 이 목록과 정확히 일치해야 한다(쉼표 구분).
     # 기본값 없음: 배포 환경마다 반드시 명시한다.

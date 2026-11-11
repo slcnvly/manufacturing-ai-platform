@@ -43,7 +43,7 @@ export function AppLayout() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <DataEnvironmentBanner environment={me.data_environment} />
+      <DataEnvironmentBanner environment={me.data_environment} label={me.data_environment_label} />
       <Header
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
       >

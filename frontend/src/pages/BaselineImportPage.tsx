@@ -1,0 +1,475 @@
+// HUB-01 데이터통합관리(KD-1): 기초데이터 양식(여러 시트) 업로드 → 시트별 검증 미리보기 → 시트 단위 확정.
+// 오류(확정 불가)와 경고(확정 가능)를 나눈다. 오류 행 제외 확정은 참고 데이터(reference) 환경 업로드에만 쓸 수 있다.
+// 단가·금액·원가 열은 열람 권한이 없으면 서버가 "(권한 없음)"으로 바꿔 보낸다.
+import { UploadOutlined } from '@ant-design/icons'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Flex,
+  Popconfirm,
+  Segmented,
+  Select,
+  Table,
+  Tag,
+  Typography,
+  Upload,
+} from 'antd'
+import type { TableColumnsType, UploadFile } from 'antd'
+import dayjs from 'dayjs'
+import { useState } from 'react'
+import { apiFetch, errorMessage } from '../api/client'
+import type {
+  BaselineBatch,
+  BaselineBatchStatus,
+  BaselineBatchSummary,
+  BaselineRow,
+  BaselineRowFilter,
+  BaselineSheet,
+  BaselineSheetStatus,
+  Page,
+} from '../api/types'
+import { useMe } from '../auth/context'
+import { DataSourceTag } from '../components/DataSourceTag'
+
+const KEY = ['hub', 'baseline-imports'] as const
+
+const BATCH_STATUS: Record<BaselineBatchStatus, { text: string; color: string }> = {
+  preview: { text: '미리보기', color: 'blue' },
+  completed: { text: '완료', color: 'green' },
+  cancelled: { text: '취소', color: 'default' },
+}
+const SHEET_STATUS: Record<BaselineSheetStatus, { text: string; color: string }> = {
+  preview: { text: '미리보기', color: 'blue' },
+  confirmed: { text: '확정', color: 'green' },
+  cancelled: { text: '취소', color: 'default' },
+}
+const ACTION: Record<string, { text: string; color: string }> = {
+  insert: { text: '신규', color: 'green' },
+  update: { text: '변경', color: 'gold' },
+  unchanged: { text: '동일', color: 'default' },
+}
+const FILTERS: { value: BaselineRowFilter; label: string }[] = [
+  { value: 'all', label: '전체' },
+  { value: 'errors', label: '오류' },
+  { value: 'warnings', label: '경고' },
+  { value: 'changed', label: '신규·변경' },
+  { value: 'excluded', label: '제외' },
+]
+
+function formatTime(value: string | null): string {
+  return value ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '-'
+}
+
+function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void }) {
+  const me = useMe()
+  const { message } = App.useApp()
+  const [file, setFile] = useState<File | null>(null)
+  const [dataSource, setDataSource] = useState<string | undefined>(undefined)
+  const [localError, setLocalError] = useState<string | null>(null)
+
+  const upload = useMutation({
+    mutationFn: () => {
+      const form = new FormData()
+      form.append('file', file as File)
+      form.append('data_source', dataSource ?? '')
+      return apiFetch<BaselineBatch>('/hub/baseline-imports', { method: 'POST', body: form })
+    },
+    onSuccess: (batch) => {
+      message.success(`업로드했습니다. 시트별 검증 결과를 확인한 뒤 확정해 주세요(배치 #${batch.id}).`)
+      setFile(null)
+      onUploaded(batch)
+    },
+  })
+  const fileList: UploadFile[] = file ? [{ uid: 'selected', name: file.name, status: 'done' }] : []
+
+  return (
+    <Card size="small" title="기초데이터 양식 업로드">
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary">
+          양식(.xlsx)의 시트를 4행 헤더·7행부터 데이터로 읽습니다. 이번 범위: 코드목록, 03 거래처, 04 위치, 05 자재,
+          06 제품모델, 07-1·07-2 표준 BOM, 08 공정, 17 견적단가기준, 20 도면수주매핑, 21 견적이력. 일부 시트만 올려도
+          됩니다. 02 사용자 시트와 담당자 연락처·이메일은 저장하지 않습니다.
+        </Typography.Text>
+        <Flex gap={8} wrap align="center">
+          <Select
+            placeholder="출처 등급 선택(필수)"
+            style={{ width: 240 }}
+            value={dataSource}
+            onChange={setDataSource}
+            options={[
+              { value: 'synthetic', label: 'synthetic (가상 데이터)' },
+              { value: 'reference', label: 'reference (참고 데이터)' },
+            ]}
+          />
+          <Upload
+            accept=".xlsx"
+            maxCount={1}
+            fileList={fileList}
+            beforeUpload={(selected) => {
+              if (!selected.name.toLowerCase().endsWith('.xlsx')) {
+                setLocalError('xlsx 파일만 올릴 수 있습니다.')
+                setFile(null)
+              } else {
+                setLocalError(null)
+                setFile(selected)
+              }
+              upload.reset()
+              return false
+            }}
+            onRemove={() => setFile(null)}
+          >
+            <Button icon={<UploadOutlined />}>파일 선택</Button>
+          </Upload>
+          <Button type="primary" disabled={!file || !dataSource} loading={upload.isPending} onClick={() => upload.mutate()}>
+            업로드·검증
+          </Button>
+        </Flex>
+        <Typography.Text type="secondary">현재 데이터 환경: {me.data_environment} (같은 출처 등급만 올릴 수 있습니다)</Typography.Text>
+        {localError && <Alert type="error" showIcon title={localError} />}
+        {upload.isError && <Alert type="error" showIcon title={errorMessage(upload.error)} />}
+      </Flex>
+    </Card>
+  )
+}
+
+function IssueList({ items, type }: { items: { field: string | null; message: string }[]; type: 'danger' | 'warning' }) {
+  return (
+    <>
+      {items.map((e, i) => (
+        <Typography.Text key={i} type={type}>
+          {e.field ? `[${e.field}] ` : ''}
+          {e.message}
+        </Typography.Text>
+      ))}
+    </>
+  )
+}
+
+function SheetRows({ batchId, sheet }: { batchId: number; sheet: BaselineSheet }) {
+  const [filter, setFilter] = useState<BaselineRowFilter>(sheet.error_rows > 0 ? 'errors' : 'all')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(50)
+  const query = { sheet: sheet.sheet_name, filter, page, page_size: pageSize }
+  const rows = useQuery({
+    queryKey: [...KEY, batchId, 'rows', query],
+    queryFn: () => apiFetch<Page<BaselineRow>>(`/hub/baseline-imports/${batchId}/rows`, { query }),
+    placeholderData: keepPreviousData,
+  })
+
+  const columns: TableColumnsType<BaselineRow> = [
+    { title: sheet.sheet_name === '코드목록' ? '열' : '엑셀 행', dataIndex: 'row_number', width: 70, fixed: 'left' },
+    {
+      title: '결과',
+      key: 'result',
+      width: 300,
+      fixed: 'left',
+      render: (_, r) => (
+        <Flex vertical gap={2}>
+          <Flex gap={4}>
+            {r.excluded && <Tag color="red">제외</Tag>}
+            {!r.is_valid && !r.excluded && <Tag color="red">오류</Tag>}
+            {r.action && <Tag color={ACTION[r.action].color}>{ACTION[r.action].text}</Tag>}
+          </Flex>
+          <IssueList items={r.errors} type="danger" />
+          <IssueList items={r.warnings} type="warning" />
+          {r.changes &&
+            Object.entries(r.changes).map(([header, c]) => (
+              <Typography.Text key={header} type="secondary">
+                {header}: {c.before ?? '(빈 값)'} → {c.after ?? '(빈 값)'}
+              </Typography.Text>
+            ))}
+        </Flex>
+      ),
+    },
+    ...sheet.headers.map((header) => ({
+      title: header,
+      key: header,
+      render: (_: unknown, r: BaselineRow) => {
+        const value = r.raw_values[header] ?? ''
+        return r.errors.some((e) => e.field === header) ? (
+          <Typography.Text type="danger" strong>
+            {value || '(빈 값)'}
+          </Typography.Text>
+        ) : (
+          value
+        )
+      },
+    })),
+  ]
+
+  return (
+    <Flex vertical gap={8}>
+      <Segmented<BaselineRowFilter>
+        options={FILTERS}
+        value={filter}
+        onChange={(value) => {
+          setFilter(value)
+          setPage(1)
+        }}
+      />
+      {rows.isError && <Alert type="error" showIcon title={errorMessage(rows.error)} />}
+      <Table<BaselineRow>
+        rowKey="row_number"
+        size="small"
+        columns={columns}
+        dataSource={rows.data?.items}
+        loading={rows.isFetching}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: '해당하는 행이 없습니다.' }}
+        pagination={{
+          current: page,
+          pageSize,
+          total: rows.data?.total ?? 0,
+          showSizeChanger: true,
+          pageSizeOptions: [50, 100, 200],
+          showTotal: (total) => `총 ${total}행`,
+          onChange: (nextPage, nextSize) => {
+            setPage(nextSize === pageSize ? nextPage : 1)
+            setPageSize(nextSize)
+          },
+        }}
+      />
+    </Flex>
+  )
+}
+
+function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean }) {
+  const queryClient = useQueryClient()
+  const { message } = App.useApp()
+  const [selectedSheets, setSelectedSheets] = useState<string[]>([])
+  const [excludeErrors, setExcludeErrors] = useState(false)
+  const [viewSheet, setViewSheet] = useState<string | null>(null)
+
+  const batch = useQuery({
+    queryKey: [...KEY, batchId],
+    queryFn: () => apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}`),
+  })
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: KEY })
+  const confirm = useMutation({
+    mutationFn: () =>
+      apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}/confirm`, {
+        method: 'POST',
+        body: { sheets: selectedSheets, exclude_error_rows: excludeErrors },
+      }),
+    onSuccess: () => {
+      message.success('선택한 시트를 확정했습니다.')
+      setSelectedSheets([])
+    },
+    onSettled: refresh,
+  })
+  const cancel = useMutation({
+    mutationFn: () => apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}/cancel`, { method: 'POST' }),
+    onSuccess: () => message.success('확정하지 않은 시트를 취소했습니다.'),
+    onSettled: refresh,
+  })
+
+  if (batch.isPending) {
+    return <Card loading size="small" />
+  }
+  if (batch.isError) {
+    return <Alert type="error" showIcon title={errorMessage(batch.error)} />
+  }
+  const b = batch.data
+  const isPreview = b.status === 'preview'
+  const shownSheet = b.sheets.find((s) => s.sheet_name === viewSheet) ?? b.sheets[0]
+  const blocked = b.sheets.filter((s) => selectedSheets.includes(s.sheet_name) && s.error_rows > 0)
+
+  const sheetColumns: TableColumnsType<BaselineSheet> = [
+    { title: '시트', dataIndex: 'sheet_name' },
+    {
+      title: '상태',
+      dataIndex: 'status',
+      render: (_, s) => <Tag color={SHEET_STATUS[s.status].color}>{SHEET_STATUS[s.status].text}</Tag>,
+    },
+    { title: '전체', dataIndex: 'total_rows' },
+    {
+      title: '오류',
+      dataIndex: 'error_rows',
+      render: (v: number) => (v > 0 ? <Typography.Text type="danger">{v}</Typography.Text> : v),
+    },
+    {
+      title: '경고',
+      dataIndex: 'warning_rows',
+      render: (v: number) => (v > 0 ? <Typography.Text type="warning">{v}</Typography.Text> : v),
+    },
+    { title: '신규', dataIndex: 'insert_rows' },
+    { title: '변경', dataIndex: 'update_rows' },
+    { title: '동일', dataIndex: 'unchanged_rows' },
+    { title: '제외', dataIndex: 'excluded_rows' },
+    { title: '확정', key: 'confirmed', render: (_, s) => (s.confirmed_at ? `${s.confirmed_by_login_id ?? '-'} · ${formatTime(s.confirmed_at)}` : '-') },
+  ]
+
+  return (
+    <Card
+      size="small"
+      title={`배치 #${b.id} 검증 결과`}
+      extra={
+        canWrite &&
+        isPreview && (
+          <Flex gap={8} align="center" wrap>
+            {b.can_exclude_error_rows && (
+              <Checkbox checked={excludeErrors} onChange={(e) => setExcludeErrors(e.target.checked)}>
+                오류 행 제외하고 확정
+              </Checkbox>
+            )}
+            <Popconfirm
+              title={`선택한 시트 ${selectedSheets.length}개를 확정할까요?`}
+              description="확정 전에 서버가 다시 검증합니다. 확정 순서는 서버가 참조 순서대로 정합니다."
+              onConfirm={() => confirm.mutate()}
+              disabled={selectedSheets.length === 0 || (blocked.length > 0 && !excludeErrors)}
+            >
+              <Button
+                type="primary"
+                disabled={selectedSheets.length === 0 || (blocked.length > 0 && !excludeErrors)}
+                loading={confirm.isPending}
+              >
+                선택 시트 확정
+              </Button>
+            </Popconfirm>
+            <Popconfirm title="확정하지 않은 시트를 모두 취소할까요?" onConfirm={() => cancel.mutate()}>
+              <Button danger loading={cancel.isPending}>
+                취소
+              </Button>
+            </Popconfirm>
+          </Flex>
+        )
+      }
+    >
+      <Flex vertical gap={12}>
+        <Descriptions
+          size="small"
+          bordered
+          column={{ xs: 1, md: 2, xl: 3 }}
+          items={[
+            { key: 'file', label: '파일', children: b.file_name },
+            { key: 'source', label: '출처 등급', children: <DataSourceTag source={b.data_source} /> },
+            {
+              key: 'status',
+              label: '상태',
+              children: <Tag color={BATCH_STATUS[b.status].color}>{BATCH_STATUS[b.status].text}</Tag>,
+            },
+            { key: 'uploaded', label: '업로드', children: `${b.uploaded_by_login_id ?? '-'} · ${formatTime(b.uploaded_at)}` },
+            { key: 'sha', label: 'SHA-256', children: <Typography.Text code>{b.file_sha256.slice(0, 16)}…</Typography.Text> },
+            {
+              key: 'skipped',
+              label: '가져오지 않은 시트',
+              children: b.skipped_sheets.length ? b.skipped_sheets.map((s) => `${s.sheet} (${s.reason})`).join(', ') : '-',
+            },
+          ]}
+        />
+        {!b.prices_visible && (
+          <Alert type="info" showIcon title="단가·견적 금액·원가 열은 열람 권한이 없어 가려져 있습니다." />
+        )}
+        {blocked.length > 0 && !excludeErrors && (
+          <Alert
+            type="warning"
+            showIcon
+            title={`오류 행이 있는 시트(${blocked.map((s) => s.sheet_name).join(', ')})는 확정할 수 없습니다.${
+              b.can_exclude_error_rows ? ' "오류 행 제외하고 확정"을 선택하면 오류 행을 빼고 확정합니다.' : ''
+            }`}
+          />
+        )}
+        {confirm.isError && <Alert type="error" showIcon title={errorMessage(confirm.error)} />}
+        {cancel.isError && <Alert type="error" showIcon title={errorMessage(cancel.error)} />}
+        <Table<BaselineSheet>
+          rowKey="sheet_name"
+          size="small"
+          columns={sheetColumns}
+          dataSource={b.sheets}
+          pagination={false}
+          rowSelection={
+            canWrite && isPreview
+              ? {
+                  selectedRowKeys: selectedSheets,
+                  onChange: (keys) => setSelectedSheets(keys.map(String)),
+                  getCheckboxProps: (s) => ({ disabled: s.status !== 'preview' }),
+                }
+              : undefined
+          }
+          onRow={(s) => ({ onClick: () => setViewSheet(s.sheet_name), style: { cursor: 'pointer' } })}
+          rowClassName={(s) => (s.sheet_name === shownSheet?.sheet_name ? 'ant-table-row-selected' : '')}
+        />
+        {shownSheet && (
+          <>
+            <Typography.Title level={5}>{shownSheet.sheet_name} 행 (시트 행을 눌러 바꿉니다)</Typography.Title>
+            <SheetRows key={`${shownSheet.sheet_name}-${shownSheet.status}`} batchId={b.id} sheet={shownSheet} />
+          </>
+        )}
+      </Flex>
+    </Card>
+  )
+}
+
+export function BaselineImportPage() {
+  const me = useMe()
+  const canWrite = me.permissions.HUB === 'write'
+  const queryClient = useQueryClient()
+  const [selected, setSelected] = useState<number | null>(null)
+  const [page, setPage] = useState(1)
+  const history = useQuery({
+    queryKey: [...KEY, 'list', page],
+    queryFn: () => apiFetch<Page<BaselineBatchSummary>>('/hub/baseline-imports', { query: { page, page_size: 10 } }),
+    placeholderData: keepPreviousData,
+  })
+  const columns: TableColumnsType<BaselineBatchSummary> = [
+    { title: '배치', dataIndex: 'id', width: 70, render: (id: number) => `#${id}` },
+    { title: '파일', dataIndex: 'file_name' },
+    { title: '출처', dataIndex: 'data_source', render: (_, b) => <DataSourceTag source={b.data_source} /> },
+    {
+      title: '상태',
+      dataIndex: 'status',
+      render: (_, b) => <Tag color={BATCH_STATUS[b.status].color}>{BATCH_STATUS[b.status].text}</Tag>,
+    },
+    { title: '시트', dataIndex: 'sheet_count' },
+    { title: '전체 행', dataIndex: 'total_rows' },
+    {
+      title: '오류 행',
+      dataIndex: 'error_rows',
+      render: (v: number) => (v > 0 ? <Typography.Text type="danger">{v}</Typography.Text> : v),
+    },
+    { title: '업로더', dataIndex: 'uploaded_by_login_id' },
+    { title: '업로드 시각', dataIndex: 'uploaded_at', render: (v: string) => formatTime(v) },
+  ]
+
+  return (
+    <Flex vertical gap={16}>
+      {canWrite ? (
+        <UploadCard
+          onUploaded={(batch) => {
+            setSelected(batch.id)
+            setPage(1)
+            void queryClient.invalidateQueries({ queryKey: KEY })
+          }}
+        />
+      ) : (
+        <Alert type="info" showIcon title="업로드·확정·취소는 관리자만 할 수 있습니다. 이력과 검증 결과는 조회할 수 있습니다." />
+      )}
+      {selected !== null && <BatchDetail key={selected} batchId={selected} canWrite={canWrite} />}
+      <Card size="small" title="양식 업로드 이력">
+        {history.isError && <Alert type="error" showIcon title={errorMessage(history.error)} />}
+        <Table<BaselineBatchSummary>
+          rowKey="id"
+          size="small"
+          columns={columns}
+          dataSource={history.data?.items}
+          loading={history.isFetching}
+          locale={{ emptyText: '업로드 이력이 없습니다.' }}
+          onRow={(b) => ({ onClick: () => setSelected(b.id), style: { cursor: 'pointer' } })}
+          rowClassName={(b) => (b.id === selected ? 'ant-table-row-selected' : '')}
+          pagination={{
+            current: page,
+            pageSize: 10,
+            total: history.data?.total ?? 0,
+            showTotal: (total) => `총 ${total}건`,
+            onChange: setPage,
+          }}
+        />
+      </Card>
+    </Flex>
+  )
+}

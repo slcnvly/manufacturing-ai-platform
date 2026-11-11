@@ -112,6 +112,28 @@ V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-s
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
 [docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
 
+## 데이터 환경 전환과 기초데이터 양식 업로드 (KD-1, HUB-01)
+
+데이터 환경마다 개발 DB 볼륨이 따로 있습니다. DB에는 첫 기동 때 환경 표식이 기록되고,
+`DATA_ENVIRONMENT`와 표식이 다르면 backend가 기동하지 않습니다(`DB 환경 불일치로 기동 중단`).
+
+| 환경 | `.env` 값 |
+|---|---|
+| synthetic(기본) | `DATA_ENVIRONMENT=synthetic`, `DB_VOLUME=pgdata`, `POSTGRES_DB=app` |
+| reference(외부 기업 참고자료) | `DATA_ENVIRONMENT=reference`, `DB_VOLUME=pgdata_reference`, `POSTGRES_DB=app_reference`, `REFERENCE_DATA_LABEL=<자료 출처 이름>` |
+
+```bash
+# .env를 바꾼 뒤 DB와 backend를 다시 만든다(데이터는 각 볼륨에 남는다)
+docker compose up -d --force-recreate db backend
+# reference DB에는 사용자가 없으므로 처음 한 번 관리자를 만든다
+docker compose exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>
+```
+
+- 화면: 데이터허브관리 → 데이터통합관리 → "기초데이터 양식 업로드" 탭. 시트별 오류·경고를 보고 시트를 골라 확정합니다.
+  오류 행 제외 확정은 reference 환경에서만 됩니다.
+- 원본 양식 파일은 저장하지 않습니다(SHA-256만). 담당자 연락처·이메일, 02 사용자 시트는 읽지 않습니다.
+- reference 데이터를 지우려면 `pgdata_reference` 볼륨만 삭제합니다(synthetic DB에는 영향 없음).
+
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash

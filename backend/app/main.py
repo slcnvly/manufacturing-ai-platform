@@ -17,6 +17,7 @@ from app.auth_deps import (
 )
 from app.config import Settings, get_settings
 from app.health import router as health_router
+from app.hub_baseline import router as hub_baseline_router
 from app.hub_orders import router as hub_orders_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_audit_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
+    application.include_router(hub_baseline_router)
     application.include_router(agt_agent_router)
     return application
 

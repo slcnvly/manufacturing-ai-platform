@@ -22,7 +22,9 @@ services:
     ports:
       - "127.0.0.1:${DB_HOST_PORT:?DB_HOST_PORT is required}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 데이터 환경별 DB 볼륨(KD-1). synthetic = pgdata, reference = pgdata_reference.
+      # DATA_ENVIRONMENT와 함께 바꾼다. 다르면 backend가 DB 환경 표식 검사에서 기동을 거부한다.
+      - ${DB_VOLUME:-pgdata}:/var/lib/postgresql/data
     healthcheck:
       # -h 127.0.0.1로 TCP 연결을 검사한다. (-h 없이 쓰면 최초 초기화 중
       # unix socket으로만 뜨는 임시 서버를 "준비 완료"로 오인할 수 있음)
@@ -59,9 +61,11 @@ services:
         HOST_UID: ${HOST_UID:?HOST_UID is required (id -u)}
         HOST_GID: ${HOST_GID:?HOST_GID is required (id -g)}
     # migration이 실패하면 uvicorn을 실행하지 않고 0이 아닌 코드로 종료한다(fail fast).
+    # DB 환경 표식이 DATA_ENVIRONMENT와 다르면(볼륨 전환 누락) 기동하지 않는다(KD-1).
     # 성공하면 exec로 uvicorn이 셸을 대체해 종료 신호를 직접 받는다.
     command: >-
       sh -c 'alembic upgrade head || { echo "migration 실패로 기동 중단" >&2; exit 1; };
+      python -m app.cli check-data-environment || { echo "DB 환경 불일치로 기동 중단" >&2; exit 1; };
       exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload'
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
@@ -70,6 +74,8 @@ services:
       WATCHFILES_FORCE_POLLING: ${USE_POLLING:?USE_POLLING is required (true/false)}
       # 인증·데이터 환경 설정(설명은 .env.example)
       DATA_ENVIRONMENT: ${DATA_ENVIRONMENT:?DATA_ENVIRONMENT is required (synthetic/reference/onetouch)}
+      # reference 환경 상단 표시의 자료 출처 이름(선택, 비어 있으면 "참고 데이터"만 표시)
+      REFERENCE_DATA_LABEL: ${REFERENCE_DATA_LABEL:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:?SESSION_COOKIE_SECURE is required (true/false)}
       SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:?SESSION_IDLE_TIMEOUT_MINUTES is required}
@@ -111,3 +117,5 @@ services:
 volumes:
   # 개발 DB 데이터. `docker compose down -v`를 하면 이 데이터가 삭제된다.
   pgdata:
+  # reference(외부 기업 참고자료) 환경 DB. 자료 폐기 시 이 볼륨만 지운다.
+  pgdata_reference:

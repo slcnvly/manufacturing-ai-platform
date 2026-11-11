@@ -11,7 +11,7 @@ import { AuditLogsPage } from './pages/AuditLogsPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
 import { LoginPage } from './pages/LoginPage'
-import { OrderImportPage } from './pages/OrderImportPage'
+import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { UsersPage } from './pages/UsersPage'
@@ -21,7 +21,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
   'MST-03': CodesPage,
-  'HUB-01': OrderImportPage,
+  'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
   'AGT-01': AgentQueryPage,
   'AGT-05': AgentHistoryPage,
