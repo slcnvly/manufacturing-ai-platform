@@ -69,6 +69,26 @@ class Settings(BaseSettings):
     cad_job_stale_seconds: int = Field(default=600, gt=0)
     cad_job_max_attempts: int = Field(default=2, gt=0)
 
+    # ---- BOM 생성·규칙 원가(QTE-04, QTE-03). 업무 규칙 값은 모두 [가정](docs/decisions.md QTE-2).
+    # 시스템용 산식 길이 상한(문자)
+    qte_formula_max_length: int = Field(default=200, gt=0)
+    # 산식에서 쓰는 상수(쉼표 구분 이름=값, mm). 예: 판재 폭·길이
+    qte_formula_constants: str = "plate_width=1219,plate_length=2438"
+    # 재질별 밀도(g/cm³, 쉼표 구분 재질=값). 재질 이름은 공백·하이픈을 빼고 대문자로 비교,
+    # STS는 SUS와 같게 본다. 목록에 없는 재질은 "밀도 없음"(빠진 입력값)
+    qte_material_densities: str = "SUS304=7.93,SUS304L=7.93,SUS316=7.98,SUS316L=7.98,SS400=7.85"
+    # 17 단가 유형 코드값(양식 코드목록 "단가 유형")
+    qte_rate_type_material: str = "자재(재질·두께)"
+    qte_rate_type_labor: str = "임률(공정)"
+    qte_rate_type_indirect: str = "간접비율"
+    # 임률 단위가 원/md일 때 하루 공수(h)
+    qte_labor_hours_per_day: Decimal = Field(default=Decimal("8"), gt=0)
+    # 금액 반올림: 단위(1 = 원 단위)와 방식. 줄 금액마다 반올림하고 합계는 반올림한 줄 금액의 합
+    qte_amount_quantum: Decimal = Field(default=Decimal("1"), gt=0)
+    qte_amount_rounding: Literal["ROUND_HALF_UP", "ROUND_HALF_EVEN", "ROUND_DOWN", "ROUND_UP"] = (
+        "ROUND_HALF_UP"
+    )
+
     # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
     # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).
     agent_enabled: bool = False

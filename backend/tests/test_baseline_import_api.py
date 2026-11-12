@@ -89,7 +89,7 @@ def test_upload_preview_and_confirm_all_sheets(
     assert count(test_engine, "product_models") == 3
     assert count(test_engine, "bom_templates") == 1
     assert count(test_engine, "bom_template_lines") == 4
-    assert count(test_engine, "quote_rates") == 3
+    assert count(test_engine, "quote_rates") == 6
     assert count(test_engine, "drawings") == 2
     assert count(test_engine, "drawing_revisions") == 2
     assert count(test_engine, "drawing_order_links") == 1

@@ -528,7 +528,12 @@ class BomTemplateLine(Base):
     item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("items.id"))
     base_quantity: Mapped[Decimal] = mapped_column(Numeric)
     unit: Mapped[str] = mapped_column(String(20))
+    # 경동 원문 산식(참고 메모, 계산에 쓰지 않음)
     quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    # 시스템용 산식(QTE-04, app/qte_formula.py 허용 목록). 비면 기준 수량을 쓴다.
+    # 수량 산식 결과 단위 = 이 줄의 unit. 부피 산식 결과 단위 = mm³(중량 = 부피 × 재질별 밀도).
+    system_quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    system_volume_formula: Mapped[str | None] = mapped_column(String(500))
     main_process_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("processes.id"))
     detection_class: Mapped[str | None] = mapped_column(String(100))
     remarks: Mapped[str | None] = mapped_column(String(1000))
@@ -812,6 +817,105 @@ class CadFeatureEdit(Base):
     before: Mapped[dict[str, Any]] = mapped_column(JSONB)
     after: Mapped[dict[str, Any]] = mapped_column(JSONB)
     comment: Mapped[str | None] = mapped_column(String(500))
+
+
+# ------------------------------------------------- 생성 BOM·규칙 원가 (QTE-04, QTE-03)
+
+
+class GeneratedBom(Base):
+    """도면 1개로 만든 BOM(QTE-04). 만들 때마다 새 행(이력). 최신 = id가 가장 큰 행."""
+
+    __tablename__ = "generated_boms"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('complete', 'incomplete', 'no_template')", name="status"),
+        Index("ix_generated_boms_file_id", "file_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    template_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("bom_templates.id"))
+    status: Mapped[str] = mapped_column(String(16))
+    # 계산에 쓴 변수 {"D": "1100", ...}(문자열 Decimal, 값 없음은 null)과 사유 문구
+    variables: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GeneratedBomLine(Base):
+    """생성 BOM 상세(QTE-04). 템플릿 상세 1줄 → 1줄. 수량을 못 구하면 quantity NULL + missing."""
+
+    __tablename__ = "generated_bom_lines"
+    __table_args__ = (
+        CheckConstraint(
+            "quantity_source IN ('formula', 'base', 'missing')", name="quantity_source"
+        ),
+        UniqueConstraint("bom_id", "line_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    template_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("bom_template_lines.id"))
+    part: Mapped[str] = mapped_column(String(50))
+    item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("items.id"))
+    unit: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    quantity_source: Mapped[str] = mapped_column(String(16))
+    quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    volume_mm3: Mapped[Decimal | None] = mapped_column(Numeric)
+    density_g_cm3: Mapped[Decimal | None] = mapped_column(Numeric)
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    main_process_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("processes.id"))
+    # 빠진 입력값·사유 문구 목록
+    missing: Mapped[list[Any]] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(String(200))
+
+
+class RuleQuote(Base):
+    """생성 BOM의 규칙 원가(QTE-03). 열람은 permissions.can_view_prices 역할만.
+
+    빠진 입력값이 하나라도 있으면 status = incomplete, total_amount = NULL(0으로 계산하지 않는다).
+    """
+
+    __tablename__ = "rule_quotes"
+    __table_args__ = (CheckConstraint("status IN ('complete', 'incomplete')", name="status"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16))
+    price_date: Mapped[date] = mapped_column(Date)
+    subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    # 계산에 쓴 설정값(반올림 단위·방식, 하루 공수 등) 스냅샷
+    settings_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RuleQuoteLine(Base):
+    """규칙 원가 상세(자재·임률·간접비). 금액을 못 구하면 amount NULL + missing."""
+
+    __tablename__ = "rule_quote_lines"
+    __table_args__ = (
+        CheckConstraint("kind IN ('material', 'labor', 'indirect')", name="kind"),
+        UniqueConstraint("quote_id", "line_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rule_quotes.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    target_code: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(200))
+    basis_quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    basis_unit: Mapped[str | None] = mapped_column(String(50))
+    rate_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("quote_rates.id"))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    price_unit: Mapped[str | None] = mapped_column(String(50))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    missing: Mapped[list[Any]] = mapped_column(JSONB)
 
 
 # ---------------------------------------------------------------- AI Agent (AGT-01, AGT-05)
