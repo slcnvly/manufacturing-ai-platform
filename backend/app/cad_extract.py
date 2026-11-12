@@ -96,9 +96,15 @@ DIA_PAT = re.compile(r"[ØΦφ]\s*" + NUM)
 H_PAT = re.compile(r"(?:T\.?\s?L\.?\s*(?:-|TO|~)\s*T\.?\s?L\.?|(?<![A-Z])H)\s*[:=]?\s*" + NUM, re.I)
 THK_AFTER = re.compile(r"(?<![A-Za-z0-9.])(\d{1,2}(?:\.\d)?)\s*(?:T|t|THK)(?![A-Za-z0-9])")
 THK_BEFORE = re.compile(r"(?<![A-Za-z])(?:THK|T|t)\s*[=.:]\s*(\d{1,2}(?:\.\d)?)(?![\d])")
+# 판재 글자 안의 붙여 쓴 두께(예: "PLATE, T10"). 판재 문맥(PLATE·PL·판)이 있을 때만 쓴다.
+THK_GLUED = re.compile(r"(?<![A-Za-z0-9])T(\d{1,2}(?:\.\d)?)(?![\d.A-Za-z])")
+PLATE_CONTEXT = re.compile(r"PLATE|(?<![A-Z])PL(?![A-Z])|판재|철판", re.I)
+# 강종: 스테인리스(SUS·STS·S.S) + 일반 구조용(SS 3자리, SM490) + 기계 구조용(SCM 3자리, S45C·SM45C)
+# + 냉간·열간 압연(SPCC·SPHC) + 특수 재질.
+# 기계 가공 부품도의 SCM440·S45C가 빠지던 것을 보강(새 세트 표본).
 MATERIAL_PAT = re.compile(
-    r"\b(?:(SUS|STS|S\.S\.?)\s*-?\s*(304L?|316L?|310S?|321|430)|(SS\s*400|SM\s*490[ABC]?|"
-    r"HASTELLOY|TITANIUM))\b",
+    r"\b(?:(SUS|STS|S\.S\.?)\s*-?\s*(304L?|316L?|310S?|321|430)|(SS\s*\d{3}|SM\s*490[ABC]?|"
+    r"SM\s*\d{2}C|SCM\s*\d{3}|S\d{2}C|SPCC|SPHC|HASTELLOY|TITANIUM))\b",
     re.I,
 )
 # 스테인리스 강종 번호(316L 등)는 용량 L로 보지 않는다.
@@ -251,7 +257,10 @@ def _thickness(texts: list[TextItem]) -> dict[str, Any]:
     def scan(items: Iterable[TextItem]) -> Found:
         found = Found()
         for item in items:
-            for pattern in (THK_AFTER, THK_BEFORE):
+            patterns = [THK_AFTER, THK_BEFORE]
+            if PLATE_CONTEXT.search(item.text):
+                patterns.append(THK_GLUED)
+            for pattern in patterns:
                 for match in pattern.finditer(item.text):
                     value = _number(match.group(1))
                     if value is not None and Decimal("1") <= Decimal(value) <= Decimal("50"):

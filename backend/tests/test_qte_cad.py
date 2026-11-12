@@ -531,3 +531,28 @@ def test_empty_block_symbols_warn_and_keep_features(
     found = features(body)
     assert found["material"]["value"] == "SUS304"
     assert all("BOLT" not in str(f["candidates"]) for f in body["features"])
+
+
+def test_material_and_plate_thickness_rules() -> None:
+    """QTE-01: 기계 구조용 강종(SCM440·S45C 등)과 판재의 붙여 쓴 두께(PLATE, T10)를 읽는다.
+
+    붙여 쓴 T 두께는 판재 문맥에서만 읽는다(도면 구역 표시 "T10" 같은 글자를 두께로 보지 않게).
+    """
+    from app.cad_extract import TextItem, _material, _thickness
+
+    def item(value: str) -> TextItem:
+        return TextItem(value, "1", 0, 0, "0")
+
+    for sample, expected in (
+        ("MATERIAL SCM440", "SCM440"),
+        ("S45C", "S45C"),
+        ("SM45C 열처리", "SM45C"),
+        ("SS275", "SS275"),
+        ("SPCC 1.6", "SPCC"),
+    ):
+        assert _material([item(sample)])["value_text"] == expected, sample
+    assert _material([item("SCM")])["value_text"] is None
+    assert _thickness([item("PC PLATE, T10")])["value_number"] == "10"
+    assert _thickness([item("철판 T4.5")])["value_number"] == "4.5"
+    assert _thickness([item("T10")])["value_number"] is None  # 판재 문맥 없음
+    assert _thickness([item("PLATE T100")])["value_number"] is None  # 1~50mm 밖
