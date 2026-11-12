@@ -472,6 +472,49 @@ def render_svg(doc: Any) -> str:
     return str(backend.get_string(page, settings=layout.Settings(fit_page=True)))
 
 
+# 형상 없는 기성 부품 심볼(내용이 빈 블록 정의 + INSERT) 표시.
+# 미리보기 전용(Feature에는 쓰지 않는다).
+SYMBOL_LAYER = "_QTE_SYMBOL_MARK"
+SYMBOL_MARK_RATIO = 0.004  # 도면 범위 대각선 대비 표시 크기
+SYMBOL_MARK_DEFAULT = 10.0  # 범위 미상일 때(도면 단위)
+
+
+def empty_block_inserts(doc: Any) -> list[Any]:
+    """모형 공간 INSERT 중 블록 정의에 엔터티가 하나도 없는 것."""
+    found = []
+    for insert in doc.modelspace().query("INSERT"):
+        block = doc.blocks.get(insert.dxf.name)
+        if block is not None and len(block) == 0:
+            found.append(insert)
+    return found
+
+
+def mark_symbols(doc: Any, extents: dict[str, Any] | None) -> Counter[str]:
+    """빈 블록 INSERT 위치에 작은 원과 블록 이름을 그린다(메모리 안의 문서만 바꾼다, 저장 안 함)."""
+    inserts = empty_block_inserts(doc)
+    names: Counter[str] = Counter(str(i.dxf.name) for i in inserts)
+    if not inserts:
+        return names
+    size = SYMBOL_MARK_DEFAULT
+    if extents is not None:
+        dx = extents["max"][0] - extents["min"][0]
+        dy = extents["max"][1] - extents["min"][1]
+        diagonal = (dx * dx + dy * dy) ** 0.5
+        if diagonal > 0:
+            size = diagonal * SYMBOL_MARK_RATIO
+    if SYMBOL_LAYER not in doc.layers:
+        doc.layers.add(SYMBOL_LAYER)
+    msp = doc.modelspace()
+    for insert in inserts:
+        point = insert.dxf.insert
+        attribs = {"layer": SYMBOL_LAYER}
+        msp.add_circle((point.x, point.y), size / 2, dxfattribs=attribs)
+        msp.add_text(
+            str(insert.dxf.name)[:40], height=size * 0.8, dxfattribs=attribs
+        ).set_placement((point.x + size * 0.7, point.y))
+    return names
+
+
 class _SkipPreview(Exception):
     """미리보기를 그리지 않는 사유(사용자에게 보여주는 고정 문구)."""
 
@@ -509,6 +552,12 @@ def run(
             if entity_total > svg_max_entities:
                 raise _SkipPreview(
                     f"미리보기 없음: 엔터티가 많아({entity_total:,}개) 그리지 않았습니다."
+                )
+            symbols = mark_symbols(doc, stats["extents"])
+            if symbols:
+                warnings.append(
+                    f"형상 없는 기성 부품 심볼 {sum(symbols.values()):,}개"
+                    f"({len(symbols):,}종): 미리보기에 위치와 블록 이름만 표시합니다."
                 )
             content = render_svg(doc).encode("utf-8")
             svg_bytes = len(content)

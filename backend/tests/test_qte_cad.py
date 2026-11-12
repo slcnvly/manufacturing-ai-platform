@@ -476,3 +476,58 @@ def test_unknown_extents_warn_and_never_feed_features(
     body = detail(client, file_id)
     assert body["extraction"]["extents"] is None
     assert any("도면 범위 미상" in w for w in body["extraction"]["warnings"])
+
+
+def _symbol_doc() -> Any:
+    from ezdxf.filemanagement import new as new_document
+
+    doc = new_document()
+    doc.blocks.new("BOLT-M16")  # 형상 없는 기성 부품(원본 프로그램 내부 자료): 빈 블록 정의
+    flange = doc.blocks.new("FLANGE-50A")
+    flange.add_circle((0, 0), 50)  # 형상이 있는 블록은 표시하지 않는다
+    msp = doc.modelspace()
+    msp.add_line((0, 0), (1000, 0))
+    msp.add_line((0, 0), (0, 2000))
+    for x in (100, 300):
+        msp.add_blockref("BOLT-M16", (x, 500))
+    msp.add_blockref("FLANGE-50A", (500, 500))
+    msp.add_text("MATERIAL : SUS304", dxfattribs={"insert": (0, -100)})
+    return doc
+
+
+def test_mark_symbols_for_empty_blocks() -> None:
+    """QTE-01: 빈 블록 INSERT 위치에 원과 블록 이름을 그린다(형상 있는 블록은 제외)."""
+    from app.cad_extract import SYMBOL_LAYER, mark_symbols
+
+    doc = _symbol_doc()
+    names = mark_symbols(doc, {"min": [0.0, 0.0], "max": [1000.0, 2000.0]})
+    assert names == {"BOLT-M16": 2}
+    marks = [e for e in doc.modelspace() if e.dxf.layer == SYMBOL_LAYER]
+    assert sorted(e.dxftype() for e in marks) == ["CIRCLE", "CIRCLE", "TEXT", "TEXT"]
+    circle = next(e for e in marks if e.dxftype() == "CIRCLE")
+    # 대각선 √(1000² + 2000²) = 2236.07 × 0.004 = 8.94 → 반지름 4.47
+    assert round(circle.dxf.radius, 2) == 4.47
+    assert {e.dxf.text for e in marks if e.dxftype() == "TEXT"} == {"BOLT-M16"}
+    # 범위 미상이면 기본 크기(10)
+    assert mark_symbols(_symbol_doc(), None) == {"BOLT-M16": 2}
+
+
+def test_empty_block_symbols_warn_and_keep_features(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-01: 빈 블록 심볼은 경고로 알리고 미리보기를 만든다. 표시 글자는 Feature 근거가 아니다."""
+    import io
+
+    stream = io.StringIO()
+    _symbol_doc().write(stream)
+    client = admin_client(make_client, test_engine)
+    file_id = upload_ok(client, stream.getvalue().encode("utf-8"), "symbols.dxf")["id"]
+    run_worker(test_engine)
+    body = detail(client, file_id)
+    assert body["extraction"]["has_preview"] is True
+    assert any(
+        w.startswith("형상 없는 기성 부품 심볼 2개(1종)") for w in body["extraction"]["warnings"]
+    )
+    found = features(body)
+    assert found["material"]["value"] == "SUS304"
+    assert all("BOLT" not in str(f["candidates"]) for f in body["features"])
