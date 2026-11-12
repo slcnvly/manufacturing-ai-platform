@@ -15,6 +15,8 @@
 
 ## DB
 - DB 스키마 변경은 반드시 Alembic migration으로만 한다.
+- 계정 생성·변경은 CLI나 API로만 한다. DB를 직접 수정하지 않는다(감사 로그가 남지 않는다).
+- reference DB에 migration을 적용하기 전에는 `pg_dump` 백업을 저장소 밖 `~/backups/reference/`에 날짜 붙은 파일로 먼저 만든다(README "데이터 환경 전환"). 백업 파일은 커밋하지 않는다.
 
 ## 테스트
 - 새 기능에는 정상 경로 테스트와 실패 경로 테스트를 함께 작성한다.

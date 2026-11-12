@@ -224,3 +224,10 @@
 | 비밀번호 | 스크립트 안에서 `secrets.token_urlsafe(24)`로 만들어 해시만 저장했다. 출력·로그·커밋하지 않았고 아는 사람이 없다(지난 대화 기록 검사) |
 | 비활성화 | 같은 날 확인 스크립트 끝에서 **직접** `is_active = False`로 바꿨다(API·CLI 아님, 비활성화 감사 로그도 없음). 행은 삭제하지 않았다 |
 | 이후 규칙 | 계정 생성·변경은 CLI나 API로만 한다(CLAUDE.md). 이후 확인용 계정이 필요하면 `create-admin` CLI로 만들고 사용자 관리 화면·API로 비활성화한다 |
+
+## reference DB migration 백업 절차 (2026-11-13)
+
+| 항목 | 변경 전 | 변경 후 | 출처 |
+|---|---|---|---|
+| reference DB 스키마 변경 | 2026-11-13 확인 작업 중 migration 0007을 백업 없이 적용 | 0007 적용은 사후 승인. 앞으로 reference DB에 migration을 적용하기 전에는 `pg_dump -Fc` 백업을 저장소 밖 `~/backups/reference/`(권한 700, 파일 600)에 날짜·시각 붙은 파일로 먼저 만든다. backend가 기동 시 migration을 적용하므로 reference 전환 때마다 backend보다 먼저 백업(README) | 사용자 승인 2026-11-13 |
+| 첫 백업 | - | 0008 적용 전 백업 1개 생성·`pg_restore -l` 확인(reference DB는 아직 0007). 0008은 다음 reference 전환 때 백업 후 적용된다 | 2026-11-13 |

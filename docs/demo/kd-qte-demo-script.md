@@ -38,12 +38,20 @@ docker compose exec backend python -m simulator.qte seed-formulas
 | `REFERENCE_DATA_LABEL` | (비움) | 경동글로벌텍 |
 
 ```bash
-# .env 수정 후
+# .env 수정 후. reference로 전환할 때는 backend보다 먼저 백업(README "데이터 환경 전환")
+# reference로 전환할 때: backend를 띄우기 전에 백업한다(backend는 기동할 때 migration을 적용한다)
+docker compose stop backend cad-worker
+docker compose up -d --force-recreate db                  # .env가 reference 값인 상태
+mkdir -p ~/backups/reference && chmod 700 ~/backups ~/backups/reference
+f=~/backups/reference/app_reference_$(date +%Y%m%d_%H%M%S).dump
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f" && chmod 600 "$f"
+docker compose exec -T db pg_restore -l < "$f" | grep -c "TABLE DATA"   # 0보다 크면 백업 정상
 docker compose --profile cad up -d --force-recreate db backend cad-worker
 docker compose logs backend --since 1m | grep "DB 환경 표식"   # "확인: reference" 또는 "확인: synthetic"
 ```
 
 - 브라우저를 새로 고쳐 상단 표시가 바뀌었는지 확인한다. 로그인 세션은 DB마다 따로라 다시 로그인한다.
+- **reference DB에 migration을 적용하기 전에는 반드시 `pg_dump` 백업을 먼저 만든다**(저장소 밖 `~/backups/reference/`, 날짜·시각 붙은 파일). backend가 기동할 때 migration을 자동 적용하므로 reference로 전환할 때마다 backend보다 먼저 백업한다. 백업 파일은 커밋하지 않는다(저장소 밖). 복원(`pg_restore --clean`)은 기존 데이터를 덮어쓰므로 사용자 확인 후에만 한다.
 - 값을 하나라도 빠뜨리면 backend가 "DB 환경 불일치로 기동 중단"으로 멈춘다(의도한 안전장치). 세 값을 다시 확인한다.
 
 ## 3. 시연 순서
