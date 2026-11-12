@@ -113,6 +113,9 @@ class QuoteOut(BaseModel):
     subtotal_amount: str | None
     total_amount: str | None
     settings_snapshot: dict[str, Any]
+    # 줄 메모(예: 외주 공정 지정 없음)가 하나라도 있으면 합계도 "확인 필요"
+    needs_review: bool
+    review_notes: list[str]
     lines: list[QuoteLineOut]
 
 
@@ -265,8 +268,11 @@ def get_quote(bom_id: int, current: ReadUser, db: Db) -> QuoteOut:
         .where(RuleQuoteLine.quote_id == quote.id)
         .order_by(RuleQuoteLine.line_no)
     ).all()
+    review_notes = list(dict.fromkeys(note for line in lines for note in line.notes))
     return QuoteOut(
         bom_id=bom_id,
+        needs_review=bool(review_notes),
+        review_notes=review_notes,
         data_source=bom.data_source,
         status=quote.status,
         price_date=quote.price_date,

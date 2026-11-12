@@ -405,5 +405,7 @@ export interface RuleQuote {
   subtotal_amount: string | null
   total_amount: string | null
   settings_snapshot: Record<string, string>
+  needs_review: boolean
+  review_notes: string[]
   lines: RuleQuoteLine[]
 }

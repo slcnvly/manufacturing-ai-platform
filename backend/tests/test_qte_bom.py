@@ -183,6 +183,7 @@ def test_qte04_qte03_full_flow(make_client: MakeClient, test_engine: Engine) -> 
     assert outsource["description"] == "외주 가공 · 외주 공정 없음"
     assert outsource["amount"] == "0" and outsource["missing"] == [] and outsource["notes"] == []
     assert result["settings_snapshot"]["amount_rounding"] == "ROUND_HALF_UP"
+    assert result["needs_review"] is False and result["review_notes"] == []
     # DB에 저장된 값(Decimal)과 응답이 같다
     with test_engine.connect() as connection:
         total = connection.execute(
@@ -505,3 +506,6 @@ def test_qte03_outsource_rates_without_designation_warns(
     assert outsource["notes"][0].startswith("외주 공정 지정 없음")
     assert "1건" in outsource["notes"][0]
     assert result["status"] == "complete"
+    # 합계만 보는 사람도 알 수 있게 견적 합계에도 "확인 필요"
+    assert result["needs_review"] is True
+    assert result["review_notes"] == [outsource["notes"][0]]

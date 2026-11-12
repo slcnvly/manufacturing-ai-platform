@@ -265,6 +265,7 @@ export function QteCostPage() {
           <Card size="small" title={`BOM #${q.bom_id} 규칙 원가 · 단가 기준일 ${q.price_date}`}>
             <Flex vertical gap={12}>
               {q.data_source === 'synthetic' && <Alert type="info" showIcon title="가상 데이터: 가상 단가·임률로 계산한 원가입니다. 실제 견적이 아닙니다." />}
+              {q.needs_review && <Alert type="warning" showIcon title="확인 필요: 합계를 그대로 쓰기 전에 확인할 사항이 있습니다." description={q.review_notes.join(' ')} />}
               {bom.data.status === 'no_template' && <Alert type="warning" showIcon title="템플릿 없음: 표준 BOM이 없어 원가를 계산하지 못했습니다." />}
               <Descriptions
                 size="small"
@@ -277,7 +278,16 @@ export function QteCostPage() {
                     children: q.status === 'complete' ? <Tag color="green">완전</Tag> : <Tag color="orange">불완전(빠진 입력값 있음)</Tag>,
                   },
                   { key: 'subtotal', label: '소계(자재+임률+외주)', children: q.subtotal_amount === null ? '불완전' : `${formatAmount(q.subtotal_amount)} 원` },
-                  { key: 'total', label: '합계', children: q.total_amount === null ? '불완전' : `${formatAmount(q.total_amount)} 원` },
+                  {
+                    key: 'total',
+                    label: '합계',
+                    children: (
+                      <Space>
+                        {q.total_amount === null ? '불완전' : `${formatAmount(q.total_amount)} 원`}
+                        {q.needs_review && <Tag color="gold">확인 필요</Tag>}
+                      </Space>
+                    ),
+                  },
                   {
                     key: 'rules',
                     label: '계산 규칙 [가정]',
