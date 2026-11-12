@@ -406,3 +406,73 @@ def test_original_file_is_not_exposed(make_client: MakeClient, test_engine: Engi
             {"id": body["id"]},
         ).scalar_one()
     assert size == body["file_size"]
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [
+        (None, (10.0, 10.0, 0.0)),
+        ((0.0, 0.0, 0.0), None),
+        # 빈 도면의 자리표시 값(최솟값 +1e20 > 최댓값 -1e20)
+        ((1e20, 1e20, 1e20), (-1e20, -1e20, -1e20)),
+        # 한쪽만 자리표시 값(절댓값 1e19 이상)
+        ((0.0, 0.0, 0.0), (1e19, 50.0, 0.0)),
+        ((-1e19, 0.0, 0.0), (100.0, 50.0, 0.0)),
+        # 최솟값 > 최댓값(오래된 헤더 값)
+        ((100.0, 0.0, 0.0), (50.0, 50.0, 0.0)),
+        ((0.0, 80.0, 0.0), (50.0, 50.0, 0.0)),
+        ((float("nan"), 0.0, 0.0), (50.0, 50.0, 0.0)),
+        (("x", 0.0), (50.0, 50.0)),
+    ],
+)
+def test_header_extents_unknown(low: Any, high: Any) -> None:
+    """QTE-01: 헤더 범위가 없거나 자리표시 값·뒤집힌 값이면 "범위 미상"(None)이다."""
+    from app.cad_extract import header_extents
+
+    assert header_extents(low, high) is None
+
+
+def test_header_extents_valid() -> None:
+    """QTE-01: 정상 헤더 범위는 소수 둘째 자리로 반올림해 표시용으로 남긴다."""
+    from app.cad_extract import header_extents
+
+    assert header_extents((-1.234, 0.0, 0.0), (1e18, 20.005, 0.0)) == {
+        "min": [-1.23, 0.0],
+        "max": [1e18, 20.0],
+    }
+
+
+def test_unknown_extents_warn_and_never_feed_features(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-01: 범위 미상 도면은 경고를 남기고, 헤더 범위 값은 D·H Feature 근거가 되지 않는다."""
+    import io
+
+    from ezdxf.filemanagement import new as new_document
+
+    doc = new_document()
+    doc.modelspace().add_text("MATERIAL : SUS304", dxfattribs={"insert": (0, 0)})
+    # 헤더 범위를 동체처럼 보이는 크기(가로 1200, 세로 3000)로 넣어도 Feature에 쓰이지 않아야 한다
+    # (ezdxf는 저장할 때 헤더 범위를 모형 공간 배치의 extmin/extmax로 덮어쓴다)
+    msp_layout = doc.modelspace()
+    # (0, 0, 0)은 ezdxf가 "값 없음"으로 보고 덮어쓰지 않으므로 (10, 10, 0)에서 시작한다
+    msp_layout.dxf.extmin, msp_layout.dxf.extmax = (10, 10, 0), (1210, 3010, 0)
+    stream = io.StringIO()
+    doc.write(stream)
+    client = admin_client(make_client, test_engine)
+    file_id = upload_ok(client, stream.getvalue().encode("utf-8"), "range.dxf")["id"]
+    run_worker(test_engine)
+    body = detail(client, file_id)
+    assert body["extraction"]["extents"] == {"min": [10.0, 10.0], "max": [1210.0, 3010.0]}
+    found = features(body)
+    assert found["shell_inner_diameter_mm"]["value"] is None
+    assert found["shell_height_mm"]["value"] is None
+
+    msp_layout.dxf.extmin, msp_layout.dxf.extmax = (1e20, 1e20, 1e20), (-1e20, -1e20, -1e20)
+    stream = io.StringIO()
+    doc.write(stream)
+    file_id = upload_ok(client, stream.getvalue().encode("utf-8"), "empty-range.dxf")["id"]
+    run_worker(test_engine)
+    body = detail(client, file_id)
+    assert body["extraction"]["extents"] is None
+    assert any("도면 범위 미상" in w for w in body["extraction"]["warnings"])

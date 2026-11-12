@@ -411,19 +411,39 @@ def read_document(path: Path) -> tuple[Any, list[str]]:
         return doc, warnings
 
 
+# 헤더 범위의 절댓값이 이 이상이면 자리표시 값(빈 도면의 ±1e20 등)으로 본다.
+EXTENTS_PLACEHOLDER_ABS = 1e19
+EXTENTS_UNKNOWN_WARNING = "도면 범위 미상: 헤더 값($EXTMIN/$EXTMAX)이 없거나 자리표시 값입니다."
+
+
+def header_extents(low: Any, high: Any) -> dict[str, Any] | None:
+    """헤더 $EXTMIN/$EXTMAX → 범위. 미상(없음, 최솟값 > 최댓값, 절댓값 1e19 이상)이면 None.
+
+    헤더 범위는 오래된 값일 수 있어 표시용 참고값으로만 쓴다. Feature(D·H 등) 근거로 쓰지 않는다.
+    """
+    try:
+        if low is None or high is None:
+            return None
+        values = [float(low[0]), float(low[1]), float(high[0]), float(high[1])]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if any(v != v or abs(v) >= EXTENTS_PLACEHOLDER_ABS for v in values):  # NaN 포함
+        return None
+    if values[0] > values[2] or values[1] > values[3]:
+        return None
+    return {
+        "min": [round(values[0], 2), round(values[1], 2)],
+        "max": [round(values[2], 2), round(values[3], 2)],
+    }
+
+
 def summarize(doc: Any) -> dict[str, Any]:
     msp = doc.modelspace()
     counts = Counter(e.dxftype() for e in msp)
     # 도면 범위는 헤더 값($EXTMIN/$EXTMAX)을 쓴다. 엔터티로 다시 계산(ezdxf bbox)하면
     # 큰 도면(엔터티 약 12만 개)에서 120초 가까이 걸린다(실측). 표시용이라 정확도는 따지지 않는다.
-    extents: dict[str, Any] | None = None
     try:
-        low, high = doc.header.get("$EXTMIN"), doc.header.get("$EXTMAX")
-        if low is not None and high is not None and high[0] >= low[0] and high[1] >= low[1]:
-            extents = {
-                "min": [round(float(low[0]), 2), round(float(low[1]), 2)],
-                "max": [round(float(high[0]), 2), round(float(high[1]), 2)],
-            }
+        extents = header_extents(doc.header.get("$EXTMIN"), doc.header.get("$EXTMAX"))
     except Exception:
         extents = None
     insunits = doc.header.get("$INSUNITS")
@@ -478,6 +498,8 @@ def run(
         return EXIT_READ_FAILED
     try:
         stats = summarize(doc)
+        if stats["extents"] is None:
+            warnings.append(EXTENTS_UNKNOWN_WARNING)
         texts, dims = collect_texts(doc)
         features = extract_features(texts, dims, file_name)
         svg_note: str | None = None
