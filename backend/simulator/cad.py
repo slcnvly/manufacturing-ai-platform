@@ -7,6 +7,7 @@
 import io
 from dataclasses import dataclass
 
+from ezdxf import bbox
 from ezdxf.document import Drawing
 from ezdxf.filemanagement import new as new_document
 
@@ -83,6 +84,12 @@ def vessel_document(spec: VesselSpec | None = None) -> Drawing:
         msp.add_text("DWG NO", dxfattribs={"height": 20}).set_placement((tx, ty))
         msp.add_text(spec.drawing_no, dxfattribs={"height": 20}).set_placement((tx + 150, ty))
     msp.add_text("SCALE 1/20", dxfattribs={"height": 20}).set_placement((tx, ty - 40))
+    # 헤더 범위($EXTMIN/$EXTMAX)를 그림 범위로 채운다(비우면 "도면 범위 미상" 경고가 나온다).
+    # 글자는 글꼴이 없는 환경에서 크기를 잴 수 없어 선·원 등 형상만으로 잰다(표시용).
+    shapes = [e for e in msp if e.dxftype() not in ("TEXT", "MTEXT", "INSERT")]
+    box = bbox.extents(shapes, fast=True)
+    if box.has_data:
+        msp.dxf.extmin, msp.dxf.extmax = box.extmin, box.extmax
     return doc
 
 
