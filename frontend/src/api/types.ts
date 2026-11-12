@@ -340,3 +340,69 @@ export interface CadFeatureEdit {
   after: { value: string | null; status: string; source: string }
   comment: string | null
 }
+
+// QTE-04 BOM 생성·QTE-03 규칙 원가(backend/app/qte_bom_api.py)
+export type BomStatus = 'complete' | 'incomplete' | 'no_template'
+
+export interface BomLine {
+  line_no: number
+  part: string
+  item_code: string
+  item_name: string
+  material_grade: string | null
+  unit: string
+  quantity: string | null
+  quantity_source: 'formula' | 'base' | 'missing'
+  system_quantity_formula: string | null
+  system_volume_formula: string | null
+  reference_formula: string | null
+  volume_mm3: string | null
+  density_g_cm3: string | null
+  weight_kg: string | null
+  process_code: string
+  process_name: string
+  missing: string[]
+  note: string | null
+  template_line_id: number
+}
+
+export interface GeneratedBom {
+  id: number
+  file_id: number
+  file_name: string
+  data_source: DataEnvironment
+  status: BomStatus
+  template_code: string | null
+  template_version: number | null
+  variables: Record<string, string | null>
+  notes: string[]
+  created_at: string
+  created_by: string
+  lines: BomLine[]
+  prices_visible: boolean
+  quote_status: 'complete' | 'incomplete' | null
+}
+
+export interface RuleQuoteLine {
+  line_no: number
+  kind: 'material' | 'labor' | 'indirect'
+  target_code: string
+  description: string
+  basis_quantity: string | null
+  basis_unit: string | null
+  unit_price: string | null
+  price_unit: string | null
+  amount: string | null
+  missing: string[]
+}
+
+export interface RuleQuote {
+  bom_id: number
+  data_source: DataEnvironment
+  status: 'complete' | 'incomplete'
+  price_date: string
+  subtotal_amount: string | null
+  total_amount: string | null
+  settings_snapshot: Record<string, string>
+  lines: RuleQuoteLine[]
+}

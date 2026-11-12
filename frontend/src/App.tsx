@@ -10,6 +10,7 @@ import { AgentQueryPage } from './pages/AgentQueryPage'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
+import { QteBomPage, QteCostPage } from './pages/QteBomPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
 import { LoginPage } from './pages/LoginPage'
@@ -24,6 +25,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-02': AuditLogsPage,
   'QTE-01': CadAnalysisPage,
   'QTE-02': CadReviewPage,
+  'QTE-03': QteCostPage,
+  'QTE-04': QteBomPage,
   'MST-03': CodesPage,
   'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
