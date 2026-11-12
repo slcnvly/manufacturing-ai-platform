@@ -37,6 +37,7 @@ const STATUS: Record<string, { text: string; color: string }> = {
 }
 const SOURCE: Record<string, string> = {
   dxf_attrib: '블록 속성',
+  table_cell: '표 칸',
   dimension: '치수',
   text_rule: '텍스트 규칙',
   filename: '파일명',

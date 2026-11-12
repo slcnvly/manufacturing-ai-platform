@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.cad_table import DEFAULT_TABLE_LABELS
+
 # 데이터 출처 등급(CLAUDE.md "데이터 출처")
 DataEnvironment = Literal["synthetic", "reference", "onetouch"]
 
@@ -58,6 +60,11 @@ class Settings(BaseSettings):
     # (실측: 큰 도면은 그리기가 추출 시간 상한 120초를 넘김)
     cad_preview_max_entities: int = Field(default=50_000, gt=0)
     # LibreDWG dwg2dxf 실행 파일(cad-worker 이미지에만 있다). subprocess로만 호출한다.
+    # 표 형식 표제란 라벨 사전(Feature 이름 → 라벨 표기 목록, JSON). "_"로 시작하는 이름은 값이 아닌
+    # 머리글. 기본값은 app/cad_table.py DEFAULT_TABLE_LABELS [가정]
+    cad_table_labels: dict[str, list[str]] = Field(
+        default_factory=lambda: {k: list(v) for k, v in DEFAULT_TABLE_LABELS.items()}
+    )
     cad_dwg2dxf_path: str = "dwg2dxf"
     cad_convert_timeout_seconds: int = Field(default=60, gt=0)
     # 자식 프로세스 주소 공간 상한(MB, RLIMIT_AS). 넘으면 메모리 부족 실패로 기록한다.

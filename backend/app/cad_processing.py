@@ -151,6 +151,8 @@ def _convert_error(settings: Settings, result: StepResult, target: Path) -> JobF
 
 
 def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> StepResult:
+    labels = out_dir.parent / "table_labels.json"
+    labels.write_text(json.dumps(settings.cad_table_labels, ensure_ascii=False), "utf-8")
     return run_limited(
         [
             sys.executable,
@@ -164,6 +166,8 @@ def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> Ste
             str(settings.cad_preview_max_bytes),
             "--svg-max-entities",
             str(settings.cad_preview_max_entities),
+            "--table-labels",
+            str(labels),
         ],
         timeout_seconds=settings.cad_extract_timeout_seconds,
         max_memory_mb=settings.cad_extract_max_memory_mb,

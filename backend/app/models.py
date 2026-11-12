@@ -778,7 +778,8 @@ class CadFeature(Base):
     __tablename__ = "cad_features"
     __table_args__ = (
         CheckConstraint(
-            "source IN ('dxf_attrib', 'dimension', 'text_rule', 'filename', 'mapping', 'manual')",
+            "source IN ('dxf_attrib', 'table_cell', 'dimension', 'text_rule', 'filename', "
+            "'mapping', 'manual')",
             name="source",
         ),
         CheckConstraint("status IN ('suggested', 'missing', 'edited', 'confirmed')", name="status"),

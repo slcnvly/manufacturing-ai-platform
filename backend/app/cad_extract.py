@@ -14,7 +14,7 @@ import logging
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path, PurePath
@@ -383,7 +383,138 @@ def _drawing_no(texts: list[TextItem], file_name: str | None) -> dict[str, Any]:
     return dict(MISSING)
 
 
+# ---------------------------------------------------------------- 표 칸 짝짓기 (app/cad_table.py)
+
+# 라벨에 붙은 단위(정규화) → 값 단위
+_PRESSURE_UNITS = {
+    "KGCM2G": "KG/CM2G",
+    "KGCM²G": "KG/CM2G",
+    "KGCM2": "KG/CM2",
+    "KGFCM2": "KGF/CM2",
+    "MPA": "MPA",
+    "KPA": "KPA",
+    "BAR": "BAR",
+}
+_LITERS_PER = {"L": Decimal(1), "LIT": Decimal(1), "KL": Decimal(1000), "M3": Decimal(1000)}
+_LITERS_PER.update({"M³": Decimal(1000), "㎥": Decimal(1000)})
+_PLAIN_NUMBER = re.compile(r"^[ØΦφ]?\s*" + NUM + r"\s*(?:MM)?$", re.I)
+TABLE_NUMBER_RANGES = {
+    "shell_inner_diameter_mm": (Decimal(100), None),
+    "shell_height_mm": (Decimal(100), None),
+    "shell_thickness_mm": (Decimal(1), Decimal(50)),
+}
+
+
+def table_value(feature: str, text: str, unit: str) -> tuple[str | None, str | None]:
+    """값 칸 글자 → (value_text, value_number). 해석할 수 없으면 (None, None)."""
+    text = text.strip()
+    if feature == "drawing_no":
+        # 숫자가 있고 4자 이상, 날짜·축척처럼 숫자·구분자만인 글자는 제외(실제 표본: "-01", "1/20")
+        ok = (
+            4 <= len(text) <= 100
+            and re.search(r"\d", text)
+            and not re.fullmatch(r"[\d\s./:-]+", text)
+        )
+        return (re.sub(r"\s*\(.*\)\s*$", "", text), None) if ok else (None, None)
+    if feature == "material":
+        # 재질 패턴에 맞는 값만 받는다. 이웃 칸 글자(SERVICE·PROJECT NAME 등)를 재질로 잡지 않게
+        match = MATERIAL_PAT.search(text)
+        if match:
+            return re.sub(r"[\s-]", "", match.group(0)).upper(), None
+        return None, None
+    if feature == "design_pressure":
+        match = PRESSURE_PAT.search(text)
+        if match and (number := _number(match.group(1))) is not None:
+            return f"{number} {match.group(2).upper()}", None
+        plain = re.search(NUM, text)
+        if plain and unit in _PRESSURE_UNITS and (number := _number(plain.group(1))) is not None:
+            return f"{number} {_PRESSURE_UNITS[unit]}", None
+        return None, None
+    if feature == "capacity_l":
+        match = CAPACITY_PAT.search(text)
+        if match and (number := _number(match.group(1))) is not None:
+            factor = 1000 if match.group(2).upper() in {"KL", "M3", "M³", "㎥", "CBM"} else 1
+            return None, f"{(Decimal(number) * factor).normalize():f}"
+        plain = _PLAIN_NUMBER.match(text)
+        if plain and unit in _LITERS_PER and (number := _number(plain.group(1))) is not None:
+            return None, f"{(Decimal(number) * _LITERS_PER[unit]).normalize():f}"
+        return None, None
+    if feature in TABLE_NUMBER_RANGES:
+        plain = _PLAIN_NUMBER.match(text)
+        number = _number(plain.group(1)) if plain else None
+        if number is None:
+            return None, None
+        low, high = TABLE_NUMBER_RANGES[feature]
+        if Decimal(number) < low or (high is not None and Decimal(number) > high):
+            return None, None
+        return None, number
+    return None, None
+
+
+def table_features(pairs: list[Any]) -> dict[str, dict[str, Any]]:
+    """짝 목록 → Feature별 결과. 칸으로 짝지은 값이 하나라도 있으면 medium, 거리로만이면 low."""
+    from app.cad_table import evidence as pair_evidence
+
+    grouped: dict[str, list[tuple[str, Any]]] = {}
+    for pair in pairs:
+        value_text, value_number = table_value(pair.feature, pair.value.text, pair.unit)
+        value = value_text or value_number
+        if value is not None:
+            grouped.setdefault(pair.feature, []).append((value, pair))
+    results: dict[str, dict[str, Any]] = {}
+    for feature, hits in grouped.items():
+        cell_hits = [h for h in hits if h[1].method == "cell"]
+        chosen_hits = cell_hits or hits
+        counts = Counter(v for v, _ in chosen_hits)
+        best = counts.most_common(1)[0][0]
+        pair = next(p for v, p in chosen_hits if v == best)
+        number_feature = feature in TABLE_NUMBER_RANGES or feature == "capacity_l"
+        results[feature] = {
+            "value_text": None if number_feature else best,
+            "value_number": best if number_feature else None,
+            "unit": None,
+            "source": "table_cell",
+            "confidence": "medium" if cell_hits else "low",
+            "evidence": pair_evidence(pair),
+            "candidates": [
+                {"value": v, "count": n}
+                for v, n in Counter(v for v, _ in hits).most_common(CANDIDATE_LIMIT)
+            ],
+        }
+    return results
+
+
+_RANK = {"none": 0, "low": 1, "medium": 2, "high": 3}
+
+
+def merge_table(
+    features: dict[str, dict[str, Any]], table: dict[str, dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """표 칸 결과 반영: 칸 짝(medium)은 같거나 낮은 신뢰도의 글자 규칙 결과를 대신한다
+    (블록 속성 high는 유지). 거리 짝(low)은 기존 결과가 없을 때만 채운다."""
+    merged = dict(features)
+    for name, found in table.items():
+        current = merged.get(name) or dict(MISSING)
+        has_value = current.get("value_text") is not None or current.get("value_number") is not None
+        if current.get("source") == "dxf_attrib" and has_value:
+            continue
+        if not has_value or _RANK[found["confidence"]] >= _RANK[current.get("confidence", "none")]:
+            if found["confidence"] == "low" and has_value:
+                continue
+            merged[name] = found
+    return merged
+
+
 def extract_features(
+    texts: list[TextItem],
+    dims: list[tuple[int, float, str]],
+    file_name: str | None,
+    table: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    return merge_table(_rule_features(texts, dims, file_name), table or {})
+
+
+def _rule_features(
     texts: list[TextItem], dims: list[tuple[int, float, str]], file_name: str | None
 ) -> dict[str, dict[str, Any]]:
     return {
@@ -534,7 +665,12 @@ def run(
     file_name: str | None,
     svg_max_bytes: int,
     svg_max_entities: int = 50_000,
+    table_labels: Mapping[str, list[str]] | None = None,
 ) -> int:
+    if table_labels is None:
+        from app.cad_table import DEFAULT_TABLE_LABELS
+
+        table_labels = DEFAULT_TABLE_LABELS
     try:
         import ezdxf  # noqa: F401  (numpy 포함. 주소 공간 상한이 낮으면 여기서 실패한다)
         from ezdxf.addons.drawing import svg  # noqa: F401
@@ -553,7 +689,11 @@ def run(
         if stats["extents"] is None:
             warnings.append(EXTENTS_UNKNOWN_WARNING)
         texts, dims = collect_texts(doc)
-        features = extract_features(texts, dims, file_name)
+        from app.cad_table import collect_geometry, find_pairs
+
+        geometry = collect_geometry(doc)
+        pairs = find_pairs(geometry, table_labels)
+        features = extract_features(texts, dims, file_name, table_features(pairs))
         svg_note: str | None = None
         svg_bytes: int | None = None
         entity_total = sum(stats["entity_counts"].values())
@@ -603,7 +743,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--file-name")
     parser.add_argument("--svg-max-bytes", type=int, default=10 * 1024 * 1024)
     parser.add_argument("--svg-max-entities", type=int, default=50_000)
+    # 표 라벨 사전 JSON 파일(worker가 설정 CAD_TABLE_LABELS로 만든다). 없으면 기본 사전
+    parser.add_argument("--table-labels")
     args = parser.parse_args(argv)
+    labels = None
+    if args.table_labels:
+        try:
+            labels = json.loads(Path(args.table_labels).read_text("utf-8"))
+        except (OSError, ValueError):
+            return EXIT_START
     # 글꼴이 없는 환경의 ezdxf 경고가 대량으로 나오지 않게 한다(도면 텍스트는 출력하지 않는다).
     logging.getLogger("ezdxf").setLevel(logging.ERROR)
     return run(
@@ -612,6 +760,7 @@ def main(argv: list[str] | None = None) -> int:
         args.file_name,
         args.svg_max_bytes,
         args.svg_max_entities,
+        labels,
     )
 
 
