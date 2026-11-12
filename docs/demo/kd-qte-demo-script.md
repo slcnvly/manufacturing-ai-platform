@@ -1,7 +1,7 @@
 # 수주견적AI관리(QTE) 시연 대본 — 경동 양식 기준 (KD·QTE)
 
 대상 기능: HUB-01(기초데이터 양식 업로드), QTE-01(CAD도면분석), QTE-02(객체 인식 결과 관리).
-QTE-04(BOM 생성)·QTE-03(규칙 견적)은 QTE-2 구현 후 이 대본에 추가한다.
+QTE-04(BOM 생성)·QTE-03(규칙 원가)는 QTE-2에서 추가했다(R6·R7, S5~S8).
 
 환경을 둘로 나눈다(docs/decisions.md 2026-11-11). **reference DB에 synthetic 데이터를 넣지 않는다.**
 
@@ -19,6 +19,8 @@ docker compose --profile cad build cad-worker
 # 가상 시연 파일(synthetic 환경용)
 docker compose exec backend python -m simulator.cad write --out .synthetic/cad
 docker compose exec backend python -m simulator.baseline write --out .synthetic/baseline/synthetic_form.xlsx
+# (synthetic 환경, S2 양식 확정 뒤) 가상 템플릿에 시스템용 산식 채우기 — reference 환경에서는 거부된다
+docker compose exec backend python -m simulator.qte seed-formulas
 ```
 
 - reference DB 관리자 계정이 없으면 만든다(reference 환경으로 전환한 뒤 `python -m app.cli create-admin`).
@@ -55,7 +57,8 @@ docker compose logs backend --since 1m | grep "DB 환경 표식"   # "확인: re
 | R3 | CAD도면분석 | 실제 DWG 업로드 → "처리 중" → "완료" | LibreDWG로 DXF 변환 후 ezdxf로 구조·텍스트를 읽습니다. 변환한 DXF는 저장하지 않습니다. |
 | R4 | 객체 인식 결과 관리 | 미리보기, Feature 표(출처·신뢰도·근거) | 재질·직경·두께를 텍스트 규칙으로 제안하고, 사람이 확정합니다. |
 | R5 | 같은 화면 | 값 하나 수정 → 저장 → 이력 | 수정 이력은 골든 데이터 후보입니다. |
-| R6 | 같은 화면 | "BOM 생성 전에 확정할 Feature" 경고 | (QTE-2) 표준 BOM 템플릿이 1개뿐이라 대부분 "템플릿 없음"이 나옵니다. |
+| R6 | BOM자동생성 | 필수 Feature 확정한 실제 도면 → BOM 만들기 | 실제 도면은 모델 코드가 실제 템플릿과 연결되지 않아 "템플릿 없음"이 나옵니다(표준 BOM 템플릿 1개뿐). |
+| R7 | 견적자동산출 | 같은 도면 원가 | 줄이 없거나 "빠진 입력값: 자재 단가·임률·표준 공수"로 표시되고 합계는 "불완전"입니다. 0원으로 계산하지 않습니다. |
 
 ### 3-2. synthetic 환경 (가상 도면, 전체 흐름)
 
@@ -65,7 +68,11 @@ docker compose logs backend --since 1m | grep "DB 환경 표식"   # "확인: re
 | S2 | 기초데이터 양식 업로드 | `synthetic_form.xlsx` 업로드 → 전체 확정 | 같은 양식 구조로 만든 가상 데이터입니다. |
 | S3 | CAD도면분석 | `VD-0001_vessel_1000L.dxf`, `VD-0002_vessel_2000L.dxf` 업로드 | 치수가 다른 두 도면입니다. |
 | S4 | 객체 인식 결과 관리 | 두 도면의 D·H·t 비교, VD-0001 모델 코드가 20 매핑으로 제안됨 | 도면 치수가 바뀌면 Feature가 바뀝니다. |
-| S5 | (QTE-2) | BOM 생성·규칙 견적 | 도면 치수로 BOM 수량이 바뀝니다. |
+| S5 | 객체 인식 결과 관리 | VD-0001: 모델 코드·재질·D·H·t 확정 → "BOM 준비 완료" | 사람이 확정한 값만 BOM에 씁니다. |
+| S6 | BOM자동생성 | VD-0001 → BOM 만들기 | 동체 판재 2장(산식 `ceil(pi*D*H/(plate_width*plate_length))`), 경판은 "산식 없음, 기준 수량 사용", 중량은 부피 × 밀도[가정]. 원문 산식은 참고로만 보입니다. |
+| S7 | 견적자동산출 | VD-0001 원가 | 자재·임률·간접비 줄과 합계 "완전". 반올림 규칙[가정]이 화면에 나옵니다. 가상 단가입니다. |
+| S8 | 객체 인식 결과 관리 → BOM자동생성 → 견적자동산출 | VD-0002(D 1400, H 1600, t 8)도 모델 코드 VM-R1000으로 확정 → BOM 만들기 → 원가 | **도면 치수가 바뀌면 BOM 수량(동체 2장 → 3장)과 원가가 바뀝니다.** (같은 도면의 H를 3000으로 고쳐 다시 만들어도 동체 4장) |
+| S9 | 견적자동산출 | 조회(viewer) 역할로 로그인 | "단가·원가는 관리자·생산·견적 역할만 볼 수 있습니다." API도 403입니다. |
 
 ## 4. 보여줄 수 없는 것
 
