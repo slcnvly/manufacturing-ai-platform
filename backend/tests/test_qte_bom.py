@@ -127,6 +127,7 @@ def expected_quote(d: int, h: int, t: int) -> dict[str, Decimal]:
         "motor": Decimal("2800000"),  # 기준 수량 1 EA
         "cut": won(Decimal(40) / 8 * 280000),  # 40 h ÷ 8 h/md
         "weld": won(Decimal("120.5") / 8 * 300000),
+        "outsource": Decimal(0),  # 외주 공정 없음 → 0원 정상 계산
     }
     subtotal = sum(lines.values(), Decimal(0))
     lines["subtotal"] = subtotal
@@ -171,11 +172,16 @@ def test_qte04_qte03_full_flow(make_client: MakeClient, test_engine: Engine) -> 
     assert Decimal(result["total_amount"]) == expected["total"]
     amounts = [Decimal(line["amount"]) for line in result["lines"]]
     assert amounts == [
-        expected[k] for k in ("shell", "head", "nozzle", "motor", "cut", "weld", "indirect")
+        expected[k]
+        for k in ("shell", "head", "nozzle", "motor", "cut", "weld", "outsource", "indirect")
     ]
     assert [line["kind"] for line in result["lines"]] == ["material"] * 4 + ["labor"] * 2 + [
-        "indirect"
+        "outsource",
+        "indirect",
     ]
+    outsource = result["lines"][6]
+    assert outsource["description"] == "외주 가공 · 외주 공정 없음"
+    assert outsource["amount"] == "0" and outsource["missing"] == [] and outsource["notes"] == []
     assert result["settings_snapshot"]["amount_rounding"] == "ROUND_HALF_UP"
     # DB에 저장된 값(Decimal)과 응답이 같다
     with test_engine.connect() as connection:
@@ -426,3 +432,76 @@ def test_qte04_seed_formulas_synthetic_only(test_engine: Engine) -> None:
     reference = get_settings().model_copy(update={"data_environment": "reference"})
     with Session(test_engine) as db, pytest.raises(ValueError, match="synthetic"):
         seed_formulas(db, reference)
+
+
+# ---------------------------------------------------------------- 외주 가공 (QTE-03)
+
+
+def add_outsource_rate(engine: Engine, target: str, price: int, unit: str) -> None:
+    execute(
+        engine,
+        "INSERT INTO quote_rates (rate_type, target_code, unit_price, price_unit, valid_from, "
+        "data_source) VALUES ('외주 가공', :target, :price, :unit, '2026-01-01', 'synthetic')",
+        target=target,
+        price=price,
+        unit=unit,
+    )
+
+
+def test_qte03_outsourced_process_without_rate_is_missing(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03 실패 경로: 외주 공정이 있는데 외주 단가가 없으면 빠진 입력값, 합계 불완전.
+
+    "외주 공정 없음"(0원 정상)과 구분한다. 외주 공정은 임률 대신 외주 가공비로 계산한다.
+    """
+    client = admin_client(make_client, test_engine)
+    setup_baseline(client, test_engine)
+    file_id = ready_drawing(client, test_engine)
+    with override_settings(qte_outsourced_process_codes="VP-WELD"):
+        bom = make_bom(client, file_id)
+    result = quote(client, bom["id"])
+    assert result["status"] == "incomplete" and result["total_amount"] is None
+    kinds = [(line["kind"], line["target_code"]) for line in result["lines"]]
+    assert ("labor", "VP-WELD") not in kinds and ("labor", "VP-CUT") in kinds
+    outsource = [line for line in result["lines"] if line["kind"] == "outsource"]
+    assert len(outsource) == 1
+    assert outsource[0]["target_code"] == "VP-WELD" and outsource[0]["amount"] is None
+    assert outsource[0]["missing"] == ["빠진 입력값: 외주 가공 단가(17, VP-WELD)"]
+
+
+def test_qte03_outsourced_process_with_rate(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-03: 외주 단가가 있으면 원/set은 1대 1회, 원/md는 공수 ÷ 하루 공수로 계산한다."""
+    client = admin_client(make_client, test_engine)
+    setup_baseline(client, test_engine)
+    add_outsource_rate(test_engine, "VP-WELD", 1500000, "원/set")
+    add_outsource_rate(test_engine, "VP-CUT", 250000, "원/MD")
+    file_id = ready_drawing(client, test_engine)
+    with override_settings(qte_outsourced_process_codes="VP-WELD, VP-CUT"):
+        bom = make_bom(client, file_id)
+    result = quote(client, bom["id"])
+    assert result["status"] == "complete"
+    lines = {(line["kind"], line["target_code"]): line for line in result["lines"]}
+    assert not any(kind == "labor" for kind, _ in lines)
+    assert lines[("outsource", "VP-CUT")]["amount"] == "1250000"  # 40 h ÷ 8 × 250,000
+    assert lines[("outsource", "VP-WELD")]["amount"] == "1500000"
+    base = expected_quote(1100, 1400, 6)
+    subtotal = base["subtotal"] - base["cut"] - base["weld"] + 1250000 + 1500000
+    assert Decimal(result["subtotal_amount"]) == subtotal
+    assert Decimal(result["total_amount"]) == subtotal + won(subtotal * 10 / 100)
+
+
+def test_qte03_outsource_rates_without_designation_warns(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 외주 공정 지정이 없는데 17에 외주 단가가 있으면 0원 + 확인 메모."""
+    client = admin_client(make_client, test_engine)
+    setup_baseline(client, test_engine)
+    add_outsource_rate(test_engine, "외주-도장", 300000, "원/set")
+    bom = make_bom(client, ready_drawing(client, test_engine))
+    result = quote(client, bom["id"])
+    outsource = next(line for line in result["lines"] if line["kind"] == "outsource")
+    assert outsource["amount"] == "0" and outsource["missing"] == []
+    assert outsource["notes"][0].startswith("외주 공정 지정 없음")
+    assert "1건" in outsource["notes"][0]
+    assert result["status"] == "complete"

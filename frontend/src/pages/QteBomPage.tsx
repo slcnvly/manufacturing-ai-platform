@@ -25,7 +25,7 @@ const QUANTITY_SOURCE: Record<BomLine['quantity_source'], string> = {
   base: '기준 수량',
   missing: '계산 못 함',
 }
-const KIND: Record<RuleQuoteLine['kind'], string> = { material: '자재', labor: '임률', indirect: '간접비' }
+const KIND: Record<RuleQuoteLine['kind'], string> = { material: '자재', labor: '임률', outsource: '외주', indirect: '간접비' }
 
 function formatNumber(value: string | null, digits = 3): string {
   if (value === null) return '-'
@@ -234,7 +234,21 @@ export function QteCostPage() {
     { title: '기준 수량', key: 'basis', width: 150, render: (_, l) => (l.basis_quantity === null ? '-' : `${formatNumber(l.basis_quantity)} ${l.basis_unit ?? ''}`) },
     { title: '단가', key: 'price', width: 150, render: (_, l) => (l.unit_price === null ? '-' : `${formatAmount(l.unit_price)} ${l.price_unit ?? ''}`) },
     { title: '금액(원)', key: 'amount', width: 130, align: 'right', render: (_, l) => formatAmount(l.amount) },
-    { title: '빠진 입력값', key: 'missing', width: 260, render: (_, l) => <MissingList items={l.missing} /> },
+    {
+      title: '빠진 입력값·확인',
+      key: 'missing',
+      width: 280,
+      render: (_, l) => (
+        <Flex vertical gap={2}>
+          <MissingList items={l.missing} />
+          {l.notes.map((n) => (
+            <Typography.Text key={n} type="warning">
+              {n}
+            </Typography.Text>
+          ))}
+        </Flex>
+      ),
+    },
   ]
   const q = quote.data
   return (
@@ -262,7 +276,7 @@ export function QteCostPage() {
                     label: '합계 상태',
                     children: q.status === 'complete' ? <Tag color="green">완전</Tag> : <Tag color="orange">불완전(빠진 입력값 있음)</Tag>,
                   },
-                  { key: 'subtotal', label: '소계(자재+임률)', children: q.subtotal_amount === null ? '불완전' : `${formatAmount(q.subtotal_amount)} 원` },
+                  { key: 'subtotal', label: '소계(자재+임률+외주)', children: q.subtotal_amount === null ? '불완전' : `${formatAmount(q.subtotal_amount)} 원` },
                   { key: 'total', label: '합계', children: q.total_amount === null ? '불완전' : `${formatAmount(q.total_amount)} 원` },
                   {
                     key: 'rules',

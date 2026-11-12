@@ -14,7 +14,9 @@ BOM
   단가 단위 원/kg이면 중량 × 단가, 원/<BOM 단위>면 수량 × 단가.
 - 임률: BOM 줄의 주 공정마다 17 단가(임률 유형, 대상 코드 = 공정 코드) × 공정 표준 공수.
   원/md면 공수 ÷ 하루 공수(설정), 원/h면 공수 그대로.
-- 간접비: 17 간접비율(%) × (자재 + 임률 소계).
+- 외주: 외주 공정(설정 QTE_OUTSOURCED_PROCESS_CODES)마다 17 외주 가공 단가(대상 코드 = 공정 코드).
+  외주 공정은 임률 대신 외주 가공비로 계산한다. 외주 공정이 없으면 0원 줄("외주 공정 없음").
+- 간접비: 17 간접비율(%) × (자재 + 임률 + 외주 소계).
 - 빠진 입력값은 0으로 계산하지 않는다. 그 줄은 금액 NULL + 사유, 하나라도 있으면 합계 NULL(불완전).
 - 단가 선택: 기준일에 유효한 행 중 시작일이 가장 늦은 행(docs/decisions.md KD-1 [가정]).
 - 금액 반올림: 줄 금액마다 설정 단위·방식으로 반올림, 합계는 반올림한 줄 금액의 합.
@@ -406,6 +408,83 @@ def _labor_line(
     return out
 
 
+def outsourced_process_codes(settings: Settings) -> frozenset[str]:
+    return frozenset(
+        c.strip() for c in settings.qte_outsourced_process_codes.split(",") if c.strip()
+    )
+
+
+# 외주 단가 단위: 제품 1대당 1회로 보는 단위 [가정]
+PER_PRODUCT_UNITS = frozenset({"set", "lot", "회", "건", "대", "식", "ea"})
+NO_OUTSOURCE = "외주 공정 없음"
+
+
+def _outsource_lines(
+    db: Session, settings: Settings, processes: list[Process], data_source: str, on: date
+) -> list[dict[str, Any]]:
+    """외주 가공비. 외주 공정이 없으면 0원 줄 1개("외주 공정 없음")."""
+    if not processes:
+        out: dict[str, Any] = {
+            "kind": "outsource",
+            "target_code": "-",
+            "description": f"외주 가공 · {NO_OUTSOURCE}",
+            "amount": round_amount(settings, Decimal(0)),
+            "missing": [],
+            "notes": [],
+        }
+        if not outsourced_process_codes(settings):
+            count = db.scalar(
+                select(func.count())
+                .select_from(QuoteRate)
+                .where(
+                    QuoteRate.rate_type == settings.qte_rate_type_outsource,
+                    QuoteRate.data_source == data_source,
+                )
+            )
+            if count:
+                out["notes"].append(
+                    f"외주 공정 지정 없음(QTE_OUTSOURCED_PROCESS_CODES): 17 외주 단가 "
+                    f"{count}건이 BOM 공정과 연결되지 않았습니다. "
+                    "외주 공정이 있으면 원가가 낮게 나옵니다(확인 필요)."
+                )
+        return [out]
+    rows = []
+    for process in processes:
+        row: dict[str, Any] = {
+            "kind": "outsource",
+            "target_code": process.process_code,
+            "description": f"외주 가공 · {process.process_name}"[:200],
+            "missing": [],
+            "notes": [],
+        }
+        rate = find_rate(
+            db, settings.qte_rate_type_outsource, process.process_code, data_source, on
+        )
+        if rate is None:
+            row["missing"].append(f"빠진 입력값: 외주 가공 단가(17, {process.process_code})")
+            rows.append(row)
+            continue
+        row.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+        per = price_per(rate.price_unit)
+        hours = process.standard_hours
+        if per in PER_PRODUCT_UNITS:
+            row.update(basis_quantity=Decimal(1), basis_unit=per)
+        elif per == "md" or per == "h":
+            if hours is None:
+                row["missing"].append(f"빠진 입력값: 표준 공수(08, {process.process_code})")
+            else:
+                basis = hours / settings.qte_labor_hours_per_day if per == "md" else hours
+                row.update(basis_quantity=basis, basis_unit=per)
+        else:
+            row["missing"].append(
+                f"외주 단가 단위({rate.price_unit})를 계산할 수 없습니다(원/set·lot·회·건·md·h)."
+            )
+        if not row["missing"]:
+            row["amount"] = round_amount(settings, row["basis_quantity"] * rate.unit_price)
+        rows.append(row)
+    return rows
+
+
 def _quote(
     db: Session, settings: Settings, bom: GeneratedBom, lines: list[_Line], on: date
 ) -> None:
@@ -421,7 +500,16 @@ def _quote(
         if process_ids
         else []
     )
-    rows += [_labor_line(db, settings, p, source, on) for p in processes]
+    outsourced = outsourced_process_codes(settings)
+    rows += [
+        _labor_line(db, settings, p, source, on)
+        for p in processes
+        if p.process_code not in outsourced
+    ]
+    if lines:
+        rows += _outsource_lines(
+            db, settings, [p for p in processes if p.process_code in outsourced], source, on
+        )
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
     if lines:
@@ -470,6 +558,7 @@ def _quote(
                 price_unit=row.get("price_unit"),
                 amount=row.get("amount"),
                 missing=row["missing"],
+                notes=row.get("notes", []),
             )
         )
 

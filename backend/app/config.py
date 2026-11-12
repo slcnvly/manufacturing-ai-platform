@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     qte_rate_type_material: str = "자재(재질·두께)"
     qte_rate_type_labor: str = "임률(공정)"
     qte_rate_type_indirect: str = "간접비율"
+    qte_rate_type_outsource: str = "외주 가공"
+    # 외주 공정 코드(쉼표 구분, 08 공정 코드). 양식에 외주 여부 열이 없어 설정으로 지정한다 [가정]
+    qte_outsourced_process_codes: str = ""
     # 임률 단위가 원/md일 때 하루 공수(h)
     qte_labor_hours_per_day: Decimal = Field(default=Decimal("8"), gt=0)
     # 금액 반올림: 단위(1 = 원 단위)와 방식. 줄 금액마다 반올림하고 합계는 반올림한 줄 금액의 합

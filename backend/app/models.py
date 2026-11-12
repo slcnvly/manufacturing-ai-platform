@@ -895,11 +895,11 @@ class RuleQuote(Base):
 
 
 class RuleQuoteLine(Base):
-    """규칙 원가 상세(자재·임률·간접비). 금액을 못 구하면 amount NULL + missing."""
+    """규칙 원가 상세(자재·임률·외주·간접비). 금액을 못 구하면 amount NULL + missing."""
 
     __tablename__ = "rule_quote_lines"
     __table_args__ = (
-        CheckConstraint("kind IN ('material', 'labor', 'indirect')", name="kind"),
+        CheckConstraint("kind IN ('material', 'labor', 'outsource', 'indirect')", name="kind"),
         UniqueConstraint("quote_id", "line_no"),
     )
 
@@ -916,6 +916,8 @@ class RuleQuoteLine(Base):
     price_unit: Mapped[str | None] = mapped_column(String(50))
     amount: Mapped[Decimal | None] = mapped_column(Numeric)
     missing: Mapped[list[Any]] = mapped_column(JSONB)
+    # 계산은 했지만 확인이 필요한 사항(예: 외주 공정 지정 없음)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
 
 
 # ---------------------------------------------------------------- AI Agent (AGT-01, AGT-05)

@@ -385,7 +385,7 @@ export interface GeneratedBom {
 
 export interface RuleQuoteLine {
   line_no: number
-  kind: 'material' | 'labor' | 'indirect'
+  kind: 'material' | 'labor' | 'outsource' | 'indirect'
   target_code: string
   description: string
   basis_quantity: string | null
@@ -394,6 +394,7 @@ export interface RuleQuoteLine {
   price_unit: string | null
   amount: string | null
   missing: string[]
+  notes: string[]
 }
 
 export interface RuleQuote {

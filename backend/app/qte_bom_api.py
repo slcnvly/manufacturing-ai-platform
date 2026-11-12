@@ -102,6 +102,7 @@ class QuoteLineOut(BaseModel):
     price_unit: str | None
     amount: str | None
     missing: list[str]
+    notes: list[str]
 
 
 class QuoteOut(BaseModel):
@@ -284,6 +285,7 @@ def get_quote(bom_id: int, current: ReadUser, db: Db) -> QuoteOut:
                 price_unit=line.price_unit,
                 amount=_num(line.amount),
                 missing=line.missing,
+                notes=line.notes,
             )
             for line in lines
         ],
