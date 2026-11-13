@@ -23,6 +23,7 @@ from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
+from app.qte_quote_doc_api import router as qte_quote_doc_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hub_baseline_router)
     application.include_router(qte_cad_router)
     application.include_router(qte_bom_router)
+    application.include_router(qte_quote_doc_router)
     application.include_router(agt_agent_router)
     return application
 

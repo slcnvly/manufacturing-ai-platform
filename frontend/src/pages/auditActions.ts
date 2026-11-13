@@ -29,6 +29,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cad_file.reprocess_requested': '도면 다시 처리',
   'qte_bom.generated': 'BOM 생성',
   'bom_template_line.formulas_updated': 'BOM 시스템용 산식 저장',
+  'quote_document.created': '견적서 작성',
   'agent.tool_forbidden': 'Agent 도구 권한 거부',
   'agent.tool_invalid': 'Agent 도구 요청 검증 실패',
   'agent.limit_exceeded': 'Agent 한도 초과',

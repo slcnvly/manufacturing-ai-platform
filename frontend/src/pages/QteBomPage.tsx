@@ -2,13 +2,14 @@
 // 도면(객체 인식 결과 관리에서 BOM 필수 Feature 확정) → 표준 BOM 템플릿 + 시스템용 산식 → BOM 수량·중량
 // → 17 단가 기준으로 자재·임률·간접비 원가. 빠진 입력값은 0으로 계산하지 않고 줄마다 표시한다.
 // 원가(단가·금액)는 관리자·생산·견적 역할만 볼 수 있다(서버도 403).
+// 견적서: 규칙 원가 합계 × 수량. 불완전한 원가·확인 필요 메모는 견적서에도 그대로 표시한다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Flex, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
-import type { BomLine, CadFileSummary, GeneratedBom, Page, RuleQuote, RuleQuoteLine } from '../api/types'
+import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteDocument, RuleQuote, RuleQuoteLine } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
@@ -216,7 +217,76 @@ export function QteBomPage() {
   )
 }
 
+function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrite: boolean; synthetic: boolean }) {
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const [form] = Form.useForm<{ quantity: number; customer_name?: string; remarks?: string }>()
+  const key = ['qte', 'quote-documents', bomId]
+  const documents = useQuery({ queryKey: key, queryFn: () => apiFetch<QuoteDocument[]>(`/qte/boms/${bomId}/quote-documents`) })
+  const create = useMutation({
+    mutationFn: (body: { quantity: number; customer_name?: string; remarks?: string }) =>
+      apiFetch<QuoteDocument>(`/qte/boms/${bomId}/quote-documents`, { method: 'POST', body }),
+    onSuccess: (doc) => {
+      void queryClient.invalidateQueries({ queryKey: key })
+      message.success(`견적서 ${doc.quote_no}를 만들었습니다.`)
+      form.resetFields()
+    },
+    onError: (e) => message.error(errorMessage(e)),
+  })
+  return (
+    <Card size="small" title="견적서">
+      <Flex vertical gap={12}>
+        {canWrite && (
+          <Form form={form} layout="inline" initialValues={{ quantity: 1 }} onFinish={(v) => create.mutate(v)}>
+            <Form.Item name="quantity" label="수량" rules={[{ required: true, type: 'integer', min: 1, max: 100000, message: '1~100,000' }]}>
+              <InputNumber min={1} max={100000} precision={0} />
+            </Form.Item>
+            <Form.Item name="customer_name" label="고객" rules={[{ max: 200 }]}>
+              <Input placeholder={synthetic ? '가상 고객사' : '고객명'} style={{ width: 200 }} />
+            </Form.Item>
+            <Form.Item name="remarks" label="비고" rules={[{ max: 500 }]}>
+              <Input style={{ width: 240 }} />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={create.isPending}>
+              견적서 만들기
+            </Button>
+          </Form>
+        )}
+        {documents.isError && <Alert type="error" showIcon title={errorMessage(documents.error)} />}
+        {documents.data?.length === 0 && <Typography.Text type="secondary">이 BOM으로 만든 견적서가 없습니다.</Typography.Text>}
+        {documents.data?.map((d) => (
+          <Card key={d.id} size="small" type="inner" title={`${d.quote_no}${d.customer_name ? ` · ${d.customer_name}` : ''}`}
+            extra={
+              <Space>
+                {d.data_source === 'synthetic' && <Tag>가상 데이터</Tag>}
+                {d.cost_status === 'incomplete' ? <Tag color="orange">원가 불완전</Tag> : <Tag color="green">원가 완전</Tag>}
+                {d.needs_review && <Tag color="gold">확인 필요</Tag>}
+              </Space>
+            }
+          >
+            <Descriptions
+              size="small"
+              column={{ xs: 1, md: 3 }}
+              items={[
+                { key: 'file', label: '도면', children: d.file_name },
+                { key: 'qty', label: '수량', children: d.quantity.toLocaleString('ko-KR') },
+                { key: 'unit', label: '단가(원)', children: d.unit_price === null ? '미확정(원가 불완전)' : formatAmount(d.unit_price) },
+                { key: 'total', label: '금액(원)', children: d.total_amount === null ? '미확정(원가 불완전)' : formatAmount(d.total_amount) },
+                { key: 'valid', label: '유효기한 [가정]', children: d.valid_until },
+                { key: 'by', label: '작성', children: `${dayjs(d.created_at).format('YYYY-MM-DD HH:mm')} · ${d.created_by}` },
+              ]}
+            />
+            {d.notes.length > 0 && <Alert style={{ marginTop: 8 }} type={d.cost_status === 'incomplete' ? 'warning' : 'info'} showIcon title={d.notes[0]} description={d.notes.slice(1).join(' · ') || undefined} />}
+            {d.remarks && <Typography.Paragraph style={{ marginTop: 8, marginBottom: 0 }}>비고: {d.remarks}</Typography.Paragraph>}
+          </Card>
+        ))}
+      </Flex>
+    </Card>
+  )
+}
+
 export function QteCostPage() {
+  const me = useMe()
   const { fileId, select } = useDrawingSelection()
   const bom = useLatestBom(fileId)
   // 열람 가능 여부는 서버 판단(can_view_prices)을 따른다. 서버도 권한 없는 역할에 403을 준다.
@@ -299,6 +369,7 @@ export function QteCostPage() {
             </Flex>
           </Card>
         )}
+        {bom.data && pricesVisible && q && <QuoteDocuments bomId={q.bom_id} canWrite={me.permissions.QTE === 'write'} synthetic={q.data_source === 'synthetic'} />}
       </Flex>
     </>
   )

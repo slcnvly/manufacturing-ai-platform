@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     qte_outsourced_process_codes: str = ""
     # 임률 단위가 원/md일 때 하루 공수(h)
     qte_labor_hours_per_day: Decimal = Field(default=Decimal("8"), gt=0)
+    # 견적서(QTE-03): 견적번호 접두어(번호 = 접두어-YYYYMMDD-일련번호)와 유효 기간(일) [가정]
+    qte_quote_no_prefix: str = Field(default="QT", min_length=1, max_length=10)
+    qte_quote_valid_days: int = Field(default=30, gt=0)
     # 금액 반올림: 단위(1 = 원 단위)와 방식. 줄 금액마다 반올림하고 합계는 반올림한 줄 금액의 합
     qte_amount_quantum: Decimal = Field(default=Decimal("1"), gt=0)
     qte_amount_rounding: Literal["ROUND_HALF_UP", "ROUND_HALF_EVEN", "ROUND_DOWN", "ROUND_UP"] = (

@@ -41,6 +41,7 @@ EXPECTED_TABLES = [
     "order_import_rows",
     "processes",
     "product_models",
+    "quote_documents",
     "quote_history",
     "quote_rates",
     "rule_quote_lines",

@@ -921,6 +921,42 @@ class RuleQuoteLine(Base):
     notes: Mapped[list[Any]] = mapped_column(JSONB)
 
 
+class QuoteDocument(Base):
+    """규칙 원가로 만든 견적서(QTE-03). 열람·작성은 permissions.can_view_prices 역할만.
+
+    원가가 불완전하면 단가·금액은 NULL이고 cost_status = incomplete.
+    원가 줄 메모(확인 필요)가 있으면 needs_review = true.
+    만들 때의 원가·메모를 그대로 남긴다(원가가 나중에 바뀌어도 견적서는 그대로).
+    """
+
+    __tablename__ = "quote_documents"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("quantity >= 1", name="quantity_positive"),
+        CheckConstraint("cost_status IN ('complete', 'incomplete')", name="cost_status"),
+        Index("ix_quote_documents_bom_id", "bom_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_no: Mapped[str] = mapped_column(String(40), unique=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
+    rule_quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rule_quotes.id"))
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    customer_name: Mapped[str | None] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    cost_status: Mapped[str] = mapped_column(String(16))
+    needs_review: Mapped[bool] = mapped_column(Boolean)
+    # 견적서에 함께 보이는 사유(빠진 입력값 요약, 확인 필요 메모)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
+    valid_until: Mapped[date] = mapped_column(Date)
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # ---------------------------------------------------------------- AI Agent (AGT-01, AGT-05)
 
 AGENT_QUESTION_STATUSES = ("running", "completed", "failed", "aborted")

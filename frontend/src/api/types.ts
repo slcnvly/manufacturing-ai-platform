@@ -409,3 +409,24 @@ export interface RuleQuote {
   review_notes: string[]
   lines: RuleQuoteLine[]
 }
+
+// QTE-03 견적서(backend/app/qte_quote_doc_api.py)
+export interface QuoteDocument {
+  id: number
+  quote_no: string
+  bom_id: number
+  file_id: number
+  file_name: string
+  customer_name: string | null
+  quantity: number
+  unit_price: string | null
+  total_amount: string | null
+  cost_status: 'complete' | 'incomplete'
+  needs_review: boolean
+  notes: string[]
+  valid_until: string
+  remarks: string | null
+  data_source: DataEnvironment
+  created_by: string
+  created_at: string
+}
