@@ -430,3 +430,47 @@ export interface QuoteDocument {
   created_by: string
   created_at: string
 }
+
+// HUB-03 데이터시각화(backend/app/hub_dashboard.py). 금액은 Decimal 문자열, 권한 없으면 null
+export interface DashboardTopEntry {
+  code: string
+  name: string
+  line_count: number
+  amount: string | null
+}
+
+export interface DashboardData {
+  data_environment: DataEnvironment
+  prices_visible: boolean
+  orders: {
+    line_count: number
+    unpriced_line_count: number
+    amount: string | null
+    monthly: { month: string; line_count: number; unpriced_line_count: number; amount: string | null }[]
+    top_customers: DashboardTopEntry[]
+    top_items: DashboardTopEntry[]
+  }
+  cad: {
+    file_count: number
+    status_counts: Record<string, number>
+    feature_confidence: { name: string; label: string; high: number; medium: number; low: number; none: number }[]
+  }
+  quotes: {
+    document_count: number
+    complete: number
+    incomplete: number
+    needs_review: number
+    total_amount: string | null
+    amount_missing_count: number
+  }
+  agent: {
+    question_count: number
+    status_counts: Record<string, number>
+    needs_evidence_check_count: number
+    model_request_count: number
+    input_tokens: number | null
+    cached_input_tokens: number | null
+    output_tokens: number | null
+    reasoning_tokens: number | null
+  }
+}

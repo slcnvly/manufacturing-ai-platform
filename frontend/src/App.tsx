@@ -13,6 +13,7 @@ import { CadReviewPage } from './pages/CadReviewPage'
 import { QteBomPage, QteCostPage } from './pages/QteBomPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
@@ -30,6 +31,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'MST-03': CodesPage,
   'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
+  'HUB-03': DashboardPage,
   'AGT-01': AgentQueryPage,
   'AGT-05': AgentHistoryPage,
 }
