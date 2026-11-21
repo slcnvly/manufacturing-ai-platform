@@ -49,6 +49,9 @@ class CompanyProfile:
     standard_processes: tuple[StandardProcess, ...] = ()
     # 양식 공정코드 → 표준 공정 코드. None = "대응 없음"(현업 확인 항목)
     form_process_map: Mapping[str, str | None] = field(default_factory=dict)
+    # 대응표 기본값 가운데 현업 확인 전에 임시로 이어 둔 양식 공정코드 [가정].
+    # 이 연결로 계산한 원가 줄에는 "확인 필요" 메모가 붙는다. 설정값으로 덮어쓰면 확정으로 본다.
+    assumed_process_codes: frozenset[str] = frozenset()
     # 회사 열이 생기기 전(migration 0011 이전) DB 표식에서 이 회사의 실제 데이터를 뜻하던 값.
     # migration 전 사전 검사(app/data_environment.precheck)가 쓴다.
     legacy_real_environment: str = ""
@@ -60,12 +63,13 @@ class ProcessResolution:
 
     status:
       - "passthrough": 회사에 표준 공정 목록이 없다 → 양식 공정코드를 그대로 쓴다.
-      - "mapped": 표준 공정에 대응된다(standard에 값).
+      - "mapped": 표준 공정에 대응된다(standard에 값). assumed면 임시 연결 [가정].
       - "unmapped": 대응표에 없거나 "대응 없음"으로 적혀 있다 → 계산에서 빼지 말고 빠진 입력값.
     """
 
     status: Literal["passthrough", "mapped", "unmapped"]
     standard: StandardProcess | None = None
+    assumed: bool = False
 
 
 def load_profile(code: str) -> CompanyProfile:
@@ -81,12 +85,11 @@ def profile_for(settings: "Settings") -> CompanyProfile:
     return load_profile(settings.company)
 
 
-def process_map(settings: "Settings") -> dict[str, str | None]:
-    """프로필 기본 대응표 + 설정값(COMPANY_PROCESS_MAP) 덮어쓰기."""
-    merged: dict[str, str | None] = dict(profile_for(settings).form_process_map)
+def _process_map_override(settings: "Settings") -> dict[str, str | None]:
+    """설정값(COMPANY_PROCESS_MAP)으로 덮어쓴 대응."""
     raw = settings.company_process_map.strip()
     if not raw:
-        return merged
+        return {}
     try:
         override = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -97,7 +100,13 @@ def process_map(settings: "Settings") -> dict[str, str | None]:
         raise CompanyConfigError(
             "COMPANY_PROCESS_MAP은 {양식 공정코드: 표준 공정 코드 또는 null} 형식이어야 합니다."
         )
-    merged.update(override)
+    return override
+
+
+def process_map(settings: "Settings") -> dict[str, str | None]:
+    """프로필 기본 대응표 + 설정값(COMPANY_PROCESS_MAP) 덮어쓰기."""
+    merged: dict[str, str | None] = dict(profile_for(settings).form_process_map)
+    merged.update(_process_map_override(settings))
     return merged
 
 
@@ -108,8 +117,13 @@ def resolve_process(settings: "Settings", form_code: str) -> ProcessResolution:
     target = process_map(settings).get(form_code)
     if target is None:
         return ProcessResolution("unmapped")
+    assumed = (
+        form_code in profile.assumed_process_codes
+        and profile.form_process_map.get(form_code) == target
+        and form_code not in _process_map_override(settings)
+    )
     for process in profile.standard_processes:
         if process.code == target:
-            return ProcessResolution("mapped", process)
+            return ProcessResolution("mapped", process, assumed)
     # 대응표가 표준 공정 목록에 없는 코드를 가리킨다 → 대응 없음으로 본다.
     return ProcessResolution("unmapped")

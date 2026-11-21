@@ -5,6 +5,7 @@
 데이터는 모두 synthetic(가상)이다.
 """
 
+import dataclasses
 import json
 import sys
 from collections.abc import Iterator
@@ -283,7 +284,11 @@ def test_standard_processes_and_form_mapping() -> None:
     settings = _settings(company=B)
     welded = resolve_process(settings, "P40")
     assert welded.status == "mapped" and welded.standard and welded.standard.name == "제관 및 용접"
-    assert resolve_process(settings, "P30").status == "unmapped"  # 대응 없음(현업 확인)
+    forming = resolve_process(settings, "P30")  # 임시 연결 [가정]
+    assert forming.status == "mapped" and forming.assumed
+    assert forming.standard and forming.standard.code == "004"
+    assert not welded.assumed
+    assert resolve_process(settings, "P10").status == "unmapped"  # 대응 없음(현업 확인)
     assert resolve_process(settings, "ZZ-UNKNOWN").status == "unmapped"  # 대응표에 없는 코드
     # 표준 공정 목록이 없는 회사는 대응을 하지 않는다(양식 공정코드 그대로)
     assert resolve_process(_settings(company=A), "P30").status == "passthrough"
@@ -294,6 +299,8 @@ def test_process_map_setting_overrides_profile_default() -> None:
     settings = _settings(company=B, company_process_map='{"P30": "004", "VP-QC": null}')
     assert process_map(settings)["P30"] == "004"
     assert resolve_process(settings, "P30").status == "mapped"
+    # 설정값으로 적은 대응은 확정으로 본다(같은 값이어도 [가정]이 아니다)
+    assert not resolve_process(settings, "P30").assumed
     assert resolve_process(settings, "VP-QC").status == "unmapped"
     assert resolve_process(settings, "P40").status == "mapped"  # 나머지는 프로필 기본값
     # 외주 표준 공정(003)에 대응시키면 그 양식 공정은 외주로 계산된다
@@ -326,6 +333,40 @@ def test_existing_form_data_works_through_process_mapping(
     assert labor["VP-CUT"]["description"] == "임률 · 절단·포밍 → 가공(004)"
     assert labor["VP-WELD"]["description"] == "임률 · 용접 → 제관 및 용접(005)"
     assert all(line["missing"] == [] for line in labor.values())
+    assert mapped["needs_review"] is False  # 임시 연결이 아닌 대응은 "확인 필요"가 아니다
+
+
+def test_assumed_process_mapping_is_calculated_with_review_note(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-03: 임시 연결 [가정]로 이은 공정은 계산하되 줄과 합계에 "확인 필요"가 붙는다.
+
+    설정값으로 같은 대응을 적으면 확정이므로 메모가 없다(실패 경로 대신 경계 확인).
+    """
+    import app.companies.kyungdong.profile as profile_module
+
+    monkeypatch.setattr(
+        profile_module,
+        "PROFILE",
+        dataclasses.replace(profile_module.PROFILE, assumed_process_codes=frozenset({"VP-CUT"})),
+    )
+    client = admin_client(make_client, test_engine)
+    setup_baseline(client, test_engine)
+    file_id = ready_drawing(client, test_engine)
+    with override_settings(company=B):
+        assumed = quote(client, make_bom(client, file_id)["id"])
+    assert assumed["status"] == "complete" and assumed["total_amount"] is not None
+    assert assumed["needs_review"] is True
+    lines = {line["target_code"]: line for line in assumed["lines"]}
+    assert lines["VP-CUT"]["amount"] is not None and lines["VP-CUT"]["missing"] == []
+    assert lines["VP-CUT"]["notes"] == [
+        "[가정] 절단·포밍(VP-CUT) → 가공(004) 임시 연결로 계산했습니다(확인 필요)."
+    ]
+    assert assumed["review_notes"] == lines["VP-CUT"]["notes"]
+    assert lines["VP-WELD"]["notes"] == []
+    with override_settings(company=B, company_process_map='{"VP-CUT": "004"}'):
+        confirmed = quote(client, make_bom(client, file_id)["id"])
+    assert confirmed["needs_review"] is False
 
 
 def test_unmapped_process_is_missing_input_not_zero(

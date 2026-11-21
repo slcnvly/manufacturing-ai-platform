@@ -386,6 +386,17 @@ def _process_label(settings: Settings, process: Process) -> str:
     return f"{process.process_name} → {standard.name}({standard.code})"
 
 
+def _assumed_notes(settings: Settings, process: Process) -> list[str]:
+    """임시 연결 [가정]로 계산한 공정 줄에 붙이는 "확인 필요" 메모."""
+    resolved = resolve_process(settings, process.process_code)
+    if not resolved.assumed or resolved.standard is None:
+        return []
+    return [
+        f"[가정] {process.process_name}({process.process_code}) → "
+        f"{resolved.standard.name}({resolved.standard.code}) 임시 연결로 계산했습니다(확인 필요)."
+    ]
+
+
 def _unmapped_process_line(process: Process) -> dict[str, Any]:
     """회사 표준 공정에 대응되지 않는 공정. 0원으로 넘기지 않고 빠진 입력값으로 남긴다."""
     return {
@@ -407,6 +418,7 @@ def _labor_line(
         "target_code": process.process_code,
         "description": f"임률 · {_process_label(settings, process)}"[:200],
         "missing": [],
+        "notes": _assumed_notes(settings, process),
     }
     hours = process.standard_hours
     if hours is None:
@@ -483,7 +495,7 @@ def _outsource_lines(
             "target_code": process.process_code,
             "description": f"외주 가공 · {_process_label(settings, process)}"[:200],
             "missing": [],
-            "notes": [],
+            "notes": _assumed_notes(settings, process),
         }
         rate = find_rate(
             db, settings.qte_rate_type_outsource, process.process_code, data_source, on

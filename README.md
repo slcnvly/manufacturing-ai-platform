@@ -54,7 +54,9 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
 - **비상 복구**(관리자가 비밀번호를 잊은 경우):
   `docker compose exec backend python -m app.cli reset-password --login-id admin`
   해당 사용자의 기존 로그인은 모두 종료됩니다.
-- CLI 작업도 감사 로그(로그 관리 화면)에 `CLI 관리자 생성`, `CLI 비밀번호 재설정`으로 남습니다.
+- **계정 비활성화**(임시 계정 정리 등): `docker compose exec backend python -m app.cli deactivate-user --login-id <아이디>`
+  기존 로그인이 모두 종료됩니다. 마지막 관리자도 비활성화할 수 있으므로(화면에서는 막힘) 필요하면 `create-admin`으로 다시 만듭니다.
+- CLI 작업도 감사 로그(로그 관리 화면)에 `CLI 관리자 생성`, `CLI 비밀번호 재설정`, `CLI 계정 비활성화`로 남습니다.
 
 ## 인증·권한 요약
 

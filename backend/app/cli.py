@@ -2,6 +2,7 @@
 
   python -m app.cli create-admin --login-id <아이디> --display-name <이름>
   python -m app.cli reset-password --login-id <아이디>
+  python -m app.cli deactivate-user --login-id <아이디>
   python -m app.cli check-data-environment [--before-migration]   (기동 시 DB 표식 확인, KD-1)
   python -m app.cli claim-company   (회사 표식이 비어 있는 DB에 COMPANY를 한 번 적는다)
 
@@ -115,6 +116,34 @@ def reset_password(db: Session, settings: Settings, getpass_fn: GetPass, login_i
     db.commit()
 
 
+def deactivate_user(db: Session, login_id: str) -> None:
+    """계정 비활성화(임시 계정 정리용). 세션을 모두 무효화하고 감사 로그를 남긴다.
+
+    API의 "마지막 관리자 보호"는 적용하지 않는다(관리자가 없어져도 create-admin으로 복구할 수 있다).
+    """
+    user = db.scalars(
+        select(User).where(User.login_id == login_id.strip().lower()).with_for_update()
+    ).one_or_none()
+    if user is None:
+        raise CliError("사용자를 찾을 수 없습니다.")
+    if not user.is_active:
+        raise CliError("이미 비활성화된 사용자입니다.")
+    before = user_snapshot(user)
+    user.is_active = False
+    db.flush()
+    revoke_sessions(db, user_id=user.id)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.user_deactivated",
+        target_type="user",
+        target_id=user.id,
+        before=before,
+        after=user_snapshot(user),
+    )
+    db.commit()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -123,6 +152,8 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--display-name", required=True)
     reset = sub.add_parser("reset-password", help="비상 복구: 사용자 비밀번호 재설정")
     reset.add_argument("--login-id", required=True)
+    deactivate = sub.add_parser("deactivate-user", help="계정 비활성화(세션 무효화, 감사 로그)")
+    deactivate.add_argument("--login-id", required=True)
     check = sub.add_parser(
         "check-data-environment", help="DB 표식(회사·데이터 종류) 확인(없으면 생성, 다르면 실패)"
     )
@@ -161,6 +192,9 @@ def main(
             if args.command == "create-admin":
                 create_admin(db, settings, getpass_fn, args.login_id, args.display_name)
                 print("관리자 계정을 만들었습니다.", file=out)
+            elif args.command == "deactivate-user":
+                deactivate_user(db, args.login_id)
+                print("계정을 비활성화했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)
             else:
                 reset_password(db, settings, getpass_fn, args.login_id)
                 print("비밀번호를 재설정했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)
