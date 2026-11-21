@@ -57,6 +57,7 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 | 리드타임 기준 시각 | [lead-times.md](lead-times.md) | `원터치_데이터요청_리드타임.xlsx` | KPI-01·03 |
 | Agent용 문서 목록 | [agent-documents.md](agent-documents.md) | `원터치_데이터요청_Agent문서.xlsx` + 문서 파일 | INB-05, SHP-05, AGT-01 |
 | 정답 도면 | [labeled-drawings.md](labeled-drawings.md) | `원터치_데이터요청_정답도면.xlsx` + 도면 파일 | PERF-01 |
+| 설비·PLC 항목 | [equipment-plc.md](equipment-plc.md) | `원터치_데이터요청_설비PLC항목.xlsx` | DSH-03, PRC-02 |
 
 ## 1. 연결 키 (가장 먼저 확인할 것)
 

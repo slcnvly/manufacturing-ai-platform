@@ -14,9 +14,11 @@ import { QteBomPage, QteCostPage } from './pages/QteBomPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
 import { LoginPage } from './pages/LoginPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { ProcessDataPage } from './pages/ProcessDataPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { UsersPage } from './pages/UsersPage'
 
@@ -34,6 +36,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'HUB-03': DashboardPage,
   'AGT-01': AgentQueryPage,
   'AGT-05': AgentHistoryPage,
+  'DSH-03': EquipmentStatusPage,
+  'PRC-02': ProcessDataPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

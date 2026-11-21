@@ -40,6 +40,7 @@ DOC_FILES = {
     "lead_times": "lead-times.md",
     "agent_documents": "agent-documents.md",
     "labeled_drawings": "labeled-drawings.md",
+    "equipment_plc": "equipment-plc.md",
 }
 
 

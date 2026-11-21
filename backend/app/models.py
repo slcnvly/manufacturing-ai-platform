@@ -1056,3 +1056,63 @@ class AgentToolCall(Base):
     # {"kind": "sales_order" 등, "ids": [최대 20개]}
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     duration_ms: Mapped[int] = mapped_column(Integer)
+
+
+# ---------------------------------------------------------------- 설비 수집 (KD-IOT-01)
+
+
+class EquipmentTelemetry(Base):
+    """설비에서 온 메시지 하나 = 행 하나(DSH-03, PRC-02).
+
+    message_id가 고유 키다. 같은 메시지가 다시 와도 한 번만 저장한다.
+    equipment_time은 설비 시각(UTC), received_at은 수집 서비스가 받은 시각(DB now()).
+    도착 순서와 설비 시각 순서가 다를 수 있으므로 집계는 equipment_time·seq 순서로 한다.
+    """
+
+    __tablename__ = "equipment_telemetry"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("state IN ('RUN', 'IDLE', 'STOP', 'ALARM')", name="state"),
+        CheckConstraint("produced_count >= 0", name="produced_count_nonnegative"),
+        CheckConstraint("seq >= 0", name="seq_nonnegative"),
+        Index(
+            "ix_equipment_telemetry_equipment_code_equipment_time",
+            "equipment_code",
+            "equipment_time",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(36), unique=True)
+    equipment_code: Mapped[str] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(BigInteger)
+    equipment_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(8))
+    job_no: Mapped[str | None] = mapped_column(String(64))
+    job_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    job_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    produced_count: Mapped[int] = mapped_column(Integer)
+    data_source: Mapped[str] = mapped_column(String(16))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class IotRejectedMessage(Base):
+    """형식이 틀려 저장하지 못한 설비 메시지. 버리지 않고 사유와 함께 남긴다(KD-IOT-01).
+
+    payload는 받은 본문의 앞부분만 보관한다(길이 상한은 설정 iot_rejected_payload_max_chars).
+    """
+
+    __tablename__ = "iot_rejected_messages"
+    __table_args__ = (Index("ix_iot_rejected_messages_received_at", "received_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    topic: Mapped[str] = mapped_column(String(255))
+    # 고정 사유 코드(app/iot/ingest.py REASONS)
+    reason: Mapped[str] = mapped_column(String(32))
+    payload: Mapped[str] = mapped_column(Text)
+    payload_bytes: Mapped[int] = mapped_column(Integer)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

@@ -143,13 +143,19 @@
 |---|---|---|---|---|
 | OPC-UA(시뮬레이터·수집) | asyncua | 2.1.0 (2026-10-06 출시) | LGPL-3.0-or-later | 라이브러리로 import만 하고 수정하지 않는다 |
 | MQTT 클라이언트 | paho-mqtt | 2.2.0 (2026-11-04 출시) | EPL-2.0 OR BSD-3-Clause | |
-| MQTT 브로커 | eclipse-mosquitto 컨테이너 | 2.0.x 계열(설치할 때 2주 지난 최신 태그로 고정) | EPL-2.0 OR EDL-1.0 | 별도 프로세스 |
+| MQTT 브로커 | eclipse-mosquitto 컨테이너 | **2.0.21로 고정**(2026-11-22 설치. 2.0.22·2.0.23은 출시 2주 안팎) | EPL-2.0 OR EDL-1.0 | 별도 프로세스. 테스트용으로 같은 버전을 backend 개발 이미지에도 설치 |
 | PDF → 이미지·글자 | **pypdfium2** | 5.15.x(5.15.2는 2026-11-09 출시로 2주 미만 → 설치할 때 2주 지난 최신으로) | Apache-2.0 OR BSD-3-Clause(PDFium 포함) | AGPL인 PyMuPDF·Ghostscript 제외 |
 | 도면 → PNG | **새 의존성 없음** | - | - | 이미 있는 ezdxf 그리기 기록 + Pillow로 직접 그린다. SVG를 거치지 않는다 |
 | 가상 PDF 도면 생성(테스트용) | reportlab | 5.1.0 (2026-10-22 출시) | BSD | dev 의존성으로만 |
 
 - **이유(PDF·이미지)**: pypdfium2는 쪽을 이미지로 그리고 글자 층도 읽는다. SVG → PNG 변환 도구(cairosvg: LGPL)를 따로 넣는 대신 도면을 PNG로 직접 그리면 의존성이 늘지 않는다(이번 Vision 실측의 그림도 같은 방식이다).
 - **PM 답에 따라 바뀔 부분**: LGPL(asyncua) 사용이 납품 조건에 걸리면 OPC-UA 라이브러리를 다시 고른다.
+- **설치 상태(2026-11-22)**: asyncua 2.1.0, paho-mqtt 2.2.0, mosquitto 2.0.21을 설치했다. asyncua가 끌어오는 패키지와 라이선스는 iot-design.md 8절. PDF·이미지 쪽은 아직 설치하지 않았다.
+
+## 13. PLC → Gateway → DB 로컬 구성 (사용자 지시 2026-11-22, 구현)
+
+설계·보장 방법·확인 결과·AWS로 옮길 때 바꿀 것·[가정]과 Claude가 정한 것은 [iot-design.md](iot-design.md)에 있다.
+PM 확인이 필요한 것만 추리면: 가동률의 정의(분모가 관측 시간인지 계획 가동 시간인지), Data Gateway와 Edge Collector가 같은 장비인지, 실제 PLC의 통신 방식과 읽을 수 있는 항목(설비·PLC 항목 조사표), 39쪽의 "속도·압력·전류·온도"를 이 설비에서 실제로 받는지(29쪽의 수집 항목은 작업시간·수량·가동상태뿐이다).
 - **상태**: 기록만. 설치와 lock 갱신은 해당 기능을 시작할 때 한다.
 
 ## 10. 가상 DB의 회사 표식

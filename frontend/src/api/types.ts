@@ -476,3 +476,72 @@ export interface DashboardData {
     reasoning_tokens: number | null
   }
 }
+
+// ---- 설비 수집(KD-IOT-01): DSH-03 설비상태 모니터링, PRC-02 공정 데이터 모니터링
+export type EquipmentState = 'RUN' | 'IDLE' | 'STOP' | 'ALARM'
+
+export interface EquipmentStatus {
+  equipment_code: string
+  state: EquipmentState
+  state_label: string
+  equipment_time: string
+  last_received_at: string
+  seconds_since_received: number
+  stale: boolean
+  job_no: string | null
+  produced_count: number
+  state_seconds: Record<EquipmentState, number>
+  observed_seconds: number
+  no_data_seconds: number
+  // Decimal 문자열(소수 첫째 자리). 관측 시간이 0이면 null
+  availability_percent: string | null
+  alarm_count: number
+  sample_count: number
+}
+
+export interface EquipmentStatusPage {
+  data_kind: DataKind
+  window_minutes: number
+  stale_after_seconds: number
+  gap_seconds: number
+  equipment: EquipmentStatus[]
+}
+
+export interface ProcessJob {
+  equipment_code: string
+  job_no: string
+  started_at: string | null
+  ended_at: string | null
+  duration_seconds: number | null
+  produced_count: number
+  alarm_samples: number
+}
+
+export interface ProcessSample {
+  equipment_code: string
+  seq: number
+  equipment_time: string
+  received_at: string
+  state: EquipmentState
+  state_label: string
+  job_no: string | null
+  produced_count: number
+  data_source: DataKind
+}
+
+export interface RejectedMessage {
+  id: number
+  received_at: string
+  topic: string
+  reason: string
+  reason_label: string
+  payload_bytes: number
+}
+
+export interface ProcessDataPage {
+  data_kind: DataKind
+  jobs: ProcessJob[]
+  samples: ProcessSample[]
+  rejected_total: number
+  rejected: RejectedMessage[]
+}

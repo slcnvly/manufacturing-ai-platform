@@ -16,12 +16,14 @@ from app.auth_deps import (
     PasswordChangeRequiredError,
 )
 from app.config import Settings, get_settings
+from app.dsh_equipment import router as dsh_equipment_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_orders import router as hub_orders_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
+from app.prc_process_data import router as prc_process_data_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
@@ -83,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_bom_router)
     application.include_router(qte_quote_doc_router)
     application.include_router(agt_agent_router)
+    application.include_router(dsh_equipment_router)
+    application.include_router(prc_process_data_router)
     return application
 
 

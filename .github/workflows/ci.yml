@@ -42,6 +42,13 @@ jobs:
       UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@v5
+      # 설비 수집 테스트(KD-IOT-01)가 실제 mosquitto를 테스트마다 띄운다(Ubuntu 24.04 패키지 2.0.18,
+      # 개발 이미지와 compose는 2.0.21). 패키지가 자동으로 띄운 서비스는 쓰지 않으므로 멈춘다.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mosquitto
+          sudo systemctl stop mosquitto || true
+        working-directory: .
       - uses: actions/setup-python@v6
         with:
           python-version-file: backend/.python-version

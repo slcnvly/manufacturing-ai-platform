@@ -136,6 +136,21 @@ class Settings(BaseSettings):
     agent_price_cached_input_per_mtok: Decimal | None = None
     agent_price_output_per_mtok: Decimal | None = None
 
+    # ---- 설비 수집 (KD-IOT-01, DSH-03, PRC-02)
+    # 메시지 주제 접두어(회사별). 비어 있으면 COMPANY 값을 쓴다.
+    iot_topic_prefix: str = Field(default="", max_length=64)
+    # 마지막 수신 뒤 이 시간이 지나면 "수신 끊김" 경고 [가정: 수집 주기 2초의 15배]
+    iot_stale_after_seconds: int = Field(default=30, gt=0)
+    # 가동률 집계에서 표본 사이 간격이 이보다 길면 "수신 없음"으로 보고 분모에서 뺀다 [가정]
+    iot_gap_seconds: int = Field(default=30, gt=0)
+    # 받는 본문 크기 상한(바이트)과, 형식 오류 기록에 남기는 본문 길이 상한(문자)
+    iot_payload_max_bytes: int = Field(default=4096, gt=0)
+    iot_rejected_payload_max_chars: int = Field(default=2000, gt=0)
+
+    @property
+    def iot_prefix(self) -> str:
+        return self.iot_topic_prefix or self.company
+
     @field_validator("company")
     @classmethod
     def _company_is_installed(cls, value: str) -> str:

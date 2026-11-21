@@ -42,6 +42,7 @@ DATA_SOURCE_TABLES = (
     "cad_files",
     "generated_boms",
     "quote_documents",
+    "equipment_telemetry",
 )
 
 # 표식 생성을 직렬화하는 advisory lock 번호(이 용도 전용 고정값)
