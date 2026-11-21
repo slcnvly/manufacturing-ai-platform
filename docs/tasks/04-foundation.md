@@ -58,7 +58,7 @@ Walking Skeleton의 구조, 테스트 DB 안전장치, CI, 검사 도구, UID �
 - 모든 상태 변경 요청에 X-CSRF-Protection 헤더를 붙이는 공통 fetch 함수를 만든다.
 
 ## 8. 요구사항 동기화 검사
-- scripts/check_features_sync.py: docs/requirements.md 표의 기능 ID 45개와 frontend/src/features.json의 ID가 정확히 일치하는지 검사한다.
+- scripts/check_features_sync.py: docs/onetouch/requirements.md 표의 기능 ID 45개와 frontend/src/features.json의 ID가 정확히 일치하는지 검사한다.
 - CI에 이 검사 단계를 추가한다.
 
 ## 9. 테스트 (실제 PostgreSQL)

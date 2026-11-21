@@ -2,10 +2,10 @@
 
   python -m simulator.qte seed-formulas
 
-- synthetic 환경(DATA_ENVIRONMENT=synthetic)의 synthetic 행에만 쓴다.
-  reference·onetouch DB에서는 거부한다.
+- synthetic 환경(DATA_KIND=synthetic)의 synthetic 행에만 쓴다.
+  실제 데이터(real) DB에서는 거부한다.
 - 가상 양식(simulator/baseline.py)의 템플릿 VB-R1000을 확정한 뒤 실행한다.
-- 산식은 가상 값이다. 실제 경동 산식이 아니다(원문 산식은 템플릿의 "수량 산식" 참고 메모).
+- 산식은 가상 값이다. 실제 회사 산식이 아니다(원문 산식은 템플릿의 "수량 산식" 참고 메모).
 """
 
 import argparse
@@ -37,7 +37,7 @@ SYNTHETIC_FORMULAS: dict[tuple[str, str], tuple[str | None, str | None]] = {
 
 def seed_formulas(db: Session, settings: Settings) -> int:
     """채운 줄 수. synthetic 환경이 아니면 ValueError."""
-    if settings.data_environment != "synthetic":
+    if settings.data_kind != "synthetic":
         raise ValueError("synthetic 환경에서만 가상 산식을 채울 수 있습니다.")
     updated = 0
     for (template_code, part), (quantity, volume) in SYNTHETIC_FORMULAS.items():

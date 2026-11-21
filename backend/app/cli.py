@@ -2,7 +2,8 @@
 
   python -m app.cli create-admin --login-id <아이디> --display-name <이름>
   python -m app.cli reset-password --login-id <아이디>
-  python -m app.cli check-data-environment   (기동 시 DB 환경 표식 확인, KD-1)
+  python -m app.cli check-data-environment [--before-migration]   (기동 시 DB 표식 확인, KD-1)
+  python -m app.cli claim-company   (회사 표식이 비어 있는 DB에 COMPANY를 한 번 적는다)
 
 비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
 기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
@@ -21,7 +22,12 @@ from sqlalchemy.orm import Session
 from app.admin_users import LOGIN_ID_PATTERN
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.config import Settings, get_settings
-from app.data_environment import DataEnvironmentMismatch, check_or_claim
+from app.data_environment import (
+    DataEnvironmentMismatch,
+    check_or_claim,
+    claim_company,
+    precheck,
+)
 from app.db import get_engine
 from app.models import User
 from app.permissions import ADMIN_ROLE
@@ -117,7 +123,17 @@ def _parser() -> argparse.ArgumentParser:
     create.add_argument("--display-name", required=True)
     reset = sub.add_parser("reset-password", help="비상 복구: 사용자 비밀번호 재설정")
     reset.add_argument("--login-id", required=True)
-    sub.add_parser("check-data-environment", help="DB 환경 표식 확인(없으면 생성, 다르면 실패)")
+    check = sub.add_parser(
+        "check-data-environment", help="DB 표식(회사·데이터 종류) 확인(없으면 생성, 다르면 실패)"
+    )
+    check.add_argument(
+        "--before-migration",
+        action="store_true",
+        help="migration 전에 하는 사전 검사(표식을 만들지 않고, 이전 스키마에서도 동작)",
+    )
+    sub.add_parser(
+        "claim-company", help="회사 표식이 비어 있는 DB에 설정된 회사(COMPANY)를 한 번 적는다"
+    )
     return parser
 
 
@@ -135,7 +151,11 @@ def main(
     engine = engine or get_engine()
     try:
         if args.command == "check-data-environment":
-            print(check_or_claim(engine, settings.data_environment), file=out)
+            check = precheck if args.before_migration else check_or_claim
+            print(check(engine, settings.company, settings.data_kind), file=out)
+            return 0
+        if args.command == "claim-company":
+            print(claim_company(engine, settings.company, settings.data_kind), file=out)
             return 0
         with Session(engine) as db:
             if args.command == "create-admin":

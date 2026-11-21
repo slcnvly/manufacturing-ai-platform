@@ -1,4 +1,4 @@
-"""원터치 데이터 요청 템플릿 테스트 (HUB-01 수주 템플릿 호환, QTE-01·QTE-03·QTE-04 요청 템플릿).
+"""데이터 요청 템플릿 테스트 (HUB-01 수주 템플릿 호환, QTE-01·QTE-03·QTE-04 요청 템플릿).
 
 예시·채움 데이터는 모두 synthetic(가상)이다.
 """
@@ -13,6 +13,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 from sqlalchemy import Engine
 
+from app.company import load_profile
+from app.config import get_settings
 from app.order_excel import (
     HEADERS,
     PREFERRED_SHEET_NAME,
@@ -167,7 +169,7 @@ def test_hub01_filled_order_template_uploads_without_errors(
     """HUB-01: 템플릿에 synthetic 행을 채운 파일은 업로드 검증을 오류 없이 통과한다."""
     seed_master(test_engine)
     admin = admin_client(make_client, test_engine)
-    batch = upload_ok(admin, _filled_order_template(normal_rows()), file_name="원터치_수주.xlsx")
+    batch = upload_ok(admin, _filled_order_template(normal_rows()), file_name="가상_수주.xlsx")
     assert batch["sheet_name"] == "수주"
     assert (batch["total_rows"], batch["error_rows"]) == (30, 0)
 
@@ -184,7 +186,11 @@ def test_hub01_empty_order_template_is_no_data(
 
 def test_templates_cli_writes_one_file_per_dataset(tmp_path: Path) -> None:
     assert main(["--out", str(tmp_path)]) == 0
-    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(d.file_name for d in DATASETS)
+    company_name = load_profile(get_settings().company).display_name
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        f"{company_name}_{d.file_name}" for d in DATASETS
+    )
+    assert all(company_name not in d.file_name for d in DATASETS)
 
 
 @pytest.mark.parametrize("dataset", DATASETS, ids=lambda s: s.key)

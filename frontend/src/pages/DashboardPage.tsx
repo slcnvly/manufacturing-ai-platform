@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
-import type { DashboardData, DashboardTopEntry, DataEnvironment } from '../api/types'
+import type { DashboardData, DashboardTopEntry, DataKind } from '../api/types'
 import { useMe } from '../auth/context'
 
 const BAR = '#2a78d6'
@@ -43,20 +43,12 @@ function percent(part: number, total: number): string {
   return total === 0 ? '-' : `${((part * 100) / total).toFixed(1)}%`
 }
 
-function EnvironmentHeader({ environment, label }: { environment: DataEnvironment; label: string }) {
-  const text =
-    environment === 'synthetic'
-      ? '가상 데이터'
-      : environment === 'reference'
-        ? `참고 데이터${label ? `(${label})` : ''}`
-        : '원터치 실데이터'
+function EnvironmentHeader({ environment, label }: { environment: DataKind; label: string }) {
+  const kindText = environment === 'synthetic' ? '가상 데이터' : '실제 데이터'
+  const text = label ? `${label} · ${kindText}` : kindText
   const type = environment === 'synthetic' ? 'warning' : 'info'
   const note =
-    environment === 'synthetic'
-      ? '이 화면의 모든 숫자는 가상(synthetic) 데이터 집계이며 실제 업무 실적이 아닙니다.'
-      : environment === 'reference'
-        ? '외부 기업 참고자료 집계이며 납품 대상 실데이터가 아닙니다.'
-        : ''
+    environment === 'synthetic' ? '이 화면의 모든 숫자는 가상(synthetic) 데이터 집계이며 실제 업무 실적이 아닙니다.' : ''
   return (
     <Alert
       type={type}
@@ -426,10 +418,10 @@ export function DashboardPage() {
     queryKey: ['hub', 'dashboard'],
     queryFn: () => apiFetch<DashboardData>('/hub/dashboard'),
   })
-  const environment = dashboard.data?.data_environment ?? me.data_environment
+  const environment = dashboard.data?.data_kind ?? me.data_kind
   return (
     <Flex vertical gap={16}>
-      <EnvironmentHeader environment={environment} label={me.data_environment_label} />
+      <EnvironmentHeader environment={environment} label={me.company_name} />
       <Typography.Title level={4} style={{ margin: 0 }}>
         데이터시각화 — 현재 DB 데이터 집계
       </Typography.Title>

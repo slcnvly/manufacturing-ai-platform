@@ -101,7 +101,7 @@ def test_agt01_disabled_returns_503_and_other_features_work(admin: TestClient) -
         "enabled": False,
         "reason": "disabled",
         "model": None,
-        "data_environment": "synthetic",
+        "data_kind": "synthetic",
     }
     assert admin.get("/hub/sales-orders").status_code == 200
     assert admin.get("/mst/items").status_code == 200
@@ -114,7 +114,7 @@ def test_agt01_disabled_returns_503_and_other_features_work(admin: TestClient) -
         ({"openai_api_key": ""}, "no_key"),
         ({"openai_api_key": "   "}, "no_key"),
         ({"openai_model": ""}, "no_model"),
-        ({"agent_allowed_data_environments": "onetouch"}, "environment"),
+        ({"agent_allowed_data_environments": "real"}, "environment"),
     ],
 )
 def test_agt01_missing_key_model_or_environment_returns_503(

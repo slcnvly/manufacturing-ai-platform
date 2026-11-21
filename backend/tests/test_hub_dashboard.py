@@ -230,7 +230,7 @@ def test_hub03_dashboard_aggregates_for_price_role(
     response = client.get("/hub/dashboard")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["data_environment"] == "synthetic"
+    assert body["data_kind"] == "synthetic"
     assert body["prices_visible"] is True
 
     orders = body["orders"]
@@ -398,11 +398,11 @@ def test_hub03_dashboard_empty_db(make_client: MakeClient, test_engine: Engine) 
 def test_hub03_dashboard_reports_reference_environment(
     make_client: MakeClient, test_engine: Engine
 ) -> None:
-    """HUB-03: 응답의 데이터 환경은 설정값(DATA_ENVIRONMENT)을 따른다."""
+    """HUB-03: 응답의 데이터 종류는 설정값(DATA_KIND)을 따른다."""
     client = _client(make_client, test_engine, "admin1", "admin")
-    with override_settings(data_environment="reference"):
+    with override_settings(data_kind="real"):
         body = client.get("/hub/dashboard").json()
-    assert body["data_environment"] == "reference"
+    assert body["data_kind"] == "real"
 
 
 def test_hub03_dashboard_requires_login_and_is_read_only(

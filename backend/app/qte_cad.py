@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session, aliased
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.cad_features import FEATURE_BY_NAME, FEATURES
-from app.config import DataEnvironment, Settings, get_settings
+from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
     CadExtraction,
@@ -306,7 +306,7 @@ def upload_cad_file(
     db: Db,
     settings: Annotated[Settings, Depends(get_settings)],
     file: Annotated[UploadFile, File()],
-    data_source: Annotated[DataEnvironment, Form()],
+    data_source: Annotated[DataKind, Form()],
 ) -> CadFileOut:
     """도면 업로드 → 원본 저장 → 처리 작업 대기. 처리 결과는 상세 조회로 확인한다."""
     max_bytes = settings.cad_upload_max_file_bytes
@@ -318,7 +318,7 @@ def upload_cad_file(
     if declared is not None and declared.isdecimal():
         if int(declared) > max_bytes + MULTIPART_OVERHEAD_BYTES:
             raise too_large
-    if data_source != settings.data_environment:
+    if data_source != settings.data_kind:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ENV_MISMATCH_DETAIL)
     file_name = safe_file_name(file.filename)
     content = file.file.read(max_bytes + 1)

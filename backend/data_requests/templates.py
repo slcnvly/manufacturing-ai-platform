@@ -1,4 +1,4 @@
-"""원터치 데이터 요청 엑셀 템플릿 생성기.
+"""데이터 요청 엑셀 템플릿 생성기. 파일 이름 앞에 설정된 회사(COMPANY)의 표시 이름을 붙인다.
 
   python -m data_requests.templates --out .data-requests
 
@@ -18,6 +18,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from app.company import profile_for
+from app.config import get_settings
 from data_requests.specs import DATASETS, DatasetSpec
 
 EXAMPLE_SHEET = "작성예시"
@@ -43,7 +45,7 @@ EXAMPLE_NOTE = (
     "업로드·분석에 쓰지 않습니다. 실제 데이터는 첫 번째 입력 시트에 적어 주세요."
 )
 ASSUMED_NOTE = (
-    "이 템플릿의 헤더는 모두 [가정]이며 업로드 기능 개발 시 확정합니다(원터치 실제 양식 확인 후). "
+    "이 템플릿의 헤더는 모두 [가정]이며 업로드 기능 개발 시 확정합니다(실제 양식 확인 후). "
     "기존 양식이 있으면 이 템플릿 대신 기존 양식 그대로 보내 주셔도 됩니다."
 )
 
@@ -141,11 +143,15 @@ def build_template(spec: DatasetSpec) -> bytes:
     return buffer.getvalue()
 
 
-def write_templates(out_dir: Path) -> list[Path]:
+def template_file_name(spec: DatasetSpec, company_name: str) -> str:
+    return f"{company_name}_{spec.file_name}"
+
+
+def write_templates(out_dir: Path, company_name: str) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for spec in DATASETS:
-        path = out_dir / spec.file_name
+        path = out_dir / template_file_name(spec, company_name)
         path.write_bytes(build_template(spec))
         written.append(path)
     return written
@@ -155,7 +161,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m data_requests.templates")
     parser.add_argument("--out", type=Path, default=Path(".data-requests"))
     args = parser.parse_args(argv)
-    for path in write_templates(args.out):
+    company_name = profile_for(get_settings()).display_name
+    for path in write_templates(args.out, company_name):
         print(path)
     return 0
 

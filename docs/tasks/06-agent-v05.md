@@ -10,7 +10,7 @@
 - 일정 기준: 이번 주 PM 점검 전날까지 게이트 2가 끝나지 않으면 그 시점 상태를 보고하고 멈춘다. 서둘러 게이트 3으로 넘어가지 않는다.
 
 ## 1. 결정 변경 기록 (docs/decisions.md, "변경 전 → 변경 후 → 이유 → 출처")
-- 원터치 실데이터 AI 처리: 동의 전 열람 금지 → PM 승인으로 Claude Code 열람·분석, OpenAI API 전송 허용(출처: PM, 2026-11-10 사용자 전달). CLAUDE.md, docs/data-requests/README.md도 갱신. 원본은 계속 저장소 밖 ~/onetouch-data/에 두고 커밋하지 않는다. 실제 자료가 도착하면 승인 범위와 민감정보 여부를 다시 확인한다.
+- 원터치 실데이터 AI 처리: 동의 전 열람 금지 → PM 승인으로 Claude Code 열람·분석, OpenAI API 전송 허용(출처: PM, 2026-11-10 사용자 전달). CLAUDE.md, docs/onetouch/data-requests/README.md도 갱신. 원본은 계속 저장소 밖 ~/onetouch-data/에 두고 커밋하지 않는다. 실제 자료가 도착하면 승인 범위와 민감정보 여부를 다시 확인한다.
 - AI Agent: 설계만 → 구현 시작
 - 이번 Agent 평가와 시연에는 synthetic 데이터만 사용한다.
 

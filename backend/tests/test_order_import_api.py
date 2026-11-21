@@ -304,7 +304,7 @@ def test_hub01_master_data_of_other_source_rejected(
     make_client: Callable[[], TestClient], test_engine: Engine
 ) -> None:
     """출처 등급이 다른 기준정보는 참조하지 않는다(등급 혼합 금지)."""
-    seed_master(test_engine, data_source="onetouch")
+    seed_master(test_engine, data_source="real")
     admin = admin_client(make_client, test_engine)
     batch = upload_ok(admin, workbook_bytes(normal_rows(1)))
     fields = {f for f, _ in error_messages(admin, batch["id"])[2]}
@@ -438,19 +438,17 @@ def test_hub01_confirm_twice_and_cancel_confirmed_refused(admin: TestClient) -> 
 # ---------------------------------------------------------------- 출처 등급·권한
 
 
-def test_hub01_onetouch_rejected_in_synthetic_environment(
+def test_hub01_real_rejected_in_synthetic_environment(
     admin: TestClient, test_engine: Engine
 ) -> None:
-    response = upload(admin, case_normal(), data_source="onetouch")
+    response = upload(admin, case_normal(), data_source="real")
     assert response.status_code == 400
-    assert "원터치 실데이터" in response.json()["detail"]
+    assert "실제 데이터(real)" in response.json()["detail"]
     assert count(test_engine, "order_import_batches") == 0
 
 
-@pytest.mark.parametrize("data_source", ["reference", "", "real"])
-def test_hub01_data_source_must_be_synthetic_or_onetouch(
-    admin: TestClient, data_source: str
-) -> None:
+@pytest.mark.parametrize("data_source", ["reference", "onetouch", "", "production"])
+def test_hub01_data_source_must_be_synthetic_or_real(admin: TestClient, data_source: str) -> None:
     assert upload(admin, case_normal(), data_source=data_source).status_code == 422
 
 

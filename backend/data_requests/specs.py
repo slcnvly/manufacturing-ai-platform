@@ -1,9 +1,9 @@
-"""원터치 데이터 요청 템플릿 필드 정의 (CAD·수주·BOM·견적서).
+"""데이터 요청 템플릿 필드 정의 (CAD·수주·BOM·견적서).
 
 - 수주: 헤더·필수 여부·시트 이름을 HUB-01 업로드 검증의 상수(app.order_excel.COLUMNS,
   PREFERRED_SHEET_NAME)에서 가져온다. 템플릿과 업로드 기능이 어긋나지 않게 하기 위함이다.
 - CAD·BOM·견적서: 업로드 기능이 아직 없으므로 모든 헤더에 [가정]을 붙인다(업로드 기능 개발 시 확정).
-- 예시 행은 모두 synthetic(가상)이며 실제 원터치 데이터가 아니다.
+- 예시 행은 모두 synthetic(가상)이며 실제 회사 데이터가 아니다.
 """
 
 from dataclasses import dataclass
@@ -29,7 +29,7 @@ class FieldSpec:
     example: str
     # 누락 시 기능 영향
     impact: str
-    # 원터치에 확인할 업무 규칙
+    # 회사에 확인할 업무 규칙
     rule: str
     # [가정] 또는 [확인]
     mark: str
@@ -41,6 +41,7 @@ class FieldSpec:
 class DatasetSpec:
     key: str
     title: str
+    # 회사 이름을 뺀 파일 이름. 생성할 때 회사 표시 이름을 앞에 붙인다(templates.py).
     file_name: str
     input_sheet: str
     # 업로드 기능이 있어 헤더가 코드 상수와 일치해야 하는지(수주만 True)
@@ -197,7 +198,7 @@ def _order_fields() -> tuple[FieldSpec, ...]:
 ORDERS = DatasetSpec(
     key="orders",
     title="수주",
-    file_name="원터치_데이터요청_수주.xlsx",
+    file_name="데이터요청_수주.xlsx",
     input_sheet=PREFERRED_SHEET_NAME,
     upload_ready=True,
     purpose="HUB-01 수주 업로드, HUB-02 조회, 견적 정확도·납기 예측의 정답 데이터",
@@ -231,7 +232,7 @@ def _f(
 BOM = DatasetSpec(
     key="bom",
     title="BOM",
-    file_name="원터치_데이터요청_BOM.xlsx",
+    file_name="데이터요청_BOM.xlsx",
     input_sheet="BOM",
     upload_ready=False,
     purpose="QTE-04 BOM 자동생성 규칙과 정확도 측정(PERF-03), 견적 재료비 계산의 근거",
@@ -400,7 +401,7 @@ BOM = DatasetSpec(
 QUOTES = DatasetSpec(
     key="quotes",
     title="견적서",
-    file_name="원터치_데이터요청_견적서.xlsx",
+    file_name="데이터요청_견적서.xlsx",
     input_sheet="견적",
     upload_ready=False,
     purpose="QTE-03 견적자동산출 기준선·QTE-05 ML 학습·QTE-06 영향요인 분석·PERF-02 견적 정확도",
@@ -595,7 +596,7 @@ QUOTES = DatasetSpec(
 CAD = DatasetSpec(
     key="cad",
     title="CAD 도면",
-    file_name="원터치_데이터요청_CAD도면목록.xlsx",
+    file_name="데이터요청_CAD도면목록.xlsx",
     input_sheet="도면목록",
     upload_ready=False,
     purpose=(
@@ -732,7 +733,7 @@ CAD = DatasetSpec(
 PROCESSES = DatasetSpec(
     key="processes",
     title="공정",
-    file_name="원터치_데이터요청_공정.xlsx",
+    file_name="데이터요청_공정.xlsx",
     input_sheet="공정",
     upload_ready=False,
     purpose=(
@@ -836,7 +837,7 @@ def _spec(
     return DatasetSpec(
         key=key,
         title=title,
-        file_name=f"원터치_데이터요청_{title.replace(' ', '')}.xlsx",
+        file_name=f"데이터요청_{title.replace(' ', '')}.xlsx",
         input_sheet=sheet,
         upload_ready=False,
         purpose=purpose,

@@ -429,8 +429,8 @@ def _template_id(engine: Engine) -> int:
 
 
 def test_qte04_seed_formulas_synthetic_only(test_engine: Engine) -> None:
-    """QTE-04: 가상 산식 채우기는 synthetic 환경에서만(reference DB에 가상 값을 넣지 않음)."""
-    reference = get_settings().model_copy(update={"data_environment": "reference"})
+    """QTE-04: 가상 산식 채우기는 synthetic 환경에서만(실제 데이터 DB에 가상 값을 넣지 않음)."""
+    reference = get_settings().model_copy(update={"data_kind": "real"})
     with Session(test_engine) as db, pytest.raises(ValueError, match="synthetic"):
         seed_formulas(db, reference)
 

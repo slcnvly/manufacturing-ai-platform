@@ -1,5 +1,10 @@
 # PM 미팅 시연 순서표 (QTE 수주견적AI관리, 약 15분)
 
+> 2026-11-21 갱신: 환경 전환 명령과 화면 문구를 회사 × 데이터 종류 구조에 맞췄다. 아래 "reference"는 경동 실제 데이터 환경(`deploy/kyungdong/real.env`),
+> "synthetic"은 경동 가상 데이터 환경(`.env` 기본)이다. Agent 질문 S9·S10의 수주 데이터는 지금 원터치 가상 DB에만 있다
+> (경동 가상 DB에는 수주가 없다 — 경동 수주 재구성 전까지 Agent 시연은 원터치 가상 환경에서 한다).
+> R9의 빠진 입력값은 공정 대응표 적용으로 27건 → 26건이다(docs/kyungdong/decisions-for-pm.md 7-2).
+
 그대로 따라 하는 순서표다. 각 줄: **할 일 → 화면에 보여야 하는 것 → 말할 문장**.
 실제 도면 파일명·경동 값은 저장소에 넣지 않으므로 "시연 도면 1·2·3"으로 쓴다. 실제 파일명과 화면 목록 번호는
 저장소 밖 메모 `~/demo-rehearsal/demo-drawings.md`에 있다(2026-11-13 리허설 결과).
@@ -15,11 +20,11 @@ DB가 바뀌므로, 시연 중에는 다른 터미널에서 compose 명령을 �
 ```bash
 cd ~/projects/manufacturing-ai-platform
 docker compose ps                                  # db, db-test, backend, frontend가 Up
-# reference로 전환(리허설 실측 약 30초). reference DB는 이미 최신 migration(0010)이라 이번에는 백업 불필요.
+# 실제 데이터 환경으로 전환(리허설 실측 약 30초).
 # 새 커밋을 받아 migration이 생겼다면 README "데이터 환경 전환"의 pg_dump 백업을 먼저 한다.
-export DATA_ENVIRONMENT=reference DB_VOLUME=pgdata_reference POSTGRES_DB=app_reference REFERENCE_DATA_LABEL=경동글로벌텍
+set -a; . deploy/kyungdong/real.env; set +a
 docker compose --profile cad up -d --force-recreate db backend cad-worker
-docker compose logs backend --since 2m | grep "DB 환경 표식"          # "확인: reference"
+docker compose logs backend --since 2m | grep "DB 표식"               # "DB 표식 확인: kyungdong / real"
 docker compose --profile cad logs cad-worker --since 2m | grep started  # "cad worker started"
 ```
 
@@ -39,7 +44,7 @@ docker compose exec backend python -m app.cli create-admin --login-id <아이디
 
 | # | 할 일 | 보여야 하는 것 | 말할 문장 |
 |---|---|---|---|
-| R1 | 화면 상단 확인 | "참고 데이터(경동글로벌텍)" | 지금부터는 경동글로벌텍이 준 실제 도면과 양식입니다. 납품 대상 데이터가 아니라 개발 기준 자료입니다. |
+| R1 | 화면 상단 확인 | "경동글로벌텍 · 실제 데이터 환경" | 지금부터는 경동글로벌텍이 준 실제 도면과 양식입니다. |
 | R2 | 수주견적AI관리 → CAD도면분석 | 도면 목록에 시연 도면 1·2·3이 "완료" | 실제 DWG를 올리면 cad-worker가 DXF로 변환하고 글자·선·치수를 읽습니다. |
 | R3 | "파일 선택" → 실시간 업로드용 도면(메모 참고) | "대기" → "처리 중" → 약 10초 뒤 "완료" | 새 도면 세트 1,316개 중 1,291개를 같은 방식으로 처리했습니다(실패 원인은 마지막에). |
 | R4 | 시연 도면 1 행 클릭 → 객체 인식 결과 관리 | 미리보기(SVG), 경고 "형상 없는 기성 부품 심볼 2개" | 볼트·플랜지 같은 기성 부품은 원본 프로그램 내부 자료라 형상이 없어서, 위치에 원과 이름만 표시합니다. |
@@ -53,9 +58,9 @@ docker compose exec backend python -m app.cli create-admin --login-id <아이디
 ## 2. 환경 전환 (약 30초)
 
 ```bash
-unset DATA_ENVIRONMENT DB_VOLUME POSTGRES_DB REFERENCE_DATA_LABEL
+unset COMPANY DATA_KIND DB_VOLUME POSTGRES_DB
 docker compose --profile cad up -d --force-recreate db backend cad-worker
-docker compose logs backend --since 2m | grep "DB 환경 표식"          # "확인: synthetic"
+docker compose logs backend --since 2m | grep "DB 표식"               # "DB 표식 확인: kyungdong / synthetic"
 ```
 브라우저를 새로 고치고 synthetic 계정으로 다시 로그인한다(세션은 DB마다 따로다).
 
@@ -65,7 +70,7 @@ docker compose logs backend --since 2m | grep "DB 환경 표식"          # "확
 
 | # | 할 일 | 보여야 하는 것 | 말할 문장 |
 |---|---|---|---|
-| S1 | 상단 확인 | "가상 데이터 환경" | 여기부터는 가상 데이터입니다. 실제 성능이 아닙니다. |
+| S1 | 상단 확인 | "경동글로벌텍 · 가상 데이터 환경 — …" | 여기부터는 가상 데이터입니다. 실제 성능이 아닙니다. |
 | S2 | CAD도면분석 → VD-0001 → 객체 인식 결과 관리 | 도면번호 VD-0001(블록 속성, 높음), D 1100·H 1400·t 6 확정 | 가상 압력용기 도면입니다. 치수를 바꿀 수 있게 만들었습니다. |
 | S3 | **VD-0002**의 모델 코드 | 확정값 VM-R1000 | (주의) VD-0002는 가상 매핑 때문에 VM-T500이 제안됩니다. **VM-R1000으로 바꿔 확정**해야 BOM이 만들어집니다(리허설에서 확정 완료). |
 | S4 | BOM자동생성 → VD-0001 | 동체 판재 **2장**(산식 `ceil(pi*D*H/(plate_width*plate_length))`), 경판 "산식 없음, 기준 수량 사용", 중량·밀도 [가정] | 도면 치수로 BOM 수량을 계산합니다. 원문 산식은 참고로만 보입니다. |
@@ -96,7 +101,7 @@ docker compose logs backend --since 2m | grep "DB 환경 표식"          # "확
 
 | 상황 | 증상 | 대처 |
 |---|---|---|
-| 환경 전환 실패 | backend가 "DB 환경 불일치로 기동 중단" / 화면이 안 열림 | 같은 터미널에서 `echo $DATA_ENVIRONMENT $DB_VOLUME $POSTGRES_DB`로 네 값 확인 → 다시 `export …` 또는 `unset …` 후 같은 `up -d --force-recreate db backend cad-worker`. `docker compose logs backend --tail 20` |
+| 환경 전환 실패 | backend가 "DB 표식 불일치로 기동 중단" / 화면이 안 열림 | 같은 터미널에서 `echo $COMPANY $DATA_KIND $DB_VOLUME $POSTGRES_DB`로 네 값 확인 → 다시 `set -a; . deploy/kyungdong/real.env; set +a` 또는 `unset …` 후 같은 `up -d --force-recreate db backend cad-worker`. `docker compose logs backend --tail 20` |
 | cad-worker가 안 뜸 | 업로드 후 계속 "대기" | `docker compose --profile cad ps cad-worker` → 없으면 `docker compose --profile cad up -d cad-worker`(같은 터미널). 로그에 "DB 환경 불일치"면 위 환경 전환부터. 그래도 안 되면 이미 처리된 시연 도면 1·2·3으로 진행(R3 건너뜀) |
 | 도면 처리가 오래 걸림 | "처리 중"이 1분 넘음 | 기다리지 말고 이미 처리된 시연 도면으로 넘어간다. 추출 상한은 120초이고, 넘으면 "추출 시간 초과"로 실패 처리된다(초대형 도면 미지원 설명) |
 | 로그인 만료 | 갑자기 로그인 화면 | 30분 무동작 만료. 다시 로그인하면 같은 화면으로 돌아온다(데이터는 그대로) |

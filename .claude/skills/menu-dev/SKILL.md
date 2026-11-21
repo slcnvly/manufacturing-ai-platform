@@ -11,7 +11,7 @@ arguments: [req_id, mode, change]
 
 전체 인자: $ARGUMENTS
 
-이 절차는 CLAUDE.md와 docs/requirements.md를 전제로 한다. 하위 Agent는 만들지 않는다.
+이 절차는 CLAUDE.md와 docs/onetouch/requirements.md를 전제로 한다. 하위 Agent는 만들지 않는다.
 **각 단계의 통과 조건을 실제로 실행해 확인한 뒤에만 다음 단계로 간다.** 실패하면 그 단계에서 고치고,
 고칠 수 없으면 멈추고 보고한다. 실행하지 않은 검사를 통과했다고 쓰지 않는다.
 
@@ -39,7 +39,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD
 
 다음을 표로 정리해 사용자에게 보여준다. 모르는 값은 [가정] 또는 [확인 필요]로 표시하고, 업무 해석에 영향을 주면 멈추고 결정을 요청한다.
 
-- ID, 상위 메뉴, 기능명, V1 수준(A/B/C), 현재 상태 — docs/requirements.md
+- ID, 상위 메뉴, 기능명, V1 수준(A/B/C), 현재 상태 — docs/onetouch/requirements.md
 - 역할·권한 — backend/app/permissions.py의 PERMISSIONS(메뉴 코드 = ID 앞 3글자). 읽기/쓰기 역할 목록
 - 입력·출력(API, 화면), 데이터 출처 등급(synthetic/reference/onetouch)
 - 완료 조건(이번 작업에서 "V0.5 시연 가능" 또는 "V1 완료"로 표시할 수 있는 기준)
@@ -97,7 +97,7 @@ TestClient(실제 PostgreSQL 테스트 DB)로 다음을 모두 테스트한다.
 
 ## 6. 데이터 요구 도출
 
-이 메뉴가 쓰는 필드를 docs/data-requirements/<데이터명>.md 에 추가·갱신한다. 필드마다:
+이 메뉴가 쓰는 필드를 docs/onetouch/data-requirements/<데이터명>.md 에 추가·갱신한다. 필드마다:
 이름, 유형, 필수 여부, 단위, 검증 규칙, 연결 키, 그리고 **[synthetic 가정]** 또는 **[원터치 확인]** 표시.
 원터치에 확인할 질문을 함께 적는다.
 
@@ -110,14 +110,14 @@ TestClient(실제 PostgreSQL 테스트 DB)로 다음을 모두 테스트한다.
 
 - 필드 이름·필수 여부·유형은 이 메뉴의 업로드·검증 코드 상수에서 가져온다(따로 적지 않는다).
 - 예시 행은 synthetic 값만 쓴다. 실제 회사 값·파일명은 넣지 않는다.
-- 필드 표가 있는 요청 문서(docs/data-requests/)를 생성 결과와 맞춘다.
+- 필드 표가 있는 요청 문서(docs/onetouch/data-requests/)를 생성 결과와 맞춘다.
 - 이 메뉴가 회사 데이터를 새로 요구하지 않으면 "요청 템플릿 변경 없음"과 이유를 완료 보고에 적는다.
 
-통과 조건: `python -m data_requests.check_docs --docs ../docs/data-requests` 통과, 템플릿 생성 테스트 통과.
+통과 조건: `python -m data_requests.check_docs --docs ../docs/onetouch/data-requests` 통과, 템플릿 생성 테스트 통과.
 
 ## 8. 완료 보고
 
-다음을 보고하고 요구사항 문서(경동 docs/kyungdong/requirements.md, 원터치 docs/requirements.md) 상태를 갱신한다(상태 값 정의를 따른다. 테스트로 입증되지 않으면 완료로 표시하지 않음).
+다음을 보고하고 요구사항 문서(경동 docs/kyungdong/requirements.md, 원터치 docs/onetouch/requirements.md) 상태를 갱신한다(상태 값 정의를 따른다. 테스트로 입증되지 않으면 완료로 표시하지 않음).
 
 - 요구사항 ID, 변경 파일
 - 실제 동작 범위와 동작하지 않는 범위

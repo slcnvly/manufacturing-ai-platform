@@ -1018,7 +1018,7 @@ def _run_command(args: argparse.Namespace, engine: Engine) -> int:
             "agent_hourly_questions_per_user": 1000,
         }
     )
-    if settings.data_environment != "synthetic":
+    if settings.data_kind != "synthetic":
         print("평가는 synthetic 환경에서만 실행합니다.", file=sys.stderr)
         return 2
     client = OpenAIModelClient(key)
@@ -1055,7 +1055,7 @@ def _run_command(args: argparse.Namespace, engine: Engine) -> int:
             break
     finished = datetime.now(UTC)
     report = {
-        "note": "가상(synthetic) 데이터 기준 평가. 실제 원터치 업무 성능이 아니다.",
+        "note": "가상(synthetic) 데이터 기준 평가. 실제 업무 성능이 아니다.",
         "model": args.model,
         "started_at_utc": started.isoformat(),
         "finished_at_utc": finished.isoformat(),

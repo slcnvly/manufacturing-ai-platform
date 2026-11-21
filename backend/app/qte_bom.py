@@ -5,7 +5,7 @@ BOM
   없으면 상태 no_template("템플릿 없음").
 - 수량: 템플릿 상세의 시스템용 산식(app/qte_formula.py).
   비면 기준 수량 + "산식 없음, 기준 수량 사용".
-  경동 원문 산식(quantity_formula)은 참고 메모로만 보여주고 계산에 쓰지 않는다.
+  양식 원문 산식(quantity_formula)은 참고 메모로만 보여주고 계산에 쓰지 않는다.
 - 중량: 부피 산식(mm³) × 재질별 밀도(g/cm³, 설정) → kg.
   kg = mm³ × g/cm³ ÷ 1,000,000.
 
@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.company import process_map, profile_for, resolve_process
 from app.config import Settings
 from app.models import (
     BomTemplate,
@@ -377,13 +378,34 @@ def _material_line(
     return out
 
 
+def _process_label(settings: Settings, process: Process) -> str:
+    """공정 이름. 회사 표준 공정에 대응되면 "양식 공정 → 표준 공정(코드)"로 보여준다."""
+    standard = resolve_process(settings, process.process_code).standard
+    if standard is None:
+        return process.process_name
+    return f"{process.process_name} → {standard.name}({standard.code})"
+
+
+def _unmapped_process_line(process: Process) -> dict[str, Any]:
+    """회사 표준 공정에 대응되지 않는 공정. 0원으로 넘기지 않고 빠진 입력값으로 남긴다."""
+    return {
+        "kind": "labor",
+        "target_code": process.process_code,
+        "description": f"공정 · {process.process_name} (표준 공정 대응 없음)"[:200],
+        "missing": [
+            f"빠진 입력값: 공정 대응 없음({process.process_code} {process.process_name}). "
+            "회사 표준 공정에 대응되지 않아 계산하지 않았습니다(현업 확인 필요)."
+        ],
+    }
+
+
 def _labor_line(
     db: Session, settings: Settings, process: Process, data_source: str, on: date
 ) -> dict[str, Any]:
     out: dict[str, Any] = {
         "kind": "labor",
         "target_code": process.process_code,
-        "description": f"임률 · {process.process_name}"[:200],
+        "description": f"임률 · {_process_label(settings, process)}"[:200],
         "missing": [],
     }
     hours = process.standard_hours
@@ -409,9 +431,15 @@ def _labor_line(
 
 
 def outsourced_process_codes(settings: Settings) -> frozenset[str]:
-    return frozenset(
-        c.strip() for c in settings.qte_outsourced_process_codes.split(",") if c.strip()
-    )
+    """외주로 계산할 양식 공정코드: 설정값 + 회사 표준 공정의 외주 공정에 대응되는 공정코드."""
+    by_setting = {c.strip() for c in settings.qte_outsourced_process_codes.split(",") if c.strip()}
+    outsourced_standard = {p.code for p in profile_for(settings).standard_processes if p.outsourced}
+    by_profile = {
+        form_code
+        for form_code, standard_code in process_map(settings).items()
+        if standard_code in outsourced_standard
+    }
+    return frozenset(by_setting | by_profile)
 
 
 # 외주 단가 단위: 제품 1대당 1회로 보는 단위 [가정]
@@ -453,7 +481,7 @@ def _outsource_lines(
         row: dict[str, Any] = {
             "kind": "outsource",
             "target_code": process.process_code,
-            "description": f"외주 가공 · {process.process_name}"[:200],
+            "description": f"외주 가공 · {_process_label(settings, process)}"[:200],
             "missing": [],
             "notes": [],
         }
@@ -501,14 +529,18 @@ def _quote(
         else []
     )
     outsourced = outsourced_process_codes(settings)
-    rows += [
-        _labor_line(db, settings, p, source, on)
-        for p in processes
-        if p.process_code not in outsourced
+    # 회사 표준 공정에 대응되지 않는 공정은 임률·외주 어느 쪽으로도 계산하지 않는다(빠진 입력값).
+    unmapped = [
+        p for p in processes if resolve_process(settings, p.process_code).status == "unmapped"
     ]
+    mapped = [p for p in processes if p not in unmapped]
+    rows += [
+        _labor_line(db, settings, p, source, on) for p in mapped if p.process_code not in outsourced
+    ]
+    rows += [_unmapped_process_line(p) for p in unmapped]
     if lines:
         rows += _outsource_lines(
-            db, settings, [p for p in processes if p.process_code in outsourced], source, on
+            db, settings, [p for p in mapped if p.process_code in outsourced], source, on
         )
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
@@ -570,4 +602,11 @@ def settings_snapshot(settings: Settings) -> dict[str, Any]:
         "labor_hours_per_day": str(settings.qte_labor_hours_per_day),
         "material_densities": settings.qte_material_densities,
         "formula_constants": settings.qte_formula_constants,
+        "outsourced_process_codes": sorted(outsourced_process_codes(settings)),
+        # 회사 표준 공정이 있을 때만: 계산에 쓴 양식 공정코드 → 표준 공정 대응표
+        **(
+            {"process_map": process_map(settings)}
+            if profile_for(settings).standard_processes
+            else {}
+        ),
     }

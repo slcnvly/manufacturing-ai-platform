@@ -2,7 +2,7 @@
 
 "브라우저 → Vite 개발 서버 → FastAPI → PostgreSQL(pgvector)" 구성입니다.
 현재 구현: 로그인·세션, 역할별 권한, 사용자 관리(ADM-01), 감사 로그(ADM-02), 45개 메뉴 골격(나머지 43개는 "준비 중").
-업무 기능은 아직 없습니다. 요구사항은 `docs/requirements.md`를 기준으로 합니다.
+업무 기능은 아직 없습니다. 요구사항은 `docs/onetouch/requirements.md`를 기준으로 합니다.
 
 ## 필요한 도구
 
@@ -61,10 +61,10 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
 - 로그인하면 HttpOnly 세션 쿠키가 발급됩니다. 유휴 만료(`SESSION_IDLE_TIMEOUT_MINUTES`)와
   절대 만료(`SESSION_ABSOLUTE_TIMEOUT_HOURS`, 활동해도 연장되지 않음)가 있습니다.
 - 역할: admin, estimator(영업·견적), production(생산·품질), logistics(입고·출하), viewer.
-  권한표는 `backend/app/permissions.py` 한 파일에 있습니다(원터치 조직 확인 전 임시값).
+  권한표는 `backend/app/permissions.py` 한 파일에 있습니다(실제 조직 확인 전 임시값).
 - 메뉴 숨김은 편의 기능이며 권한 검사는 백엔드가 합니다.
-- 화면 상단에는 데이터 환경(`DATA_ENVIRONMENT`, 현재 synthetic = "가상 데이터 환경")이 항상 표시됩니다.
-- 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/requirements.md` 기능 표와
+- 화면 상단에는 회사 이름과 데이터 종류(`COMPANY`, `DATA_KIND`. 가상이면 "가상 데이터 환경")가 항상 표시됩니다.
+- 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/onetouch/requirements.md` 기능 표와
   ID·상위 메뉴·기능명이 다르면 CI의 동기화 검사가 실패합니다.
 
 ## 포트: 컨테이너 내부 수신 주소와 호스트 바인딩
@@ -80,7 +80,7 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
 - `.env` 값에 `$`가 있으면 Compose가 변수로 해석합니다. `$`를 쓰려면 `$$`로 쓰세요.
 - 비밀번호는 DB 접속 URL 안에 들어갑니다. 특수문자(`@ : / % #` 등)가 있으면 퍼센트 인코딩이 필요합니다. `.env.example`의 개발용 더미 비밀번호는 영문과 숫자만 사용합니다.
 - `.env`는 커밋하지 않습니다(`.gitignore`에 포함).
-- 예전에 만든 `.env`에는 T2에서 추가된 값(`DATA_ENVIRONMENT`, `ALLOWED_ORIGINS`, `SESSION_*`, `API_DOCS_ENABLED`)이 없어서
+- 예전에 만든 `.env`에는 나중에 추가된 값(`COMPANY`, `DATA_KIND`, `DB_VOLUME`, `ALLOWED_ORIGINS`, `SESSION_*`, `API_DOCS_ENABLED`)이 없어서
   `... is required` 오류가 납니다. `.env.example`의 해당 줄을 `.env`에 추가하세요.
 - `SESSION_COOKIE_SECURE`(코드 기본값 true)와 `API_DOCS_ENABLED`(코드 기본값 false)는 `.env.example`에서만
   로컬 http 개발용으로 각각 false/true입니다. 다른 환경에서는 그대로 복사하지 마세요.
@@ -101,7 +101,7 @@ docker compose start db    # backend 재시작 없이 /api/health → 200
 ## V0.5 수주 흐름 synthetic(가상) 데이터로 확인하기 (MST-03, HUB-01, HUB-02)
 
 ```bash
-# 가상 품목 5건·거래처 3건을 개발 DB에 등록(DATA_ENVIRONMENT=synthetic에서만, 이미 있으면 건너뜀)
+# 가상 품목 5건·거래처 3건을 개발 DB에 등록(DATA_KIND=synthetic에서만, 이미 있으면 건너뜀)
 docker compose exec backend python -m simulator.orders seed-master
 # 정상·오류 사례 엑셀 16개를 backend/.synthetic/orders/ 에 생성(커밋하지 않음, 고정 시드)
 docker compose exec backend python -m simulator.orders write-files --out .synthetic/orders
@@ -110,37 +110,58 @@ docker compose exec backend python -m simulator.orders write-files --out .synthe
 개발 DB에 이미 확정한 수주와 수주번호가 겹치면 `--key-prefix DEMO1-`처럼 접두어를 바꿔 생성하세요.
 V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-script.md)에 있습니다.
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
-[docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
+[docs/onetouch/data-requirements/sales-orders.md](docs/onetouch/data-requirements/sales-orders.md)를 보세요.
 
 ## 데이터 환경 전환과 기초데이터 양식 업로드 (KD-1, HUB-01)
 
-데이터 환경마다 개발 DB 볼륨이 따로 있습니다. DB에는 첫 기동 때 환경 표식이 기록되고,
-`DATA_ENVIRONMENT`와 표식이 다르면 backend가 기동하지 않습니다(`DB 환경 불일치로 기동 중단`).
+데이터 환경은 **회사 × 데이터 종류**입니다. 환경마다 DB(볼륨)가 따로 있고, 한 DB에는 한 회사의 한 종류 데이터만 있습니다.
 
-| 환경 | `.env` 값 |
-|---|---|
-| synthetic(기본) | `DATA_ENVIRONMENT=synthetic`, `DB_VOLUME=pgdata`, `POSTGRES_DB=app` |
-| reference(외부 기업 참고자료) | `DATA_ENVIRONMENT=reference`, `DB_VOLUME=pgdata_reference`, `POSTGRES_DB=app_reference`, `REFERENCE_DATA_LABEL=<자료 출처 이름>` |
+| 환경 | 환경 파일 | `COMPANY` / `DATA_KIND` | DB 이름 / 볼륨 |
+|---|---|---|---|
+| 경동 가상(`.env` 기본) | `deploy/kyungdong/synthetic.env` | kyungdong / synthetic | `app_kd_synthetic` / `pgdata_kd_synthetic` |
+| 경동 실제 | `deploy/kyungdong/real.env` | kyungdong / real | `app_kd_real` / `pgdata_kd_real` |
+| 원터치 가상 | `deploy/onetouch/synthetic.env` | onetouch / synthetic | `app_ot_synthetic` / `pgdata_ot_synthetic` |
+| 원터치 실제 | `deploy/onetouch/real.env` | onetouch / real | `app_ot_real` / `pgdata_ot_real`(실데이터 도착 시 생성) |
+
+DB에는 표식(회사, 종류)이 한 행 있습니다. backend는 기동할 때 이 순서로 확인합니다.
+
+1. **사전 검사**(`python -m app.cli check-data-environment --before-migration`): 설정(`COMPANY`, `DATA_KIND`)과 표식이 다르면
+   **migration도 하지 않고** 기동을 거부합니다(`DB 표식 불일치로 기동 중단(migration 하지 않음)`).
+2. `alembic upgrade head`
+3. 표식 확인(없으면 생성). 회사 표식이 비어 있는 이전 가상 DB는 `python -m app.cli claim-company`를 한 번 실행해야 기동됩니다.
+
+**전환은 `.env`를 고치지 않고 같은 터미널의 환경변수로 합니다**(다른 터미널에서 compose를 실행하면 `.env`의 기본 환경으로 바뀝니다).
 
 ```bash
-# reference로 전환할 때: backend를 띄우기 전에 백업한다(backend는 기동할 때 migration을 적용한다)
-docker compose stop backend cad-worker
-docker compose up -d --force-recreate db                  # .env가 reference 값인 상태
-mkdir -p ~/backups/reference && chmod 700 ~/backups ~/backups/reference
-f=~/backups/reference/app_reference_$(date +%Y%m%d_%H%M%S).dump
+# 예: 경동 실제 데이터 환경으로 전환
+set -a; . deploy/kyungdong/real.env; set +a
+docker compose --profile cad stop backend cad-worker
+docker compose up -d --force-recreate db
+# 실제 데이터 DB는 backend를 띄우기 전에 백업한다(backend는 기동할 때 migration을 적용한다)
+mkdir -p ~/backups/kyungdong && chmod 700 ~/backups ~/backups/kyungdong
+f=~/backups/kyungdong/${POSTGRES_DB}_$(date +%Y%m%d_%H%M%S).dump
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f" && chmod 600 "$f"
 docker compose exec -T db pg_restore -l < "$f" | grep -c "TABLE DATA"   # 0보다 크면 백업 정상
-# .env를 바꾼 뒤 DB와 backend를 다시 만든다(데이터는 각 볼륨에 남는다)
-docker compose up -d --force-recreate db backend
-# reference DB에는 사용자가 없으므로 처음 한 번 관리자를 만든다
+docker compose --profile cad up -d --force-recreate backend cad-worker
+docker compose logs backend --since 2m | grep "DB 표식"                  # "DB 표식 확인: kyungdong / real"
+
+# 기본 환경(.env)으로 돌아가기
+unset COMPANY DATA_KIND DB_VOLUME POSTGRES_DB
+docker compose --profile cad up -d --force-recreate db backend cad-worker
+
+# 새 DB에는 사용자가 없으므로 처음 한 번 관리자를 만든다
 docker compose exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>
 ```
 
-- **reference DB에 migration을 적용하기 전에는 반드시 `pg_dump` 백업을 먼저 만든다**(저장소 밖 `~/backups/reference/`, 날짜·시각 붙은 파일). backend가 기동할 때 migration을 자동 적용하므로 reference로 전환할 때마다 backend보다 먼저 백업한다. 백업 파일은 커밋하지 않는다(저장소 밖). 복원(`pg_restore --clean`)은 기존 데이터를 덮어쓰므로 사용자 확인 후에만 한다.
+- **실제 데이터 DB(`DATA_KIND=real`)에 migration을 적용하기 전에는 반드시 `pg_dump` 백업을 먼저 만든다**(저장소 밖 `~/backups/<회사>/`, 날짜·시각 붙은 파일). 백업 파일은 커밋하지 않는다. 복원(`pg_restore --clean`)은 기존 데이터를 덮어쓰므로 사용자 확인 후에만 한다.
+- `docker compose down -v`는 쓰지 않습니다(모든 환경의 볼륨이 지워집니다). 한 회사의 자료를 폐기할 때는 그 회사 볼륨만 지웁니다.
+- 2026-11-21 이전 구조의 볼륨 `pgdata`(→ `pgdata_ot_synthetic`로 복원), `pgdata_reference`(→ `pgdata_kd_real`로 복원)는 보관 중입니다. 정리는 확인 뒤에만 합니다.
+- 화면 상단에는 회사 이름(회사 프로필 `backend/app/companies/<회사>/profile.py`)과 데이터 종류가 항상 표시됩니다.
 - 화면: 데이터허브관리 → 데이터통합관리 → "기초데이터 양식 업로드" 탭. 시트별 오류·경고를 보고 시트를 골라 확정합니다.
-  오류 행 제외 확정은 reference 환경에서만 됩니다.
+  오류 행 제외 확정은 실제 데이터(real) 환경에서만 됩니다.
 - 원본 양식 파일은 저장하지 않습니다(SHA-256만). 담당자 연락처·이메일, 02 사용자 시트는 읽지 않습니다.
-- reference 데이터를 지우려면 `pgdata_reference` 볼륨만 삭제합니다(synthetic DB에는 영향 없음).
+- 공정: 회사 프로필에 표준 공정이 있으면 양식의 공정코드는 대응표(프로필 기본값 + `COMPANY_PROCESS_MAP`)를 거쳐 원가에 쓰입니다.
+  대응이 없는 공정은 0원으로 계산하지 않고 "빠진 입력값"으로 표시됩니다.
 
 ## CAD 도면 처리 (QTE-01, QTE-02)
 
@@ -180,7 +201,7 @@ docker compose logs -f cad-worker                       # "cad worker started"
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 
-요청 문서와 연결 키, 미확보 데이터 목록은 [docs/data-requests/README.md](docs/data-requests/README.md)를 보세요.
+요청 문서와 연결 키, 미확보 데이터 목록은 [docs/onetouch/data-requests/README.md](docs/onetouch/data-requests/README.md)를 보세요.
 
 ## 테스트, 린트, 타입 검사
 
@@ -203,12 +224,12 @@ docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$PWD":/repo:ro -w /repo python:3.12-slim \
   sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_features_sync.py'
 
-# 문서-정의 일치 검사: docs/data-requests/ 필드 표가 backend/data_requests/specs.py 생성 결과와 같은지
+# 문서-정의 일치 검사: docs/onetouch/data-requests/ 필드 표가 backend/data_requests/specs.py 생성 결과와 같은지
 docker compose run --rm --no-deps -v "$PWD/docs:/docs:ro" backend \
-  python -m data_requests.check_docs --docs /docs/data-requests
+  python -m data_requests.check_docs --docs /docs/onetouch/data-requests
 # specs.py를 바꾼 뒤 문서 표를 다시 생성할 때(:ro 없이 연결)
 docker compose run --rm --no-deps -v "$PWD/docs:/docs" backend \
-  python -m data_requests.check_docs --docs /docs/data-requests --write
+  python -m data_requests.check_docs --docs /docs/onetouch/data-requests --write
 ```
 
 테스트 안전장치: `TEST_DATABASE_URL`이 비어 있거나, DB 이름이 `_test`로 끝나지 않거나, `DATABASE_URL`과 같은 DB(호스트·포트·DB 이름)를 가리키면 pytest는 DB에 접속하기 전에 중단합니다.

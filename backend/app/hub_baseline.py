@@ -66,7 +66,7 @@ BATCH_NOT_FOUND_DETAIL = "업로드 배치를 찾을 수 없습니다."
 NOT_PREVIEW_DETAIL = "미리보기 상태인 배치·시트만 확정하거나 취소할 수 있습니다."
 UNKNOWN_SHEET_DETAIL = "이 배치에 없는 시트입니다."
 EXCLUDE_NOT_ALLOWED_DETAIL = (
-    "오류 행 제외 확정은 참고 데이터(reference) 환경의 양식 업로드에만 쓸 수 있습니다."
+    "오류 행 제외 확정은 실제 데이터(real) 환경의 양식 업로드에만 쓸 수 있습니다."
 )
 ENV_MISMATCH_DETAIL = "현재 데이터 환경과 다른 출처 등급의 파일은 올릴 수 없습니다."
 REVALIDATION_FAILED_DETAIL = (
@@ -74,7 +74,7 @@ REVALIDATION_FAILED_DETAIL = (
 )
 CONFLICT_DETAIL = "다른 확정과 충돌했습니다. 다시 시도해 주세요."
 
-UploadDataSource = Literal["synthetic", "reference"]
+UploadDataSource = Literal["synthetic", "real"]
 RowFilter = Literal["all", "errors", "warnings", "changed", "excluded"]
 
 Reader = Annotated[CurrentUser, Depends(require_permission("HUB", "read"))]
@@ -270,7 +270,7 @@ def _load_batch_out(db: Session, batch_id: int, current: CurrentUser) -> Baselin
         uploaded_at=batch.uploaded_at,
         cancelled_by_login_id=cancelled_by,
         cancelled_at=batch.cancelled_at,
-        can_exclude_error_rows=batch.data_source == "reference",
+        can_exclude_error_rows=batch.data_source == "real",
         prices_visible=can_view_prices(current.user.role),
         sheets=sheets,
         skipped_sheets=[SkippedSheet.model_validate(s) for s in batch.skipped_sheets],
@@ -305,7 +305,7 @@ def upload_baseline_file(
         if int(declared) > max_bytes + MULTIPART_OVERHEAD_BYTES:
             raise _too_large(settings)
     # 출처 등급은 현재 데이터 환경과 같아야 한다(등급이 다른 데이터를 섞지 않는다).
-    if data_source != settings.data_environment:
+    if data_source != settings.data_kind:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ENV_MISMATCH_DETAIL)
 
     file_name = safe_file_name(file.filename)
@@ -569,7 +569,7 @@ def confirm_baseline_import(
     batch = _lock_batch(db, batch_id)
     if batch.status != "preview":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_PREVIEW_DETAIL)
-    if body.exclude_error_rows and batch.data_source != "reference":
+    if body.exclude_error_rows and batch.data_source != "real":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=EXCLUDE_NOT_ALLOWED_DETAIL
         )

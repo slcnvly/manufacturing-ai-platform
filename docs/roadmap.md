@@ -1,6 +1,6 @@
 # 로드맵
 
-기능 ID와 구현 수준(A/B/C)은 [requirements.md](requirements.md)를 따른다.
+기능 ID와 구현 수준(A/B/C)은 [requirements.md](onetouch/requirements.md)를 따른다.
 
 ## V0.5 (중간 점검, 2026-11 둘째 주 회의)
 - 목적: 실제 데이터 흐름과 업무 로직이 동작하는 최소 수직 흐름을 보여준다. V1 범위(45개 기능)를 줄이거나 바꾸지 않는다.

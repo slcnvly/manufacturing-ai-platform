@@ -1,5 +1,7 @@
 # 수주견적AI관리(QTE) 시연 대본 — 경동 양식 기준 (KD·QTE)
 
+> 2026-11-21: 이 문서의 환경 전환 방법(`DATA_ENVIRONMENT`, `DB_VOLUME=pgdata`/`pgdata_reference`, `REFERENCE_DATA_LABEL`)은 옛 구조다. 지금은 회사 × 데이터 종류 구조이며 전환 방법은 README "데이터 환경 전환"을 따른다(synthetic = `.env` 기본, reference = `deploy/kyungdong/real.env`).
+
 대상 기능: HUB-01(기초데이터 양식 업로드), QTE-01(CAD도면분석), QTE-02(객체 인식 결과 관리).
 QTE-04(BOM 생성)·QTE-03(규칙 원가)는 QTE-2에서 추가했다(R6·R7, S5~S8).
 

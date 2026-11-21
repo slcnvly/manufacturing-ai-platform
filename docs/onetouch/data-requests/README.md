@@ -105,7 +105,7 @@ docker compose exec backend python -m data_requests.templates --out .data-reques
 - 코드 열은 셀 서식을 텍스트로 지정해 앞자리 0이 사라지지 않게 했다.
 - 수주 템플릿의 시트 이름("수주")과 헤더는 HUB-01 업로드 검증 상수(`backend/app/order_excel.py`)에서 가져온다. 채워 보내면 그대로 업로드할 수 있다(테스트로 확인).
 - CAD·BOM·견적서 템플릿은 업로드 기능이 없으므로 모든 헤더에 [가정]을 붙였다. **업로드 기능 개발 시 확정**한다. 원터치에 기존 양식이 있으면 기존 양식 그대로 받는 것이 우선이다.
-- 필드 정의의 기준은 `backend/data_requests/specs.py`다. 각 문서의 필드 표(`fields:begin/end` 표식 사이)는 이 정의에서 생성하며, CI가 일치 여부를 검사한다(다르면 실패). 다시 생성: `python -m data_requests.check_docs --docs <docs/data-requests> --write` (README의 문서-정의 일치 검사 참고)
+- 필드 정의의 기준은 `backend/data_requests/specs.py`다. 각 문서의 필드 표(`fields:begin/end` 표식 사이)는 이 정의에서 생성하며, CI가 일치 여부를 검사한다(다르면 실패). 다시 생성: `python -m data_requests.check_docs --docs <docs/onetouch/data-requests> --write` (README의 문서-정의 일치 검사 참고)
 
 ## 4. 요청 범위 제안 [가정]
 

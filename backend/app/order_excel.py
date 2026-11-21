@@ -7,8 +7,8 @@
   3) read_sheet: openpyxl read_only로 시트 선택("수주" 우선, 없으면 첫 시트)·헤더 검사·행 읽기
   4) validate_row: 행 하나의 형식 검증(기준정보·중복 검사는 app/order_import.py)
 
-업무 규칙 중 원터치 확인 전 값은 모두 [가정]이다
-(docs/decisions.md, docs/data-requirements/sales-orders.md).
+업무 규칙 중 회사 확인 전 값은 모두 [가정]이다
+(docs/decisions.md, docs/onetouch/data-requirements/sales-orders.md).
 openpyxl은 defusedxml이 설치되어 있으면 XML 파싱에 자동으로 사용한다.
 """
 

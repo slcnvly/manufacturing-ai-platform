@@ -54,7 +54,7 @@ class AgentStatusOut(BaseModel):
     # disabled / no_key / no_model / environment (키 값·길이는 내보내지 않는다)
     reason: str | None
     model: str | None
-    data_environment: str
+    data_kind: str
 
 
 class QuestionIn(BaseModel):
@@ -195,7 +195,7 @@ def agent_status(_: Reader, settings: Annotated[Settings, Depends(get_settings)]
         enabled=reason is None,
         reason=reason,
         model=settings.openai_model.strip() or None,
-        data_environment=settings.data_environment,
+        data_kind=settings.data_kind,
     )
 
 

@@ -48,9 +48,12 @@ def pytest_configure(config: pytest.Config) -> None:
     for name in [n for n in os.environ if n.startswith("OPENAI_")]:
         del os.environ[name]
     os.environ["AGENT_ENABLED"] = "false"
-    # 테스트는 항상 synthetic 환경으로 실행한다(개발 스택이 reference여도 같게, KD-1).
-    os.environ["DATA_ENVIRONMENT"] = "synthetic"
-    os.environ.pop("REFERENCE_DATA_LABEL", None)
+    # 테스트는 항상 가상 데이터 환경으로 실행한다(개발 스택이 실제 데이터 환경이어도 같게, KD-1).
+    # 기본 회사는 표준 공정 대응이 없는 쪽으로 고정한다(공통 코드 테스트가 회사 값에 기대지 않게).
+    # 회사별 동작은 override_settings(company=...)로 따로 테스트한다(test_company_separation.py).
+    os.environ["COMPANY"] = "onetouch"
+    os.environ["DATA_KIND"] = "synthetic"
+    os.environ.pop("COMPANY_PROCESS_MAP", None)
     # 외부 네트워크 차단(소켓 수준). 테스트 DB 호스트 이름 조회만 허용한다.
     network_guard.install([make_url(url).host or ""])
 

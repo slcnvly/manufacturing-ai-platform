@@ -93,7 +93,7 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
             onChange={setDataSource}
             options={[
               { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'onetouch', label: 'onetouch (원터치 실데이터)' },
+              { value: 'real', label: 'real (실제 데이터)' },
             ]}
           />
           <Upload

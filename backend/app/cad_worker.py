@@ -94,7 +94,7 @@ def main() -> int:
     settings = get_settings()
     engine = get_engine()
     try:
-        logger.info(check_or_claim(engine, settings.data_environment))
+        logger.info(check_or_claim(engine, settings.company, settings.data_kind))
     except DataEnvironmentMismatch as exc:
         logger.error("%s", exc)
         return 1
