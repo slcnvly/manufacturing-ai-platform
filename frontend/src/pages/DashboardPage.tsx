@@ -318,6 +318,18 @@ function CadSection({ data }: { data: DashboardData }) {
   )
 }
 
+// 원가 불완전 견적서는 합계에서 빼고, 합계 대상이 0건이면 0 대신 "계산 불가"로 보인다(권한 있는 역할만 호출).
+function quoteTotalText(quotes: DashboardData['quotes']): string {
+  if (quotes.document_count === 0) {
+    return '견적서 없음'
+  }
+  if (quotes.amount_count === 0 || quotes.total_amount === null) {
+    return `계산 불가 (원가 불완전 ${quotes.amount_missing_count}건)`
+  }
+  const total = `완료 ${quotes.amount_count}건 합계 ${formatDecimal(quotes.total_amount)}원`
+  return quotes.amount_missing_count === 0 ? total : `${total} (불완전 ${quotes.amount_missing_count}건 제외)`
+}
+
 function QuoteSection({ data }: { data: DashboardData }) {
   const { quotes, prices_visible: pricesVisible } = data
   const total = quotes.document_count
@@ -344,12 +356,9 @@ function QuoteSection({ data }: { data: DashboardData }) {
             suffix={<small>({percent(quotes.needs_review, total)})</small>}
           />
         </Col>
-        {pricesVisible && quotes.total_amount !== null && (
+        {pricesVisible && (
           <Col xs={24}>
-            <Statistic
-              title={`견적 금액 합계 (금액 없는 견적서 ${quotes.amount_missing_count}건 제외)`}
-              value={formatDecimal(quotes.total_amount)}
-            />
+            <Statistic title="견적 금액 합계(원가 완료 견적서만)" value={quoteTotalText(quotes)} />
           </Col>
         )}
       </Row>

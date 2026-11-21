@@ -7,6 +7,7 @@
 
 [가정] 거래처·품목 상위 5는 수주 라인 수 기준(같으면 코드 순).
 [가정] 수주 금액 = 수량 × 단가 합계. 단가가 비어 있는 라인은 금액에서 빼고 개수를 따로 센다.
+[가정] 견적 금액 합계는 원가 완료 견적서만 더한다. 대상이 0건이면 null(0으로 보이지 않게).
 [가정] 견적 원가 상태: 불완전(cost_status=incomplete), 확인 필요(complete + needs_review),
        완료(complete + needs_review 아님). 세 값은 겹치지 않는다.
 [가정] Agent 집계는 모든 사용자의 질문 수·비율·토큰 합계만(질문 내용·사용자는 보내지 않는다).
@@ -92,8 +93,12 @@ class QuoteSummary(BaseModel):
     complete: int
     incomplete: int
     needs_review: int
-    # 금액이 있는 견적서의 금액 합계(can_view_prices만). 금액 없는 견적서 수는 따로
+    # 합계에 넣은 견적서 수(원가 완료이고 금액이 있음). 권한과 관계없이 보낸다(개수는 금액이 아님)
+    amount_count: int
+    # 원가 완료 견적서의 금액 합계(can_view_prices만). 합계에 넣은 견적서가 0건이면 null
+    # (원가 불완전만 있을 때 0으로 보이지 않게 한다)
     total_amount: Decimal | None
+    # 합계에서 뺀 견적서 수(원가 불완전 또는 금액 없음)
     amount_missing_count: int
 
 
@@ -198,23 +203,27 @@ def _cad(db: Session) -> CadSummary:
 def _quotes(db: Session, visible: bool) -> QuoteSummary:
     incomplete = QuoteDocument.cost_status == "incomplete"
     review = (QuoteDocument.cost_status == "complete") & QuoteDocument.needs_review
+    # 합계 대상: 원가 완료 + 금액 있음. 원가 불완전 견적서는 합계에서 뺀다
+    summed = (QuoteDocument.cost_status == "complete") & QuoteDocument.total_amount.is_not(None)
     row = db.execute(
         select(
             func.count(),
             func.count().filter(~incomplete & ~QuoteDocument.needs_review),
             func.count().filter(incomplete),
             func.count().filter(review),
-            func.sum(QuoteDocument.total_amount),
-            func.count().filter(QuoteDocument.total_amount.is_(None)),
+            func.count().filter(summed),
+            func.sum(QuoteDocument.total_amount).filter(summed),
         )
     ).one()
+    amount_count = row[4]
     return QuoteSummary(
         document_count=row[0],
         complete=row[1],
         incomplete=row[2],
         needs_review=row[3],
-        total_amount=_amount(row[4], visible),
-        amount_missing_count=row[5],
+        amount_count=amount_count,
+        total_amount=_amount(row[5], visible) if amount_count > 0 else None,
+        amount_missing_count=row[0] - amount_count,
     )
 
 

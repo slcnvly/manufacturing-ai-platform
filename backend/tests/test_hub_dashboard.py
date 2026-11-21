@@ -50,8 +50,17 @@ def _user_id(engine: Engine, login_id: str) -> int:
     return value
 
 
-def seed(engine: Engine, user_id: int) -> None:
-    """가상 집계 대상: 수주 5라인, 도면 3개, 견적서 3건, Agent 질문 3건."""
+# (원가 상태, 확인 필요, 금액)
+QuoteSpec = tuple[str, bool, str | None]
+DEFAULT_QUOTES: list[QuoteSpec] = [
+    ("complete", False, "1234.5"),
+    ("complete", True, "100"),
+    ("incomplete", False, None),
+]
+
+
+def seed(engine: Engine, user_id: int, quotes: list[QuoteSpec] | None = None) -> None:
+    """가상 집계 대상: 수주 5라인, 도면 3개, 견적서(기본 3건), Agent 질문 3건."""
     with Session(engine) as db:
         customers = [
             Customer(customer_code=f"C{i}", customer_name=f"가상 거래처 {i}", data_source=SRC)
@@ -150,7 +159,7 @@ def seed(engine: Engine, user_id: int) -> None:
         db.flush()
         # (원가 상태, 확인 필요, 금액)
         for n, (cost, review, amount) in enumerate(
-            [("complete", False, "1234.5"), ("complete", True, "100"), ("incomplete", False, None)],
+            DEFAULT_QUOTES if quotes is None else quotes,
             start=1,
         ):
             db.add(
@@ -272,8 +281,9 @@ def test_hub03_dashboard_aggregates_for_price_role(
         quotes["complete"],
         quotes["incomplete"],
         quotes["needs_review"],
+        quotes["amount_count"],
         quotes["amount_missing_count"],
-    ) == (3, 1, 1, 1, 1)
+    ) == (3, 1, 1, 1, 2, 1)
     assert Decimal(quotes["total_amount"]) == Decimal("1334.5")
 
     agent = body["agent"]
@@ -311,6 +321,61 @@ def test_hub03_dashboard_hides_amounts_without_price_permission(
     # 금액 아닌 집계는 그대로 보인다
     assert body["orders"]["line_count"] == 5
     assert body["quotes"]["document_count"] == 3
+    assert (body["quotes"]["amount_count"], body["quotes"]["amount_missing_count"]) == (2, 1)
+
+
+def _quotes_of(make_client: MakeClient, engine: Engine, role: str, specs: list[QuoteSpec]) -> Any:
+    client = _client(make_client, engine, f"{role}1", role)
+    seed(engine, _user_id(engine, f"{role}1"), specs)
+    response = client.get("/hub/dashboard")
+    assert response.status_code == 200, response.text
+    return response.json()["quotes"]
+
+
+def test_hub03_quote_total_all_incomplete_is_not_zero(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-03 실패 경로: 견적서가 모두 원가 불완전이면 합계는 null(0이 아님) + 불완전 건수."""
+    quotes = _quotes_of(
+        make_client,
+        test_engine,
+        "estimator",
+        [("incomplete", False, None), ("incomplete", True, None)],
+    )
+    assert quotes["total_amount"] is None
+    assert (quotes["amount_count"], quotes["amount_missing_count"]) == (0, 2)
+
+
+def test_hub03_quote_total_excludes_incomplete_even_with_amount(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-03: 원가 불완전 견적서는 금액 값이 있더라도 합계에서 뺀다(완료 건만 합계)."""
+    quotes = _quotes_of(
+        make_client,
+        test_engine,
+        "admin",
+        [("complete", False, "10.5"), ("complete", True, "20"), ("incomplete", False, "999")],
+    )
+    assert Decimal(quotes["total_amount"]) == Decimal("30.5")
+    assert (quotes["amount_count"], quotes["amount_missing_count"]) == (2, 1)
+
+
+def test_hub03_quote_total_all_complete(make_client: MakeClient, test_engine: Engine) -> None:
+    """HUB-03 정상 경로: 모두 원가 완료면 제외 0건, 합계는 전체."""
+    quotes = _quotes_of(
+        make_client, test_engine, "production", [("complete", False, "1"), ("complete", False, "2")]
+    )
+    assert Decimal(quotes["total_amount"]) == Decimal("3")
+    assert (quotes["amount_count"], quotes["amount_missing_count"]) == (2, 0)
+
+
+def test_hub03_quote_total_hidden_without_price_permission(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-03 실패 경로(금액 권한): 원가 완료 견적서가 있어도 권한 없는 역할은 합계 null."""
+    quotes = _quotes_of(make_client, test_engine, "viewer", [("complete", False, "77")])
+    assert quotes["total_amount"] is None
+    assert (quotes["amount_count"], quotes["amount_missing_count"]) == (1, 0)
 
 
 def test_hub03_dashboard_empty_db(make_client: MakeClient, test_engine: Engine) -> None:
@@ -324,6 +389,8 @@ def test_hub03_dashboard_empty_db(make_client: MakeClient, test_engine: Engine) 
     assert body["cad"]["file_count"] == 0
     assert body["cad"]["feature_confidence"] == []
     assert body["quotes"]["document_count"] == 0
+    assert body["quotes"]["total_amount"] is None
+    assert (body["quotes"]["amount_count"], body["quotes"]["amount_missing_count"]) == (0, 0)
     assert body["agent"]["question_count"] == 0
     assert body["agent"]["input_tokens"] is None
 

@@ -460,6 +460,8 @@ export interface DashboardData {
     complete: number
     incomplete: number
     needs_review: number
+    // 합계에 넣은 견적서 수(원가 완료 + 금액 있음). total_amount는 권한 없거나 이 값이 0이면 null
+    amount_count: number
     total_amount: string | null
     amount_missing_count: number
   }
