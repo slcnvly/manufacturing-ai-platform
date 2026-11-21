@@ -127,6 +127,18 @@ class Item(Base):
     item_name: Mapped[str] = mapped_column(String(200))
     # 기본 단위 [가정]. 수주 단위가 비어 있으면 이 값을 쓴다(단위 환산 규칙은 미정).
     default_unit: Mapped[str] = mapped_column(String(20))
+    # ---- 자재 속성(KD-1, 기초데이터 양식 05). 수주 업로드로 만든 품목은 비어 있다.
+    material_grade: Mapped[str | None] = mapped_column(String(100))
+    material_form: Mapped[str | None] = mapped_column(String(50))
+    thickness_mm: Mapped[Decimal | None] = mapped_column(Numeric)
+    spec: Mapped[str | None] = mapped_column(String(200))
+    primary_supplier_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    heat_no_managed: Mapped[bool | None] = mapped_column(Boolean)
+    safety_stock: Mapped[Decimal | None] = mapped_column(Numeric)
+    default_location_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("locations.id", use_alter=True)
+    )
+    remarks: Mapped[str | None] = mapped_column(String(1000))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     data_source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -144,6 +156,9 @@ class Customer(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     customer_code: Mapped[str] = mapped_column(String(50), unique=True)
     customer_name: Mapped[str] = mapped_column(String(200))
+    # 거래처 구분(공급사·고객사 등)과 유형(최종 고객·원자재 공급 등). 양식 03, 코드목록 값 [가정].
+    partner_type: Mapped[str | None] = mapped_column(String(50))
+    partner_kind: Mapped[str | None] = mapped_column(String(50))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     data_source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -254,6 +269,691 @@ class SalesOrder(Base):
     batch_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("order_import_batches.id"))
     source_row_number: Mapped[int] = mapped_column(Integer)
     data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------- DB 환경 표식, 기초데이터 양식 (KD-1, QTE 경로)
+
+
+class SystemEnvironment(Base):
+    """DB 환경 표식(1행). DATA_ENVIRONMENT와 다르면 기동을 거부한다(app/data_environment.py)."""
+
+    __tablename__ = "system_environment"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint(
+            "data_environment IN ('synthetic', 'reference', 'onetouch')", name="data_environment"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    data_environment: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# 양식 업로드 배치 상태: 미리보기(시트별 확정 중) → 완료(남은 미리보기 시트 없음) 또는 취소
+BASELINE_BATCH_STATUSES = ("preview", "completed", "cancelled")
+BASELINE_SHEET_STATUSES = ("preview", "confirmed", "cancelled")
+
+
+class BaselineImportBatch(Base):
+    """기초데이터 양식(여러 시트) 업로드 1건(HUB-01, KD-1).
+
+    원본 파일은 개인정보(휴대전화·이메일 등)가 들어 있을 수 있어 저장하지 않는다(SHA-256만).
+    """
+
+    __tablename__ = "baseline_import_batches"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('preview', 'completed', 'cancelled')", name="status"),
+        Index(
+            "uq_baseline_import_batches_active_sha256",
+            "file_sha256",
+            unique=True,
+            postgresql_where=text("status IN ('preview', 'completed')"),
+        ),
+        Index("ix_baseline_import_batches_uploaded_at", "uploaded_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    file_sha256: Mapped[str] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    # 가져오지 않은 시트 [{"sheet": 이름, "reason": 문구}]
+    skipped_sheets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    cancelled_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BaselineImportSheet(Base):
+    """배치 안의 시트별 검증·확정 상태. 시트 단위로 확정한다."""
+
+    __tablename__ = "baseline_import_sheets"
+    __table_args__ = (
+        CheckConstraint("status IN ('preview', 'confirmed', 'cancelled')", name="status"),
+        UniqueConstraint("batch_id", "sheet_name"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("baseline_import_batches.id"))
+    sheet_name: Mapped[str] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(16))
+    total_rows: Mapped[int] = mapped_column(Integer)
+    error_rows: Mapped[int] = mapped_column(Integer)
+    warning_rows: Mapped[int] = mapped_column(Integer)
+    # 미리보기 시점 예상(확정 후에는 실제 결과): 신규·변경·동일·제외 행 수
+    insert_rows: Mapped[int] = mapped_column(Integer)
+    update_rows: Mapped[int] = mapped_column(Integer)
+    unchanged_rows: Mapped[int] = mapped_column(Integer)
+    excluded_rows: Mapped[int] = mapped_column(Integer, server_default="0")
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BaselineImportRow(Base):
+    """시트 행별 값·오류·경고와 변경 이력(변경 전후). 코드목록 시트는 그룹(열) 하나가 1행이다."""
+
+    __tablename__ = "baseline_import_rows"
+    __table_args__ = (
+        CheckConstraint(
+            "action IS NULL OR action IN ('insert', 'update', 'unchanged')", name="action"
+        ),
+        UniqueConstraint("batch_id", "sheet_name", "row_number"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("baseline_import_batches.id"))
+    sheet_name: Mapped[str] = mapped_column(String(50))
+    # 엑셀 행 번호(데이터는 7행부터). 코드목록 시트는 열 번호.
+    row_number: Mapped[int] = mapped_column(Integer)
+    # 화면 표시용 문자열(헤더 → 값). 저장하지 않는 열(개인정보 등)은 넣지 않는다.
+    raw_values: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # 형식 검증을 통과한 값(필드 → JSON 값). 오류 행이면 NULL
+    parsed: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    warnings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    is_valid: Mapped[bool] = mapped_column(Boolean)
+    action: Mapped[str | None] = mapped_column(String(16))
+    # {헤더: {"before": 문자열, "after": 문자열}} (변경 행만)
+    changes: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # 오류 행 제외 확정으로 제외된 행(사유는 errors)
+    excluded: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class CodeValue(Base):
+    """코드목록(드롭다운 선택지). 그룹 이름은 양식 코드목록 시트의 열 이름이다(MST-03)."""
+
+    __tablename__ = "code_values"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("group_name", "value"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    group_name: Mapped[str] = mapped_column(String(50))
+    value: Mapped[str] = mapped_column(String(100))
+    sort_order: Mapped[int] = mapped_column(Integer)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Location(Base):
+    """작업장·보관위치(양식 04, MST-03 창고). 관련 공정은 공정 확정 후 연결한다(두 단계)."""
+
+    __tablename__ = "locations"
+    __table_args__ = (CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    location_code: Mapped[str] = mapped_column(String(50), unique=True)
+    location_name: Mapped[str] = mapped_column(String(200))
+    location_type: Mapped[str | None] = mapped_column(String(50))
+    # 양식에 적힌 공정 코드. 공정이 확정되면 related_process_id를 채운다.
+    related_process_code: Mapped[str | None] = mapped_column(String(50))
+    related_process_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("processes.id", use_alter=True)
+    )
+    building_area: Mapped[str | None] = mapped_column(String(200))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Process(Base):
+    """공정(양식 08, MST-03 공정)."""
+
+    __tablename__ = "processes"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("sequence >= 1", name="sequence_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    process_code: Mapped[str] = mapped_column(String(50), unique=True)
+    process_name: Mapped[str] = mapped_column(String(100))
+    sequence: Mapped[int] = mapped_column(Integer)
+    standard_hours: Mapped[Decimal | None] = mapped_column(Numeric)
+    work_center_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("locations.id"))
+    collection_method: Mapped[str | None] = mapped_column(String(50))
+    collected_items: Mapped[str | None] = mapped_column(String(500))
+    work_standard_no: Mapped[str | None] = mapped_column(String(100))
+    smartpad_order: Mapped[bool | None] = mapped_column(Boolean)
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductModel(Base):
+    """제품군·모델(양식 06). 견적·통계·표준 BOM의 집계 단위(QTE)."""
+
+    __tablename__ = "product_models"
+    __table_args__ = (CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    model_code: Mapped[str] = mapped_column(String(50), unique=True)
+    model_name: Mapped[str] = mapped_column(String(200))
+    product_family: Mapped[str | None] = mapped_column(String(50))
+    capacity_range: Mapped[str | None] = mapped_column(String(100))
+    design_pressure: Mapped[str | None] = mapped_column(String(100))
+    design_temperature: Mapped[str | None] = mapped_column(String(100))
+    main_material: Mapped[str | None] = mapped_column(String(100))
+    cad_category: Mapped[str | None] = mapped_column(String(200))
+    operating_status: Mapped[str | None] = mapped_column(String(20))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BomTemplate(Base):
+    """표준 BOM 템플릿 헤더(양식 07-1, QTE-04). 업무 키 (template_code, version)."""
+
+    __tablename__ = "bom_templates"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("version >= 1", name="version_positive"),
+        UniqueConstraint("template_code", "version"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    template_code: Mapped[str] = mapped_column(String(50))
+    version: Mapped[int] = mapped_column(Integer)
+    model_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("product_models.id"))
+    valid_from: Mapped[date] = mapped_column(Date)
+    base_capacity: Mapped[str | None] = mapped_column(String(100))
+    source_order_nos: Mapped[str | None] = mapped_column(String(500))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BomTemplateLine(Base):
+    """표준 BOM 상세(양식 07-2). 부위 × 자재 1줄. 업무 키 (template_id, part, item_id)."""
+
+    __tablename__ = "bom_template_lines"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("base_quantity >= 0", name="base_quantity_non_negative"),
+        UniqueConstraint("template_id", "part", "item_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    template_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("bom_templates.id"))
+    part: Mapped[str] = mapped_column(String(50))
+    item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("items.id"))
+    base_quantity: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str] = mapped_column(String(20))
+    # 경동 원문 산식(참고 메모, 계산에 쓰지 않음)
+    quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    # 시스템용 산식(QTE-04, app/qte_formula.py 허용 목록). 비면 기준 수량을 쓴다.
+    # 수량 산식 결과 단위 = 이 줄의 unit. 부피 산식 결과 단위 = mm³(중량 = 부피 × 재질별 밀도).
+    system_quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    system_volume_formula: Mapped[str | None] = mapped_column(String(500))
+    main_process_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("processes.id"))
+    detection_class: Mapped[str | None] = mapped_column(String(100))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QuoteRate(Base):
+    """견적 단가 기준(양식 17, QTE-03). 단가 변경은 새 행(유효 시작일)으로 쌓는다.
+
+    열람은 permissions.can_view_prices 역할만.
+    """
+
+    __tablename__ = "quote_rates"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("unit_price >= 0", name="unit_price_non_negative"),
+        CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_range"),
+        UniqueConstraint("rate_type", "target_code", "valid_from"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    rate_type: Mapped[str] = mapped_column(String(50))
+    target_code: Mapped[str] = mapped_column(String(100))
+    target_name: Mapped[str | None] = mapped_column(String(200))
+    unit_price: Mapped[Decimal] = mapped_column(Numeric)
+    price_unit: Mapped[str] = mapped_column(String(50))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+    basis: Mapped[str | None] = mapped_column(String(500))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Drawing(Base):
+    """도면(양식 20, QTE-01). 도면번호 하나에 Rev 여러 개."""
+
+    __tablename__ = "drawings"
+    __table_args__ = (CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    drawing_no: Mapped[str] = mapped_column(String(100), unique=True)
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DrawingRevision(Base):
+    """도면 Rev. Rev 표기가 제각각이라 정렬로 최신을 정하지 않고 양식의 "최신 Rev" 값을 쓴다."""
+
+    __tablename__ = "drawing_revisions"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("drawing_id", "revision"),
+        # 도면당 최신 Rev는 하나
+        Index(
+            "uq_drawing_revisions_latest",
+            "drawing_id",
+            unique=True,
+            postgresql_where=text("is_latest"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    drawing_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("drawings.id"))
+    revision: Mapped[str] = mapped_column(String(50))
+    manufacturing_no: Mapped[str | None] = mapped_column(String(100))
+    model_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("product_models.id"))
+    drawing_type: Mapped[str] = mapped_column(String(50))
+    is_latest: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    file_format: Mapped[str] = mapped_column(String(20))
+    has_dwg_original: Mapped[bool | None] = mapped_column(Boolean)
+    file_name: Mapped[str | None] = mapped_column(String(500))
+    remarks: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DrawingOrderLink(Base):
+    """도면 Rev ↔ 수주번호. 과거 수주는 수주 테이블에 없을 수 있어 수주번호를 텍스트로 둔다."""
+
+    __tablename__ = "drawing_order_links"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("revision_id", "order_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    revision_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("drawing_revisions.id"))
+    order_no: Mapped[str] = mapped_column(String(100))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QuoteHistory(Base):
+    """과거 견적 이력(양식 21, QTE-03·QTE-05, PERF-02).
+
+    금액·실제 원가는 permissions.can_view_prices 역할만 열람. 비고는 저장하되 Agent에 보내지 않는다.
+    """
+
+    __tablename__ = "quote_history"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("quote_amount >= 0", name="quote_amount_non_negative"),
+        CheckConstraint("actual_cost IS NULL OR actual_cost >= 0", name="actual_cost_non_negative"),
+        Index("ix_quote_history_quote_date", "quote_date"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_no: Mapped[str] = mapped_column(String(100), unique=True)
+    quote_date: Mapped[date] = mapped_column(Date)
+    order_no: Mapped[str | None] = mapped_column(String(100))
+    is_ordered: Mapped[bool | None] = mapped_column(Boolean)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    model_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("product_models.id"))
+    drawing_no: Mapped[str | None] = mapped_column(String(100))
+    main_material: Mapped[str | None] = mapped_column(String(100))
+    total_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    main_dimensions: Mapped[str | None] = mapped_column(String(200))
+    quote_amount: Mapped[Decimal] = mapped_column(Numeric)
+    actual_cost: Mapped[Decimal | None] = mapped_column(Numeric)
+    source_file_name: Mapped[str | None] = mapped_column(String(500))
+    remarks: Mapped[str | None] = mapped_column(Text)
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------------- CAD 도면 분석 (QTE-01, QTE-02)
+
+CAD_JOB_STATUSES = ("queued", "running", "succeeded", "failed")
+CAD_FEATURE_SOURCES = ("dxf_attrib", "dimension", "text_rule", "filename", "mapping", "manual")
+CAD_FEATURE_STATUSES = ("suggested", "missing", "edited", "confirmed")
+
+
+class CadFile(Base):
+    """업로드한 도면 파일(QTE-01). 원본은 cad_file_contents, 변환 DXF는 저장하지 않는다."""
+
+    __tablename__ = "cad_files"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("file_format IN ('dwg', 'dxf')", name="file_format"),
+        Index("ix_cad_files_uploaded_at", "uploaded_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    file_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    file_format: Mapped[str] = mapped_column(String(8))
+    # DWG 머리 6바이트(예: AC1021). DXF는 NULL
+    dwg_version: Mapped[str | None] = mapped_column(String(16))
+    data_source: Mapped[str] = mapped_column(String(16))
+    uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class CadFileContent(Base):
+    """도면 원본(bytea). 목록 조회가 원본을 읽지 않도록 분리한다."""
+
+    __tablename__ = "cad_file_contents"
+
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class CadJob(Base):
+    """도면 처리 작업(변환 → 추출). 파일당 1행, 재시도는 같은 행을 다시 대기로 돌린다."""
+
+    __tablename__ = "cad_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="status"),
+        Index("ix_cad_jobs_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16))
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 실패 코드와 고정 문구(예외 원문은 저장하지 않는다)
+    error_code: Mapped[str | None] = mapped_column(String(32))
+    error_message: Mapped[str | None] = mapped_column(String(200))
+    worker_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 단계별 소요 시간과 최대 메모리(자식 프로세스 RSS, KB). 메모리 상한 조정 근거
+    convert_ms: Mapped[int | None] = mapped_column(Integer)
+    convert_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
+    extract_ms: Mapped[int | None] = mapped_column(Integer)
+    extract_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
+
+
+class CadExtraction(Base):
+    """DXF 구조 요약(엔터티 수, 텍스트·치수 수, 범위 등)과 미리보기 SVG."""
+
+    __tablename__ = "cad_extractions"
+
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"), primary_key=True)
+    dxf_version: Mapped[str | None] = mapped_column(String(16))
+    insunits: Mapped[int | None] = mapped_column(Integer)
+    entity_counts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    text_count: Mapped[int] = mapped_column(Integer)
+    dimension_count: Mapped[int] = mapped_column(Integer)
+    layer_count: Mapped[int] = mapped_column(Integer)
+    extents: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    warnings: Mapped[list[Any]] = mapped_column(JSONB)
+    # SVG 미리보기. 상한을 넘으면 NULL이고 preview_note에 사유
+    preview_svg: Mapped[str | None] = mapped_column(Text)
+    preview_bytes: Mapped[int | None] = mapped_column(Integer)
+    preview_note: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CadFeature(Base):
+    """도면 Feature(재질, 동체 내경 D 등). 추출 제안값과 사람 확정값(QTE-02)."""
+
+    __tablename__ = "cad_features"
+    __table_args__ = (
+        CheckConstraint(
+            "source IN ('dxf_attrib', 'table_cell', 'dimension', 'text_rule', 'filename', "
+            "'mapping', 'manual')",
+            name="source",
+        ),
+        CheckConstraint("status IN ('suggested', 'missing', 'edited', 'confirmed')", name="status"),
+        CheckConstraint("confidence IN ('high', 'medium', 'low', 'none')", name="confidence"),
+        UniqueConstraint("file_id", "name"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    name: Mapped[str] = mapped_column(String(50))
+    value_text: Mapped[str | None] = mapped_column(String(500))
+    # 숫자 Feature의 값(정밀도 미정, 자릿수 제한 없는 NUMERIC)
+    value_number: Mapped[Decimal | None] = mapped_column(Numeric)
+    source: Mapped[str] = mapped_column(String(20))
+    confidence: Mapped[str] = mapped_column(String(10))
+    # 근거 [{"text", "handle", "x", "y", "layer"}] — 도면 텍스트이므로 저장소·로그에 내보내지 않는다
+    evidence: Mapped[list[Any]] = mapped_column(JSONB)
+    # 다른 후보 [{"value", "count"}]
+    candidates: Mapped[list[Any]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CadFeatureEdit(Base):
+    """Feature 수정 이력(QTE-02). 사람이 고친 값은 골든 데이터 후보다."""
+
+    __tablename__ = "cad_feature_edits"
+    __table_args__ = (Index("ix_cad_feature_edits_feature_id", "feature_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    feature_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_features.id"))
+    edited_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    edited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # {"value_text", "value_number", "status", "source"}
+    before: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    comment: Mapped[str | None] = mapped_column(String(500))
+
+
+# ------------------------------------------------- 생성 BOM·규칙 원가 (QTE-04, QTE-03)
+
+
+class GeneratedBom(Base):
+    """도면 1개로 만든 BOM(QTE-04). 만들 때마다 새 행(이력). 최신 = id가 가장 큰 행."""
+
+    __tablename__ = "generated_boms"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('complete', 'incomplete', 'no_template')", name="status"),
+        Index("ix_generated_boms_file_id", "file_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    template_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("bom_templates.id"))
+    status: Mapped[str] = mapped_column(String(16))
+    # 계산에 쓴 변수 {"D": "1100", ...}(문자열 Decimal, 값 없음은 null)과 사유 문구
+    variables: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GeneratedBomLine(Base):
+    """생성 BOM 상세(QTE-04). 템플릿 상세 1줄 → 1줄. 수량을 못 구하면 quantity NULL + missing."""
+
+    __tablename__ = "generated_bom_lines"
+    __table_args__ = (
+        CheckConstraint(
+            "quantity_source IN ('formula', 'base', 'missing')", name="quantity_source"
+        ),
+        UniqueConstraint("bom_id", "line_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    template_line_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("bom_template_lines.id"))
+    part: Mapped[str] = mapped_column(String(50))
+    item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("items.id"))
+    unit: Mapped[str] = mapped_column(String(20))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    quantity_source: Mapped[str] = mapped_column(String(16))
+    quantity_formula: Mapped[str | None] = mapped_column(String(500))
+    volume_mm3: Mapped[Decimal | None] = mapped_column(Numeric)
+    density_g_cm3: Mapped[Decimal | None] = mapped_column(Numeric)
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    main_process_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("processes.id"))
+    # 빠진 입력값·사유 문구 목록
+    missing: Mapped[list[Any]] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(String(200))
+
+
+class RuleQuote(Base):
+    """생성 BOM의 규칙 원가(QTE-03). 열람은 permissions.can_view_prices 역할만.
+
+    빠진 입력값이 하나라도 있으면 status = incomplete, total_amount = NULL(0으로 계산하지 않는다).
+    """
+
+    __tablename__ = "rule_quotes"
+    __table_args__ = (CheckConstraint("status IN ('complete', 'incomplete')", name="status"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16))
+    price_date: Mapped[date] = mapped_column(Date)
+    subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    # 계산에 쓴 설정값(반올림 단위·방식, 하루 공수 등) 스냅샷
+    settings_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RuleQuoteLine(Base):
+    """규칙 원가 상세(자재·임률·외주·간접비). 금액을 못 구하면 amount NULL + missing."""
+
+    __tablename__ = "rule_quote_lines"
+    __table_args__ = (
+        CheckConstraint("kind IN ('material', 'labor', 'outsource', 'indirect')", name="kind"),
+        UniqueConstraint("quote_id", "line_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rule_quotes.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    target_code: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(200))
+    basis_quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    basis_unit: Mapped[str | None] = mapped_column(String(50))
+    rate_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("quote_rates.id"))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    price_unit: Mapped[str | None] = mapped_column(String(50))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    missing: Mapped[list[Any]] = mapped_column(JSONB)
+    # 계산은 했지만 확인이 필요한 사항(예: 외주 공정 지정 없음)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
+
+
+class QuoteDocument(Base):
+    """규칙 원가로 만든 견적서(QTE-03). 열람·작성은 permissions.can_view_prices 역할만.
+
+    원가가 불완전하면 단가·금액은 NULL이고 cost_status = incomplete.
+    원가 줄 메모(확인 필요)가 있으면 needs_review = true.
+    만들 때의 원가·메모를 그대로 남긴다(원가가 나중에 바뀌어도 견적서는 그대로).
+    """
+
+    __tablename__ = "quote_documents"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("quantity >= 1", name="quantity_positive"),
+        CheckConstraint("cost_status IN ('complete', 'incomplete')", name="cost_status"),
+        Index("ix_quote_documents_bom_id", "bom_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_no: Mapped[str] = mapped_column(String(40), unique=True)
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
+    rule_quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rule_quotes.id"))
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    customer_name: Mapped[str | None] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    cost_status: Mapped[str] = mapped_column(String(16))
+    needs_review: Mapped[bool] = mapped_column(Boolean)
+    # 견적서에 함께 보이는 사유(빠진 입력값 요약, 확인 필요 메모)
+    notes: Mapped[list[Any]] = mapped_column(JSONB)
+    valid_until: Mapped[date] = mapped_column(Date)
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

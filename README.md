@@ -112,10 +112,71 @@ V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-s
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
 [docs/data-requirements/sales-orders.md](docs/data-requirements/sales-orders.md)를 보세요.
 
+## 데이터 환경 전환과 기초데이터 양식 업로드 (KD-1, HUB-01)
+
+데이터 환경마다 개발 DB 볼륨이 따로 있습니다. DB에는 첫 기동 때 환경 표식이 기록되고,
+`DATA_ENVIRONMENT`와 표식이 다르면 backend가 기동하지 않습니다(`DB 환경 불일치로 기동 중단`).
+
+| 환경 | `.env` 값 |
+|---|---|
+| synthetic(기본) | `DATA_ENVIRONMENT=synthetic`, `DB_VOLUME=pgdata`, `POSTGRES_DB=app` |
+| reference(외부 기업 참고자료) | `DATA_ENVIRONMENT=reference`, `DB_VOLUME=pgdata_reference`, `POSTGRES_DB=app_reference`, `REFERENCE_DATA_LABEL=<자료 출처 이름>` |
+
+```bash
+# reference로 전환할 때: backend를 띄우기 전에 백업한다(backend는 기동할 때 migration을 적용한다)
+docker compose stop backend cad-worker
+docker compose up -d --force-recreate db                  # .env가 reference 값인 상태
+mkdir -p ~/backups/reference && chmod 700 ~/backups ~/backups/reference
+f=~/backups/reference/app_reference_$(date +%Y%m%d_%H%M%S).dump
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f" && chmod 600 "$f"
+docker compose exec -T db pg_restore -l < "$f" | grep -c "TABLE DATA"   # 0보다 크면 백업 정상
+# .env를 바꾼 뒤 DB와 backend를 다시 만든다(데이터는 각 볼륨에 남는다)
+docker compose up -d --force-recreate db backend
+# reference DB에는 사용자가 없으므로 처음 한 번 관리자를 만든다
+docker compose exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>
+```
+
+- **reference DB에 migration을 적용하기 전에는 반드시 `pg_dump` 백업을 먼저 만든다**(저장소 밖 `~/backups/reference/`, 날짜·시각 붙은 파일). backend가 기동할 때 migration을 자동 적용하므로 reference로 전환할 때마다 backend보다 먼저 백업한다. 백업 파일은 커밋하지 않는다(저장소 밖). 복원(`pg_restore --clean`)은 기존 데이터를 덮어쓰므로 사용자 확인 후에만 한다.
+- 화면: 데이터허브관리 → 데이터통합관리 → "기초데이터 양식 업로드" 탭. 시트별 오류·경고를 보고 시트를 골라 확정합니다.
+  오류 행 제외 확정은 reference 환경에서만 됩니다.
+- 원본 양식 파일은 저장하지 않습니다(SHA-256만). 담당자 연락처·이메일, 02 사용자 시트는 읽지 않습니다.
+- reference 데이터를 지우려면 `pgdata_reference` 볼륨만 삭제합니다(synthetic DB에는 영향 없음).
+
+## CAD 도면 처리 (QTE-01, QTE-02)
+
+도면 변환·추출은 별도 컨테이너 `cad-worker`(compose profile `cad`)가 합니다. 기본 `docker compose up`에는 포함되지 않습니다.
+
+> **새로 clone한 PC에서는 T1 spike 이미지를 먼저 빌드해야 합니다(LibreDWG 소스 빌드, 약 28분).**
+> `cad-worker` 이미지는 이 이미지에서 빌드된 LibreDWG(`/opt/libredwg`)를 복사합니다.
+> 메모리 4~5GB 노트북에서는 빌드 중 WSL이 끊길 수 있으니 다른 컨테이너를 내리고 빌드하세요.
+>
+> ```bash
+> docker build -t cad-spike:t1 --build-arg HOST_UID=$(id -u) --build-arg HOST_GID=$(id -g) spikes/cad
+> ```
+
+```bash
+docker compose --profile cad up -d --build cad-worker   # 이미지가 있으면 1분 이내
+docker compose logs -f cad-worker                       # "cad worker started"
+```
+
+- 화면: 수주견적AI관리 → CAD도면분석(업로드·상태) → 객체 인식 결과 관리(미리보기·Feature 검토·수정·확정).
+- 받는 파일: `.dwg`/`.dxf`, 20MB 이하, 매직 바이트 확인. 원본은 DB에 저장하고, 변환한 DXF는 저장하지 않습니다.
+- 처리 상한(`.env`로 바꿀 수 있음, 기본값 [가정]):
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `CAD_WORKER_MEM_LIMIT` | 2g | cad-worker 컨테이너 전체 메모리 |
+| `CAD_EXTRACT_MAX_MEMORY_MB` | 1536 | 추출 자식 프로세스 주소 공간 상한(가상 메모리 기준, numpy 때문에 384 이상 필요) |
+| `CAD_CONVERT_MAX_MEMORY_MB` | 1024 | dwg2dxf 자식 프로세스 주소 공간 상한 |
+
+- 시연용 가상 도면: `docker compose exec backend python -m simulator.cad write --out .synthetic/cad`
+  (`backend/.synthetic/cad/`에 생김, synthetic 환경에서만 업로드).
+- CI에는 dwg2dxf가 없습니다. 자동 테스트는 ezdxf로 만든 가상 DXF와 가짜 변환기 스크립트로 하고, 실제 DWG 변환은 로컬에서만 확인합니다.
+
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash
-# CAD 도면 목록·수주·BOM·견적서 엑셀 템플릿 4개를 backend/.data-requests/ 에 생성(커밋하지 않음)
+# CAD 도면 목록·수주·BOM·견적서·공정 엑셀 템플릿 5개를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 

@@ -17,9 +17,14 @@ from app.auth_deps import (
 )
 from app.config import Settings, get_settings
 from app.health import router as health_router
+from app.hub_baseline import router as hub_baseline_router
+from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_orders import router as hub_orders_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
+from app.qte_bom_api import router as qte_bom_router
+from app.qte_cad import router as qte_cad_router
+from app.qte_quote_doc_api import router as qte_quote_doc_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -72,6 +77,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_audit_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
+    application.include_router(hub_baseline_router)
+    application.include_router(hub_dashboard_router)
+    application.include_router(qte_cad_router)
+    application.include_router(qte_bom_router)
+    application.include_router(qte_quote_doc_router)
     application.include_router(agt_agent_router)
     return application
 

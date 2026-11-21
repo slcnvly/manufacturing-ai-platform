@@ -268,11 +268,12 @@ class QuestionRunner:
         state = _State(
             question_id=question.id,
             input_items=[{"role": "user", "content": question.question}],
-            # 숫자 대조의 근거: 질문 원문, 서버가 준 현재 시각, 도구 결과의 값 필드(성공한 것만)
+            # 숫자 대조의 근거: 이번 질문의 질문 원문과 도구 결과의 값 필드(성공한 것만).
+            # 시스템 지시에 넣은 현재 날짜·시각은 근거로 보지 않는다(시각 숫자와 답변 숫자가 우연히
+            # 겹치면 틀린 숫자가 통과하기 때문. 날짜는 도구 결과의 날짜 값이 근거가 된다).
             evidence=Evidence(),
         )
         state.evidence.add_text(question.question)
-        state.evidence.add_text(now_text)
         while True:
             result, stop = self._request(state, instructions)
             if stop is not None:

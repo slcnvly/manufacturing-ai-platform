@@ -27,6 +27,7 @@ from data_requests.specs import (
     DATASETS,
     ORDER_NOTES,
     ORDERS,
+    PROCESSES,
     QUOTES,
     DatasetSpec,
 )
@@ -107,6 +108,7 @@ def test_description_sheet_covers_every_field(dataset: DatasetSpec) -> None:
         (BOM, {"부모품목코드", "자식품목코드", "도면번호"}),
         (QUOTES, {"견적번호", "거래처코드", "품목코드", "도면번호", "수주번호"}),
         (CAD, {"도면번호", "파일명", "품목코드", "견적번호", "수주번호"}),
+        (PROCESSES, {"공정코드", "외주처코드"}),
     ],
     ids=lambda v: getattr(v, "key", ""),
 )
@@ -178,7 +180,7 @@ def test_hub01_empty_order_template_is_no_data(
     assert response.json()["detail"] == "데이터 행이 없습니다."
 
 
-def test_templates_cli_writes_four_files(tmp_path: Path) -> None:
+def test_templates_cli_writes_one_file_per_dataset(tmp_path: Path) -> None:
     assert main(["--out", str(tmp_path)]) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(d.file_name for d in DATASETS)
 
@@ -254,3 +256,12 @@ def test_doc_check_reports_missing_file(tmp_path: Path) -> None:
     docs = _write_docs(tmp_path)
     (docs / "quotes.md").unlink()
     assert check(docs) == ["quotes.md: 문서가 없습니다."]
+
+
+def test_process_template_has_outsourcing_on_process_row() -> None:
+    """QTE-03: 공정 템플릿은 외주 여부를 공정코드와 같은 행(같은 입력 시트)에서 받는다."""
+    headers = [f.header for f in PROCESSES.fields]
+    assert headers[0] == "공정코드" and "외주 여부" in headers
+    sheet = _open(build_template(PROCESSES))[PROCESSES.input_sheet]
+    row = [c.value for c in sheet[1]]
+    assert "공정코드 [가정]" in row and "외주 여부 [가정]" in row

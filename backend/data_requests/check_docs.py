@@ -21,7 +21,13 @@ FIELDS_BEGIN = (
     "<!-- fields:begin — specs.py에서 생성(python -m data_requests.check_docs --write) -->"
 )
 FIELDS_END = "<!-- fields:end -->"
-DOC_FILES = {"cad": "cad.md", "orders": "orders.md", "bom": "bom.md", "quotes": "quotes.md"}
+DOC_FILES = {
+    "cad": "cad.md",
+    "orders": "orders.md",
+    "bom": "bom.md",
+    "quotes": "quotes.md",
+    "processes": "processes.md",
+}
 
 
 class MarkerError(Exception):

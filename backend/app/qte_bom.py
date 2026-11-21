@@ -1,0 +1,573 @@
+"""BOM 생성(QTE-04)과 규칙 원가(QTE-03) 업무 로직. 라우터는 app/qte_bom_api.py.
+
+BOM
+- 템플릿: 도면의 모델 코드 Feature → 제품모델(같은 출처 등급) → 기준일에 유효한 최신 표준 BOM.
+  없으면 상태 no_template("템플릿 없음").
+- 수량: 템플릿 상세의 시스템용 산식(app/qte_formula.py).
+  비면 기준 수량 + "산식 없음, 기준 수량 사용".
+  경동 원문 산식(quantity_formula)은 참고 메모로만 보여주고 계산에 쓰지 않는다.
+- 중량: 부피 산식(mm³) × 재질별 밀도(g/cm³, 설정) → kg.
+  kg = mm³ × g/cm³ ÷ 1,000,000.
+
+원가
+- 자재: 17 단가(자재 유형, 대상 코드 = 자재 코드).
+  단가 단위 원/kg이면 중량 × 단가, 원/<BOM 단위>면 수량 × 단가.
+- 임률: BOM 줄의 주 공정마다 17 단가(임률 유형, 대상 코드 = 공정 코드) × 공정 표준 공수.
+  원/md면 공수 ÷ 하루 공수(설정), 원/h면 공수 그대로.
+- 외주: 외주 공정(설정 QTE_OUTSOURCED_PROCESS_CODES)마다 17 외주 가공 단가(대상 코드 = 공정 코드).
+  외주 공정은 임률 대신 외주 가공비로 계산한다. 외주 공정이 없으면 0원 줄("외주 공정 없음").
+- 간접비: 17 간접비율(%) × (자재 + 임률 + 외주 소계).
+- 빠진 입력값은 0으로 계산하지 않는다. 그 줄은 금액 NULL + 사유, 하나라도 있으면 합계 NULL(불완전).
+- 단가 선택: 기준일에 유효한 행 중 시작일이 가장 늦은 행(docs/decisions.md KD-1 [가정]).
+- 금액 반올림: 줄 금액마다 설정 단위·방식으로 반올림, 합계는 반올림한 줄 금액의 합.
+"""
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.models import (
+    BomTemplate,
+    BomTemplateLine,
+    CadFeature,
+    CadFile,
+    GeneratedBom,
+    GeneratedBomLine,
+    Item,
+    Process,
+    ProductModel,
+    QuoteRate,
+    RuleQuote,
+    RuleQuoteLine,
+)
+from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
+
+# Feature 이름 → 산식 변수 이름
+FEATURE_VARIABLES = {
+    "shell_inner_diameter_mm": "D",
+    "shell_height_mm": "H",
+    "shell_thickness_mm": "t",
+    "capacity_l": "capacity_l",
+    "nozzle_count": "nozzle_count",
+}
+NO_FORMULA_NOTE = "산식 없음, 기준 수량 사용"
+NO_TEMPLATE_NOTE = "템플릿 없음: 이 모델의 표준 BOM이 없습니다."
+MM3_PER_CM3 = Decimal("1000")
+G_PER_KG = Decimal("1000")
+
+
+class ConfigError(ValueError):
+    """설정값(밀도·상수) 형식 오류. 메시지는 고정 문구."""
+
+
+def parse_pairs(text: str, setting_name: str) -> dict[str, Decimal]:
+    """ "이름=값,이름=값" → {이름: Decimal}. 값은 0 이상 유한 수."""
+    pairs: dict[str, Decimal] = {}
+    for part in text.split(","):
+        if not part.strip():
+            continue
+        name, sep, raw = part.partition("=")
+        name = name.strip()
+        try:
+            value = Decimal(raw.strip())
+        except InvalidOperation:
+            value = Decimal("NaN")
+        if not sep or not name or not value.is_finite() or value < 0:
+            raise ConfigError(f"설정 {setting_name} 형식이 올바르지 않습니다(이름=값).")
+        pairs[name] = value
+    return pairs
+
+
+def material_key(material: str) -> str:
+    key = re.sub(r"[\s\-.]", "", material).upper()
+    return "SUS" + key[3:] if key.startswith("STS") else key
+
+
+def densities(settings: Settings) -> dict[str, Decimal]:
+    raw = parse_pairs(settings.qte_material_densities, "QTE_MATERIAL_DENSITIES")
+    return {material_key(k): v for k, v in raw.items()}
+
+
+def formula_constants(settings: Settings) -> dict[str, Decimal]:
+    constants = parse_pairs(settings.qte_formula_constants, "QTE_FORMULA_CONSTANTS")
+    for name in constants:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name in FEATURE_VARIABLES.values():
+            raise ConfigError("설정 QTE_FORMULA_CONSTANTS의 이름이 올바르지 않습니다.")
+    return constants
+
+
+def allowed_variable_names(settings: Settings) -> frozenset[str]:
+    return frozenset(FEATURE_VARIABLES.values()) | frozenset(formula_constants(settings))
+
+
+def validate_formula(settings: Settings, formula: str | None) -> str | None:
+    """저장 전 검증. 빈 값은 None(산식 없음)."""
+    if formula is None or not formula.strip():
+        return None
+    parse(formula, allowed_variable_names(settings), settings.qte_formula_max_length)
+    return formula.strip()
+
+
+def kg_from_volume(volume_mm3: Decimal, density_g_cm3: Decimal) -> Decimal:
+    """mm³ × g/cm³ → kg (1 cm³ = 1,000 mm³, 1 kg = 1,000 g)."""
+    return volume_mm3 / MM3_PER_CM3 * density_g_cm3 / G_PER_KG
+
+
+def round_amount(settings: Settings, amount: Decimal) -> Decimal:
+    return amount.quantize(settings.qte_amount_quantum, rounding=settings.qte_amount_rounding)
+
+
+def price_per(price_unit: str | None) -> str | None:
+    """ "원/kg" → "kg", "원 / MD" → "md", "%" → "%". 그 밖은 None."""
+    if price_unit is None:
+        return None
+    text = re.sub(r"\s", "", price_unit).lower()
+    if text == "%":
+        return "%"
+    if text.startswith("원/") and len(text) > 2:
+        return text[2:]
+    return None
+
+
+# ---------------------------------------------------------------- 조회
+
+
+def feature_variables(db: Session, file_id: int) -> dict[str, Decimal | None]:
+    rows = db.scalars(select(CadFeature).where(CadFeature.file_id == file_id))
+    values: dict[str, Decimal | None] = dict.fromkeys(FEATURE_VARIABLES.values())
+    for feature in rows:
+        name = FEATURE_VARIABLES.get(feature.name)
+        if name is not None:
+            values[name] = feature.value_number
+    return values
+
+
+def model_code_of(db: Session, file_id: int) -> str | None:
+    return db.scalar(
+        select(CadFeature.value_text).where(
+            CadFeature.file_id == file_id, CadFeature.name == "model_code"
+        )
+    )
+
+
+def find_template(
+    db: Session, model_code: str | None, data_source: str, on: date
+) -> BomTemplate | None:
+    if not model_code:
+        return None
+    return db.scalars(
+        select(BomTemplate)
+        .join(ProductModel, ProductModel.id == BomTemplate.model_id)
+        .where(
+            ProductModel.model_code == model_code,
+            ProductModel.data_source == data_source,
+            BomTemplate.data_source == data_source,
+            BomTemplate.valid_from <= on,
+        )
+        .order_by(BomTemplate.valid_from.desc(), BomTemplate.version.desc())
+        .limit(1)
+    ).first()
+
+
+def find_rate(
+    db: Session, rate_type: str, target_code: str, data_source: str, on: date
+) -> QuoteRate | None:
+    return db.scalars(
+        select(QuoteRate)
+        .where(
+            QuoteRate.rate_type == rate_type,
+            QuoteRate.target_code == target_code,
+            QuoteRate.data_source == data_source,
+            QuoteRate.valid_from <= on,
+            (QuoteRate.valid_to.is_(None)) | (QuoteRate.valid_to >= on),
+        )
+        .order_by(QuoteRate.valid_from.desc(), QuoteRate.id.desc())
+        .limit(1)
+    ).first()
+
+
+def indirect_rates(db: Session, settings: Settings, data_source: str, on: date) -> list[QuoteRate]:
+    codes = db.scalars(
+        select(QuoteRate.target_code)
+        .where(
+            QuoteRate.rate_type == settings.qte_rate_type_indirect,
+            QuoteRate.data_source == data_source,
+        )
+        .distinct()
+        .order_by(QuoteRate.target_code)
+    ).all()
+    found = [find_rate(db, settings.qte_rate_type_indirect, c, data_source, on) for c in codes]
+    return [r for r in found if r is not None]
+
+
+# ---------------------------------------------------------------- BOM
+
+
+@dataclass
+class _Line:
+    template_line: BomTemplateLine
+    item: Item
+    quantity: Decimal | None = None
+    source: str = "missing"
+    volume: Decimal | None = None
+    density: Decimal | None = None
+    weight: Decimal | None = None
+    missing: list[str] = field(default_factory=list)
+    note: str | None = None
+
+
+def _calc(
+    settings: Settings, formula: str, variables: dict[str, Decimal | None], label: str
+) -> tuple[Decimal | None, str | None]:
+    try:
+        value = evaluate(formula, variables, settings.qte_formula_max_length)
+    except MissingVariables as exc:
+        return None, f"빠진 입력값: {', '.join(exc.names)}({label})"
+    except FormulaError as exc:
+        return None, f"{label} 오류: {exc}"
+    if value < 0:
+        return None, f"{label} 결과가 음수입니다."
+    return value, None
+
+
+def _bom_line(
+    settings: Settings,
+    template_line: BomTemplateLine,
+    item: Item,
+    variables: dict[str, Decimal | None],
+    density_table: dict[str, Decimal],
+    drawing_material: str | None,
+) -> _Line:
+    line = _Line(template_line, item)
+    if template_line.system_quantity_formula:
+        line.quantity, problem = _calc(
+            settings, template_line.system_quantity_formula, variables, "수량 산식"
+        )
+        if problem:
+            line.missing.append(problem)
+        else:
+            line.source = "formula"
+    else:
+        line.quantity, line.source, line.note = template_line.base_quantity, "base", NO_FORMULA_NOTE
+    if template_line.system_volume_formula:
+        line.volume, problem = _calc(
+            settings, template_line.system_volume_formula, variables, "부피 산식"
+        )
+        if problem:
+            line.missing.append(problem)
+        material = item.material_grade or drawing_material
+        line.density = density_table.get(material_key(material)) if material else None
+        if line.density is None:
+            line.missing.append(f"빠진 입력값: 밀도(재질 {material or '없음'})")
+        if line.volume is not None and line.density is not None:
+            line.weight = kg_from_volume(line.volume, line.density)
+    return line
+
+
+def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -> GeneratedBom:
+    """BOM과 규칙 원가를 만들어 저장한다(commit은 호출한 쪽)."""
+    on = db.execute(select(func.current_date())).scalar_one()
+    assert isinstance(on, date)
+    variables: dict[str, Decimal | None] = {
+        **feature_variables(db, cad_file.id),
+        **formula_constants(settings),
+    }
+    model_code = model_code_of(db, cad_file.id)
+    template = find_template(db, model_code, cad_file.data_source, on)
+    bom = GeneratedBom(
+        file_id=cad_file.id,
+        template_id=template.id if template else None,
+        variables={k: None if v is None else str(v) for k, v in variables.items()},
+        notes=[],
+        data_source=cad_file.data_source,
+        created_by=user_id,
+        status="no_template",
+    )
+    db.add(bom)
+    lines: list[_Line] = []
+    if template is None:
+        bom.notes = [NO_TEMPLATE_NOTE + (f" (모델 코드 {model_code})" if model_code else "")]
+    else:
+        drawing_material = db.scalar(
+            select(CadFeature.value_text).where(
+                CadFeature.file_id == cad_file.id, CadFeature.name == "material"
+            )
+        )
+        table = densities(settings)
+        rows = db.execute(
+            select(BomTemplateLine, Item)
+            .join(Item, Item.id == BomTemplateLine.item_id)
+            .where(BomTemplateLine.template_id == template.id)
+            .order_by(BomTemplateLine.id)
+        ).all()
+        lines = [
+            _bom_line(settings, tl, item, variables, table, drawing_material) for tl, item in rows
+        ]
+        if not lines:
+            bom.notes = ["템플릿에 상세 줄이 없습니다."]
+        incomplete = not lines or any(line.quantity is None for line in lines)
+        bom.status = "incomplete" if incomplete else "complete"
+    db.flush()
+    for number, line in enumerate(lines, start=1):
+        db.add(
+            GeneratedBomLine(
+                bom_id=bom.id,
+                line_no=number,
+                template_line_id=line.template_line.id,
+                part=line.template_line.part,
+                item_id=line.item.id,
+                unit=line.template_line.unit,
+                quantity=line.quantity,
+                quantity_source=line.source if line.quantity is not None else "missing",
+                quantity_formula=line.template_line.system_quantity_formula,
+                volume_mm3=line.volume,
+                density_g_cm3=line.density,
+                weight_kg=line.weight,
+                main_process_id=line.template_line.main_process_id,
+                missing=line.missing,
+                note=line.note,
+            )
+        )
+    _quote(db, settings, bom, lines, on)
+    db.flush()
+    return bom
+
+
+# ---------------------------------------------------------------- 원가
+
+
+def _material_line(
+    db: Session, settings: Settings, line: _Line, data_source: str, on: date
+) -> dict[str, Any]:
+    code = line.item.item_code
+    out: dict[str, Any] = {
+        "kind": "material",
+        "target_code": code,
+        "description": f"{line.template_line.part} · {line.item.item_name}"[:200],
+        "missing": [],
+    }
+    rate = find_rate(db, settings.qte_rate_type_material, code, data_source, on)
+    if rate is None:
+        out["missing"].append(f"빠진 입력값: 자재 단가(17, {code})")
+        out["basis_unit"] = line.template_line.unit
+        out["basis_quantity"] = line.quantity
+        return out
+    out.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+    per = price_per(rate.price_unit)
+    if per == "kg":
+        out.update(basis_quantity=line.weight, basis_unit="kg")
+        if line.weight is None:
+            out["missing"].append("빠진 입력값: 중량(부피 산식·밀도)")
+    elif per is not None and per == line.template_line.unit.strip().lower():
+        out.update(basis_quantity=line.quantity, basis_unit=line.template_line.unit)
+        if line.quantity is None:
+            out["missing"].append("빠진 입력값: 수량")
+    else:
+        out["missing"].append(
+            f"단가 단위({rate.price_unit})가 원/kg 또는 원/{line.template_line.unit}가 아닙니다."
+        )
+    if not out["missing"]:
+        out["amount"] = round_amount(settings, out["basis_quantity"] * rate.unit_price)
+    return out
+
+
+def _labor_line(
+    db: Session, settings: Settings, process: Process, data_source: str, on: date
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "kind": "labor",
+        "target_code": process.process_code,
+        "description": f"임률 · {process.process_name}"[:200],
+        "missing": [],
+    }
+    hours = process.standard_hours
+    if hours is None:
+        out["missing"].append(f"빠진 입력값: 표준 공수(08, {process.process_code})")
+    rate = find_rate(db, settings.qte_rate_type_labor, process.process_code, data_source, on)
+    if rate is None:
+        out["missing"].append(f"빠진 입력값: 임률(17, {process.process_code})")
+        out.update(basis_quantity=hours, basis_unit="h")
+        return out
+    out.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+    per = price_per(rate.price_unit)
+    if per == "md":
+        basis = None if hours is None else hours / settings.qte_labor_hours_per_day
+        out.update(basis_quantity=basis, basis_unit="md")
+    elif per == "h":
+        out.update(basis_quantity=hours, basis_unit="h")
+    else:
+        out["missing"].append(f"임률 단위({rate.price_unit})가 원/md 또는 원/h가 아닙니다.")
+    if not out["missing"]:
+        out["amount"] = round_amount(settings, out["basis_quantity"] * rate.unit_price)
+    return out
+
+
+def outsourced_process_codes(settings: Settings) -> frozenset[str]:
+    return frozenset(
+        c.strip() for c in settings.qte_outsourced_process_codes.split(",") if c.strip()
+    )
+
+
+# 외주 단가 단위: 제품 1대당 1회로 보는 단위 [가정]
+PER_PRODUCT_UNITS = frozenset({"set", "lot", "회", "건", "대", "식", "ea"})
+NO_OUTSOURCE = "외주 공정 없음"
+
+
+def _outsource_lines(
+    db: Session, settings: Settings, processes: list[Process], data_source: str, on: date
+) -> list[dict[str, Any]]:
+    """외주 가공비. 외주 공정이 없으면 0원 줄 1개("외주 공정 없음")."""
+    if not processes:
+        out: dict[str, Any] = {
+            "kind": "outsource",
+            "target_code": "-",
+            "description": f"외주 가공 · {NO_OUTSOURCE}",
+            "amount": round_amount(settings, Decimal(0)),
+            "missing": [],
+            "notes": [],
+        }
+        if not outsourced_process_codes(settings):
+            count = db.scalar(
+                select(func.count())
+                .select_from(QuoteRate)
+                .where(
+                    QuoteRate.rate_type == settings.qte_rate_type_outsource,
+                    QuoteRate.data_source == data_source,
+                )
+            )
+            if count:
+                out["notes"].append(
+                    f"외주 공정 지정 없음(QTE_OUTSOURCED_PROCESS_CODES): 17 외주 단가 "
+                    f"{count}건이 BOM 공정과 연결되지 않았습니다. "
+                    "외주 공정이 있으면 원가가 낮게 나옵니다(확인 필요)."
+                )
+        return [out]
+    rows = []
+    for process in processes:
+        row: dict[str, Any] = {
+            "kind": "outsource",
+            "target_code": process.process_code,
+            "description": f"외주 가공 · {process.process_name}"[:200],
+            "missing": [],
+            "notes": [],
+        }
+        rate = find_rate(
+            db, settings.qte_rate_type_outsource, process.process_code, data_source, on
+        )
+        if rate is None:
+            row["missing"].append(f"빠진 입력값: 외주 가공 단가(17, {process.process_code})")
+            rows.append(row)
+            continue
+        row.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+        per = price_per(rate.price_unit)
+        hours = process.standard_hours
+        if per in PER_PRODUCT_UNITS:
+            row.update(basis_quantity=Decimal(1), basis_unit=per)
+        elif per == "md" or per == "h":
+            if hours is None:
+                row["missing"].append(f"빠진 입력값: 표준 공수(08, {process.process_code})")
+            else:
+                basis = hours / settings.qte_labor_hours_per_day if per == "md" else hours
+                row.update(basis_quantity=basis, basis_unit=per)
+        else:
+            row["missing"].append(
+                f"외주 단가 단위({rate.price_unit})를 계산할 수 없습니다(원/set·lot·회·건·md·h)."
+            )
+        if not row["missing"]:
+            row["amount"] = round_amount(settings, row["basis_quantity"] * rate.unit_price)
+        rows.append(row)
+    return rows
+
+
+def _quote(
+    db: Session, settings: Settings, bom: GeneratedBom, lines: list[_Line], on: date
+) -> None:
+    source = bom.data_source
+    rows: list[dict[str, Any]] = [_material_line(db, settings, line, source, on) for line in lines]
+    process_ids = {line.template_line.main_process_id for line in lines}
+    processes = (
+        db.scalars(
+            select(Process)
+            .where(Process.id.in_(process_ids))
+            .order_by(Process.sequence, Process.process_code)
+        ).all()
+        if process_ids
+        else []
+    )
+    outsourced = outsourced_process_codes(settings)
+    rows += [
+        _labor_line(db, settings, p, source, on)
+        for p in processes
+        if p.process_code not in outsourced
+    ]
+    if lines:
+        rows += _outsource_lines(
+            db, settings, [p for p in processes if p.process_code in outsourced], source, on
+        )
+    direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
+    subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
+    if lines:
+        for rate in indirect_rates(db, settings, source, on):
+            out: dict[str, Any] = {
+                "kind": "indirect",
+                "target_code": rate.target_code,
+                "description": f"간접비 · {rate.target_name or rate.target_code}"[:200],
+                "rate_id": rate.id,
+                "unit_price": rate.unit_price,
+                "price_unit": rate.price_unit,
+                "basis_quantity": subtotal,
+                "basis_unit": "원(소계)",
+                "missing": [],
+            }
+            if price_per(rate.price_unit) != "%":
+                out["missing"].append(f"간접비율 단위({rate.price_unit})가 %가 아닙니다.")
+            elif subtotal is None:
+                out["missing"].append("소계가 불완전해 계산하지 않았습니다.")
+            else:
+                out["amount"] = round_amount(settings, subtotal * rate.unit_price / Decimal(100))
+            rows.append(out)
+    complete = bool(rows) and all(r.get("amount") is not None for r in rows)
+    quote = RuleQuote(
+        bom_id=bom.id,
+        status="complete" if complete else "incomplete",
+        price_date=on,
+        subtotal_amount=subtotal,
+        total_amount=sum((r["amount"] for r in rows), Decimal(0)) if complete else None,
+        settings_snapshot=settings_snapshot(settings),
+    )
+    db.add(quote)
+    db.flush()
+    for number, row in enumerate(rows, start=1):
+        db.add(
+            RuleQuoteLine(
+                quote_id=quote.id,
+                line_no=number,
+                kind=row["kind"],
+                target_code=row["target_code"][:100],
+                description=row["description"],
+                basis_quantity=row.get("basis_quantity"),
+                basis_unit=row.get("basis_unit"),
+                rate_id=row.get("rate_id"),
+                unit_price=row.get("unit_price"),
+                price_unit=row.get("price_unit"),
+                amount=row.get("amount"),
+                missing=row["missing"],
+                notes=row.get("notes", []),
+            )
+        )
+
+
+def settings_snapshot(settings: Settings) -> dict[str, Any]:
+    return {
+        "amount_quantum": str(settings.qte_amount_quantum),
+        "amount_rounding": settings.qte_amount_rounding,
+        "labor_hours_per_day": str(settings.qte_labor_hours_per_day),
+        "material_densities": settings.qte_material_densities,
+        "formula_constants": settings.qte_formula_constants,
+    }

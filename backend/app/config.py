@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.cad_table import DEFAULT_TABLE_LABELS
+
 # 데이터 출처 등급(CLAUDE.md "데이터 출처")
 DataEnvironment = Literal["synthetic", "reference", "onetouch"]
 
@@ -20,6 +22,10 @@ class Settings(BaseSettings):
 
     # 현재 데이터 환경. 화면 상단 표시와 /auth/me 응답에 쓴다. 기본값 없음(잘못된 표시 방지).
     data_environment: DataEnvironment
+    # reference 환경의 화면 상단 표시에 넣을 자료 출처 이름(회사 이름).
+    # 코드에 넣지 않고 .env로만 준다.
+    # 비어 있으면 "참고 데이터"만 표시한다.
+    reference_data_label: str = Field(default="", max_length=100)
 
     # 상태 변경 요청의 Origin 헤더가 있으면 이 목록과 정확히 일치해야 한다(쉼표 구분).
     # 기본값 없음: 배포 환경마다 반드시 명시한다.
@@ -45,6 +51,56 @@ class Settings(BaseSettings):
     order_upload_max_compression_ratio: int = Field(default=100, gt=0)
     # 헤더를 뺀 데이터 행 수 상한(완전히 빈 행은 세지 않는다)
     order_upload_max_rows: int = Field(default=20_000, gt=0)
+
+    # ---- CAD 도면 분석(QTE-01, QTE-02). 기본값은 승인값(파일 20MB) 외에는 [가정].
+    cad_upload_max_file_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # SVG 미리보기 상한(바이트). 넘으면 "미리보기 없음"
+    cad_preview_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
+    # 엔터티가 이보다 많은 도면은 SVG를 그리지 않는다 [가정]
+    # (실측: 큰 도면은 그리기가 추출 시간 상한 120초를 넘김)
+    cad_preview_max_entities: int = Field(default=50_000, gt=0)
+    # LibreDWG dwg2dxf 실행 파일(cad-worker 이미지에만 있다). subprocess로만 호출한다.
+    # 표 형식 표제란 라벨 사전(Feature 이름 → 라벨 표기 목록, JSON). "_"로 시작하는 이름은 값이 아닌
+    # 머리글. 기본값은 app/cad_table.py DEFAULT_TABLE_LABELS [가정]
+    cad_table_labels: dict[str, list[str]] = Field(
+        default_factory=lambda: {k: list(v) for k, v in DEFAULT_TABLE_LABELS.items()}
+    )
+    cad_dwg2dxf_path: str = "dwg2dxf"
+    cad_convert_timeout_seconds: int = Field(default=60, gt=0)
+    # 자식 프로세스 주소 공간 상한(MB, RLIMIT_AS). 넘으면 메모리 부족 실패로 기록한다.
+    cad_convert_max_memory_mb: int = Field(default=1024, gt=0)
+    cad_extract_timeout_seconds: int = Field(default=120, gt=0)
+    cad_extract_max_memory_mb: int = Field(default=1536, gt=0)
+    cad_worker_poll_seconds: float = Field(default=2.0, gt=0)
+    # 실행 중 작업의 heartbeat가 이보다 오래되면 멈춘 것으로 보고 다시 대기(시도 상한 안) 또는 실패
+    cad_job_stale_seconds: int = Field(default=600, gt=0)
+    cad_job_max_attempts: int = Field(default=2, gt=0)
+
+    # ---- BOM 생성·규칙 원가(QTE-04, QTE-03). 업무 규칙 값은 모두 [가정](docs/decisions.md QTE-2).
+    # 시스템용 산식 길이 상한(문자)
+    qte_formula_max_length: int = Field(default=200, gt=0)
+    # 산식에서 쓰는 상수(쉼표 구분 이름=값, mm). 예: 판재 폭·길이
+    qte_formula_constants: str = "plate_width=1219,plate_length=2438"
+    # 재질별 밀도(g/cm³, 쉼표 구분 재질=값). 재질 이름은 공백·하이픈을 빼고 대문자로 비교,
+    # STS는 SUS와 같게 본다. 목록에 없는 재질은 "밀도 없음"(빠진 입력값)
+    qte_material_densities: str = "SUS304=7.93,SUS304L=7.93,SUS316=7.98,SUS316L=7.98,SS400=7.85"
+    # 17 단가 유형 코드값(양식 코드목록 "단가 유형")
+    qte_rate_type_material: str = "자재(재질·두께)"
+    qte_rate_type_labor: str = "임률(공정)"
+    qte_rate_type_indirect: str = "간접비율"
+    qte_rate_type_outsource: str = "외주 가공"
+    # 외주 공정 코드(쉼표 구분, 08 공정 코드). 양식에 외주 여부 열이 없어 설정으로 지정한다 [가정]
+    qte_outsourced_process_codes: str = ""
+    # 임률 단위가 원/md일 때 하루 공수(h)
+    qte_labor_hours_per_day: Decimal = Field(default=Decimal("8"), gt=0)
+    # 견적서(QTE-03): 견적번호 접두어(번호 = 접두어-YYYYMMDD-일련번호)와 유효 기간(일) [가정]
+    qte_quote_no_prefix: str = Field(default="QT", min_length=1, max_length=10)
+    qte_quote_valid_days: int = Field(default=30, gt=0)
+    # 금액 반올림: 단위(1 = 원 단위)와 방식. 줄 금액마다 반올림하고 합계는 반올림한 줄 금액의 합
+    qte_amount_quantum: Decimal = Field(default=Decimal("1"), gt=0)
+    qte_amount_rounding: Literal["ROUND_HALF_UP", "ROUND_HALF_EVEN", "ROUND_DOWN", "ROUND_UP"] = (
+        "ROUND_HALF_UP"
+    )
 
     # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
     # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).

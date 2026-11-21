@@ -8,10 +8,14 @@ import { AppLayout } from './layout/AppLayout'
 import { AgentHistoryPage } from './pages/AgentHistoryPage'
 import { AgentQueryPage } from './pages/AgentQueryPage'
 import { AuditLogsPage } from './pages/AuditLogsPage'
+import { CadAnalysisPage } from './pages/CadAnalysisPage'
+import { CadReviewPage } from './pages/CadReviewPage'
+import { QteBomPage, QteCostPage } from './pages/QteBomPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
+import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
-import { OrderImportPage } from './pages/OrderImportPage'
+import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { UsersPage } from './pages/UsersPage'
@@ -20,9 +24,14 @@ import { UsersPage } from './pages/UsersPage'
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
+  'QTE-01': CadAnalysisPage,
+  'QTE-02': CadReviewPage,
+  'QTE-03': QteCostPage,
+  'QTE-04': QteBomPage,
   'MST-03': CodesPage,
-  'HUB-01': OrderImportPage,
+  'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
+  'HUB-03': DashboardPage,
   'AGT-01': AgentQueryPage,
   'AGT-05': AgentHistoryPage,
 }

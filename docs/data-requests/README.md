@@ -36,6 +36,7 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 | 수주 | [orders.md](orders.md) | `원터치_데이터요청_수주.xlsx` | 있음(HUB-01, V0.5) |
 | BOM | [bom.md](bom.md) | `원터치_데이터요청_BOM.xlsx` | 없음(QTE-04 개발 시 확정) |
 | 견적서 | [quotes.md](quotes.md) | `원터치_데이터요청_견적서.xlsx` | 없음(QTE-03 개발 시 확정) |
+| 공정 | [processes.md](processes.md) | `원터치_데이터요청_공정.xlsx` | 없음(외주 여부 포함, QTE-03) |
 
 ## 1. 연결 키 (가장 먼저 확인할 것)
 
@@ -77,7 +78,7 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 
 ```bash
 docker compose exec backend python -m data_requests.templates --out .data-requests
-# → backend/.data-requests/ 에 4개 파일(커밋하지 않음)
+# → backend/.data-requests/ 에 5개 파일(커밋하지 않음)
 ```
 
 - 시트 구성: 입력 시트(헤더 행만) + "작성예시"(synthetic 예시 행, 첫 열 "예시") + "필드 설명".

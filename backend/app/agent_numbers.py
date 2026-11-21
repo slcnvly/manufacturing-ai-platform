@@ -81,7 +81,7 @@ class Evidence:
     code_strings: set[str] = field(default_factory=set)
 
     def add_text(self, text: str) -> None:
-        """질문 원문·서버가 준 현재 시각: 안의 숫자를 모두 값으로 본다."""
+        """질문 원문: 안의 숫자를 모두 값으로 본다(현재 시각은 근거가 아니다)."""
         self.values |= numbers_in(text)
 
     def add_tool_output(self, output: Any, key: str | None = None) -> None:

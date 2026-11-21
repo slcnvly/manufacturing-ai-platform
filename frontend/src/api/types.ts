@@ -12,6 +12,8 @@ export interface Me {
   must_change_password: boolean
   permissions: Partial<Record<string, PermissionLevel>>
   data_environment: DataEnvironment
+  // reference 환경의 자료 출처 이름(서버 설정값). 그 밖의 환경에서는 빈 값
+  data_environment_label: string
 }
 
 export interface Role {
@@ -184,5 +186,293 @@ export interface AgentQuestion extends AgentQuestionSummary {
     reasoning_tokens: number
     // 서버 계산 비용(USD, Decimal 문자열). 단가 설정이 없으면 null
     cost_usd: string | null
+  }
+}
+
+// HUB-01 기초데이터 양식 업로드(KD-1, backend/app/hub_baseline.py)
+export type BaselineBatchStatus = 'preview' | 'completed' | 'cancelled'
+export type BaselineSheetStatus = 'preview' | 'confirmed' | 'cancelled'
+export type BaselineRowFilter = 'all' | 'errors' | 'warnings' | 'changed' | 'excluded'
+
+export interface BaselineSheet {
+  sheet_name: string
+  status: BaselineSheetStatus
+  total_rows: number
+  error_rows: number
+  warning_rows: number
+  insert_rows: number
+  update_rows: number
+  unchanged_rows: number
+  excluded_rows: number
+  confirmed_by_login_id: string | null
+  confirmed_at: string | null
+  headers: string[]
+  price_headers: string[]
+}
+
+export interface BaselineBatch {
+  id: number
+  file_name: string
+  file_size: number
+  file_sha256: string
+  data_source: DataEnvironment
+  status: BaselineBatchStatus
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+  cancelled_by_login_id: string | null
+  cancelled_at: string | null
+  can_exclude_error_rows: boolean
+  prices_visible: boolean
+  sheets: BaselineSheet[]
+  skipped_sheets: { sheet: string; reason: string }[]
+}
+
+export interface BaselineBatchSummary {
+  id: number
+  file_name: string
+  data_source: DataEnvironment
+  status: BaselineBatchStatus
+  sheet_count: number
+  total_rows: number
+  error_rows: number
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+}
+
+export interface BaselineIssue {
+  field: string | null
+  message: string
+}
+
+export interface BaselineRow {
+  row_number: number
+  raw_values: Record<string, string>
+  errors: BaselineIssue[]
+  warnings: BaselineIssue[]
+  is_valid: boolean
+  action: 'insert' | 'update' | 'unchanged' | null
+  changes: Record<string, { before: string | null; after: string | null }> | null
+  excluded: boolean
+}
+
+// QTE-01·QTE-02 도면 분석(backend/app/qte_cad.py)
+export type CadJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
+export type CadFeatureStatus = 'suggested' | 'missing' | 'edited' | 'confirmed'
+
+export interface CadFileSummary {
+  id: number
+  file_name: string
+  file_size: number
+  file_format: 'dwg' | 'dxf'
+  dwg_version: string | null
+  data_source: DataEnvironment
+  uploaded_by_login_id: string | null
+  uploaded_at: string
+  job_status: CadJobStatus
+  error_message: string | null
+  drawing_no: string | null
+  model_code: string | null
+  confirmed_features: number
+}
+
+export interface CadEvidence {
+  text?: string
+  handle?: string
+  x?: number
+  y?: number
+  layer?: string
+}
+
+export interface CadFeature {
+  name: string
+  label: string
+  kind: 'number' | 'text' | 'yn'
+  unit: string | null
+  required_for_bom: boolean
+  value: string | null
+  source: string | null
+  confidence: 'high' | 'medium' | 'low' | 'none' | null
+  status: CadFeatureStatus
+  evidence: CadEvidence[]
+  candidates: { value: string; count: number }[]
+  updated_by_login_id: string | null
+  updated_at: string | null
+  edit_count: number
+}
+
+export interface CadFileDetail extends CadFileSummary {
+  file_sha256: string
+  job: {
+    status: CadJobStatus
+    attempts: number
+    error_code: string | null
+    error_message: string | null
+    created_at: string
+    started_at: string | null
+    finished_at: string | null
+    convert_ms: number | null
+    convert_peak_rss_kb: number | null
+    extract_ms: number | null
+    extract_peak_rss_kb: number | null
+  }
+  extraction: {
+    dxf_version: string | null
+    insunits: number | null
+    entity_counts: Record<string, number>
+    text_count: number
+    dimension_count: number
+    layer_count: number
+    extents: { min: number[]; max: number[] } | null
+    warnings: string[]
+    has_preview: boolean
+    preview_bytes: number | null
+    preview_note: string | null
+  } | null
+  features: CadFeature[]
+  bom_ready: boolean
+  missing_for_bom: string[]
+}
+
+export interface CadFeatureEdit {
+  edited_by_login_id: string | null
+  edited_at: string
+  before: { value: string | null; status: string; source: string }
+  after: { value: string | null; status: string; source: string }
+  comment: string | null
+}
+
+// QTE-04 BOM 생성·QTE-03 규칙 원가(backend/app/qte_bom_api.py)
+export type BomStatus = 'complete' | 'incomplete' | 'no_template'
+
+export interface BomLine {
+  line_no: number
+  part: string
+  item_code: string
+  item_name: string
+  material_grade: string | null
+  unit: string
+  quantity: string | null
+  quantity_source: 'formula' | 'base' | 'missing'
+  system_quantity_formula: string | null
+  system_volume_formula: string | null
+  reference_formula: string | null
+  volume_mm3: string | null
+  density_g_cm3: string | null
+  weight_kg: string | null
+  process_code: string
+  process_name: string
+  missing: string[]
+  note: string | null
+  template_line_id: number
+}
+
+export interface GeneratedBom {
+  id: number
+  file_id: number
+  file_name: string
+  data_source: DataEnvironment
+  status: BomStatus
+  template_code: string | null
+  template_version: number | null
+  variables: Record<string, string | null>
+  notes: string[]
+  created_at: string
+  created_by: string
+  lines: BomLine[]
+  prices_visible: boolean
+  quote_status: 'complete' | 'incomplete' | null
+}
+
+export interface RuleQuoteLine {
+  line_no: number
+  kind: 'material' | 'labor' | 'outsource' | 'indirect'
+  target_code: string
+  description: string
+  basis_quantity: string | null
+  basis_unit: string | null
+  unit_price: string | null
+  price_unit: string | null
+  amount: string | null
+  missing: string[]
+  notes: string[]
+}
+
+export interface RuleQuote {
+  bom_id: number
+  data_source: DataEnvironment
+  status: 'complete' | 'incomplete'
+  price_date: string
+  subtotal_amount: string | null
+  total_amount: string | null
+  settings_snapshot: Record<string, string>
+  needs_review: boolean
+  review_notes: string[]
+  lines: RuleQuoteLine[]
+}
+
+// QTE-03 견적서(backend/app/qte_quote_doc_api.py)
+export interface QuoteDocument {
+  id: number
+  quote_no: string
+  bom_id: number
+  file_id: number
+  file_name: string
+  customer_name: string | null
+  quantity: number
+  unit_price: string | null
+  total_amount: string | null
+  cost_status: 'complete' | 'incomplete'
+  needs_review: boolean
+  notes: string[]
+  valid_until: string
+  remarks: string | null
+  data_source: DataEnvironment
+  created_by: string
+  created_at: string
+}
+
+// HUB-03 데이터시각화(backend/app/hub_dashboard.py). 금액은 Decimal 문자열, 권한 없으면 null
+export interface DashboardTopEntry {
+  code: string
+  name: string
+  line_count: number
+  amount: string | null
+}
+
+export interface DashboardData {
+  data_environment: DataEnvironment
+  prices_visible: boolean
+  orders: {
+    line_count: number
+    unpriced_line_count: number
+    amount: string | null
+    monthly: { month: string; line_count: number; unpriced_line_count: number; amount: string | null }[]
+    top_customers: DashboardTopEntry[]
+    top_items: DashboardTopEntry[]
+  }
+  cad: {
+    file_count: number
+    status_counts: Record<string, number>
+    feature_confidence: { name: string; label: string; high: number; medium: number; low: number; none: number }[]
+  }
+  quotes: {
+    document_count: number
+    complete: number
+    incomplete: number
+    needs_review: number
+    // 합계에 넣은 견적서 수(원가 완료 + 금액 있음). total_amount는 권한 없거나 이 값이 0이면 null
+    amount_count: number
+    total_amount: string | null
+    amount_missing_count: number
+  }
+  agent: {
+    question_count: number
+    status_counts: Record<string, number>
+    needs_evidence_check_count: number
+    model_request_count: number
+    input_tokens: number | null
+    cached_input_tokens: number | null
+    output_tokens: number | null
+    reasoning_tokens: number | null
   }
 }
