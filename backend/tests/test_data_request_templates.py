@@ -25,10 +25,12 @@ from data_requests.specs import (
     BOM,
     CAD,
     DATASETS,
+    LEAD_TIMES,
     ORDER_NOTES,
     ORDERS,
     PROCESSES,
     QUOTES,
+    REVERSE_DATASETS,
     DatasetSpec,
 )
 from data_requests.templates import (
@@ -265,3 +267,45 @@ def test_process_template_has_outsourcing_on_process_row() -> None:
     sheet = _open(build_template(PROCESSES))[PROCESSES.input_sheet]
     row = [c.value for c in sheet[1]]
     assert "공정코드 [가정]" in row and "외주 여부 [가정]" in row
+
+
+# ---------------------------------------------------------------- 역공학 요청 템플릿 (2026-11-21)
+
+
+@pytest.mark.parametrize("dataset", REVERSE_DATASETS, ids=lambda s: s.key)
+def test_reverse_template_has_three_full_width_examples(dataset: DatasetSpec) -> None:
+    """INB·SHP·KPI·QTE 요청 템플릿: 예시는 3행이고 열 수가 헤더와 같으며 회사 실제 값이 아니다."""
+    assert len(dataset.examples) == 3
+    assert all(len(row) == len(dataset.fields) for row in dataset.examples)
+    assert all(row[-1] == "가상 데이터" for row in dataset.examples)
+    assert dataset.upload_ready is False
+
+
+def test_lead_time_template_has_the_four_timestamps() -> None:
+    """KPI-01: 제조(작업지시 확정 ~ 포장 완료)·수주출하(수주 확정 ~ 출하 완료) 리드타임 시각."""
+    required = {f.header for f in LEAD_TIMES.fields if f.required}
+    assert {
+        "수주 확정 시각",
+        "작업지시 확정 시각",
+        "포장 완료 시각",
+        "출하 완료 시각",
+    } <= required
+
+
+def test_reverse_template_keys_are_unique_and_documented() -> None:
+    """요청 템플릿 key·파일 이름이 겹치지 않고, 문서 목록에 없는 key가 있으면 검사가 실패한다."""
+    keys = [d.key for d in DATASETS]
+    assert len(keys) == len(set(keys))
+    assert len({d.file_name for d in DATASETS}) == len(DATASETS)
+    from data_requests.check_docs import DOC_FILES
+
+    assert set(keys) == set(DOC_FILES)
+
+
+def test_doc_check_fails_when_reverse_doc_missing(tmp_path: Path) -> None:
+    """실패 경로: 역공학 요청 문서가 하나 없으면 문서-정의 검사가 그 파일을 알려 준다."""
+    from data_requests.check_docs import check
+
+    docs = _write_docs(tmp_path)
+    (docs / "lead-times.md").unlink()
+    assert check(docs) == ["lead-times.md: 문서가 없습니다."]

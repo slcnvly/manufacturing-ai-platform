@@ -38,6 +38,26 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 | 견적서 | [quotes.md](quotes.md) | `원터치_데이터요청_견적서.xlsx` | 없음(QTE-03 개발 시 확정) |
 | 공정 | [processes.md](processes.md) | `원터치_데이터요청_공정.xlsx` | 없음(외주 여부 포함, QTE-03) |
 
+### 역공학 요청 템플릿 (2026-11-21 추가)
+
+가상 데이터로 먼저 만드는 기능이 실제 데이터로 동작하려면 받아야 하는 입력이다. 모두 [가정] 헤더이고 예시는 가상 값이다.
+메뉴를 개발할 때마다 `/menu-dev` 7단계에서 갱신한다.
+
+| 데이터 | 요청 문서 | 엑셀 템플릿(생성물) | 쓰는 기능 |
+|---|---|---|---|
+| 보유 데이터 현황 | [inventory.md](inventory.md) | `원터치_데이터요청_보유데이터현황.xlsx` | 요청 범위·순서 결정 |
+| 단가 기준(자재·임률·외주·간접비) | [rates.md](rates.md) | `원터치_데이터요청_단가기준.xlsx` | QTE-03 |
+| 실제 원가·중량 | [actual-costs.md](actual-costs.md) | `원터치_데이터요청_실제원가.xlsx` | PERF-02, QTE-05 |
+| 기성 부품 블록 이름 | [part-blocks.md](part-blocks.md) | `원터치_데이터요청_부품블록.xlsx` | QTE-01, QTE-04 |
+| 도면 표 라벨 | [table-labels.md](table-labels.md) | `원터치_데이터요청_도면표라벨.xlsx` | QTE-01 |
+| 입고·원자재 LOT | [inbound.md](inbound.md) | `원터치_데이터요청_입고.xlsx` | INB-01·02·04·05 |
+| 출하 | [shipments.md](shipments.md) | `원터치_데이터요청_출하.xlsx` | SHP-01·02, DSH-04, PERF-04 |
+| 검사 결과 | [inspections.md](inspections.md) | `원터치_데이터요청_검사결과.xlsx` | SHP-03, DSH-02, KPI-02 |
+| 클레임 | [claims.md](claims.md) | `원터치_데이터요청_클레임.xlsx` | SHP-04·05 |
+| 리드타임 기준 시각 | [lead-times.md](lead-times.md) | `원터치_데이터요청_리드타임.xlsx` | KPI-01·03 |
+| Agent용 문서 목록 | [agent-documents.md](agent-documents.md) | `원터치_데이터요청_Agent문서.xlsx` + 문서 파일 | INB-05, SHP-05, AGT-01 |
+| 정답 도면 | [labeled-drawings.md](labeled-drawings.md) | `원터치_데이터요청_정답도면.xlsx` + 도면 파일 | PERF-01 |
+
 ## 1. 연결 키 (가장 먼저 확인할 것)
 
 네 데이터는 아래 키로 서로 이어져야 견적 학습·BOM 검증·납기 예측이 가능하다. 키가 없거나 형식이 달라 맞출 수 없으면 데이터를 받아도 기능을 만들 수 없다.

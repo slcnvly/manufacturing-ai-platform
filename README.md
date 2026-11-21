@@ -176,7 +176,7 @@ docker compose logs -f cad-worker                       # "cad worker started"
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash
-# CAD 도면 목록·수주·BOM·견적서·공정 엑셀 템플릿 5개를 backend/.data-requests/ 에 생성(커밋하지 않음)
+# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 12개(모두 17개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 

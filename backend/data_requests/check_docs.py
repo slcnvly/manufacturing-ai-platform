@@ -27,6 +27,19 @@ DOC_FILES = {
     "bom": "bom.md",
     "quotes": "quotes.md",
     "processes": "processes.md",
+    # 역공학 요청 템플릿(2026-11-21)
+    "rates": "rates.md",
+    "actual_costs": "actual-costs.md",
+    "part_blocks": "part-blocks.md",
+    "table_labels": "table-labels.md",
+    "inventory": "inventory.md",
+    "inbound": "inbound.md",
+    "shipments": "shipments.md",
+    "inspections": "inspections.md",
+    "claims": "claims.md",
+    "lead_times": "lead-times.md",
+    "agent_documents": "agent-documents.md",
+    "labeled_drawings": "labeled-drawings.md",
 }
 
 
