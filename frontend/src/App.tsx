@@ -19,6 +19,7 @@ import { LoginPage } from './pages/LoginPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
+import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { UsersPage } from './pages/UsersPage'
 
@@ -38,6 +39,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'AGT-05': AgentHistoryPage,
   'DSH-03': EquipmentStatusPage,
   'PRC-02': ProcessDataPage,
+  'INB-01': ReceiptsPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

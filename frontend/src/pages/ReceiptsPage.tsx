@@ -1,0 +1,268 @@
+// INB-01 입고관리: 원자재 입고 등록·수정·조회. 입고 1건 = 원자재 LOT 1개.
+// LOT 번호를 비우면 서버가 부여한다. 단가는 서버가 권한 있는 역할에만 보낸다(price_visible).
+import { EditOutlined, PlusOutlined } from '@ant-design/icons'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, App, Button, DatePicker, Flex, Form, Input, Modal, Select, Table, Tag, Typography } from 'antd'
+import type { TableColumnsType } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import { useState } from 'react'
+import { apiFetch, errorMessage } from '../api/client'
+import type { MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
+import { useMe } from '../auth/context'
+import { DataSourceTag } from '../components/DataSourceTag'
+
+const PAGE_SIZE = 20
+const DECIMAL = /^\d+(\.\d+)?$/
+
+interface LotForm {
+  lot_no?: string
+  received_on: Dayjs
+  supplier_id: number
+  material_grade: string
+  spec: string
+  weight_kg: string
+  unit_price?: string
+  mill_cert_no?: string
+  remarks?: string
+}
+
+function blankToNull(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+function payloadOf(values: LotForm, priceVisible: boolean, isNew: boolean) {
+  return {
+    ...(isNew ? { lot_no: blankToNull(values.lot_no) } : {}),
+    received_on: values.received_on.format('YYYY-MM-DD'),
+    supplier_id: values.supplier_id,
+    material_grade: values.material_grade,
+    spec: values.spec,
+    weight_kg: values.weight_kg,
+    ...(priceVisible ? { unit_price: blankToNull(values.unit_price) } : {}),
+    mill_cert_no: blankToNull(values.mill_cert_no),
+    remarks: blankToNull(values.remarks),
+  }
+}
+
+function InspectionTag({ result }: { result: MaterialLot['latest_inspection'] }) {
+  if (result === null) return <Tag>검사 전</Tag>
+  return result === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>
+}
+
+export function ReceiptsPage() {
+  const me = useMe()
+  const canWrite = me.permissions.INB === 'write'
+  const queryClient = useQueryClient()
+  const { message } = App.useApp()
+  const [page, setPage] = useState(1)
+  const [keyword, setKeyword] = useState('')
+  // null = 닫힘, 'new' = 등록, 그 밖 = 수정할 입고
+  const [editing, setEditing] = useState<MaterialLot | 'new' | null>(null)
+
+  const lots = useQuery({
+    queryKey: ['inb', 'material-lots', page, keyword],
+    queryFn: () =>
+      apiFetch<MaterialLotPage>('/inb/material-lots', {
+        query: { page, page_size: PAGE_SIZE, ...(keyword ? { q: keyword } : {}) },
+      }),
+    placeholderData: keepPreviousData,
+  })
+  const suppliers = useQuery({
+    queryKey: ['inb', 'suppliers'],
+    queryFn: () => apiFetch<SupplierOption[]>('/inb/suppliers'),
+    enabled: editing !== null,
+  })
+  const priceVisible = lots.data?.price_visible ?? false
+
+  const save = useMutation({
+    mutationFn: (values: LotForm) =>
+      editing === 'new' || editing === null
+        ? apiFetch<MaterialLot>('/inb/material-lots', {
+            method: 'POST',
+            body: payloadOf(values, priceVisible, true),
+          })
+        : apiFetch<MaterialLot>(`/inb/material-lots/${editing.id}`, {
+            method: 'PATCH',
+            body: payloadOf(values, priceVisible, false),
+          }),
+    onSuccess: (lot) => {
+      message.success(`저장했습니다. 원자재 LOT ${lot.lot_no}`)
+      setEditing(null)
+      void queryClient.invalidateQueries({ queryKey: ['inb', 'material-lots'] })
+    },
+  })
+
+  const columns: TableColumnsType<MaterialLot> = [
+    { title: '원자재 LOT', dataIndex: 'lot_no' },
+    { title: '입고일', dataIndex: 'received_on' },
+    { title: '공급처', dataIndex: 'supplier_name' },
+    { title: '재질', dataIndex: 'material_grade' },
+    { title: '규격', dataIndex: 'spec' },
+    { title: '중량(kg)', dataIndex: 'weight_kg', align: 'right' },
+    ...(priceVisible
+      ? [
+          {
+            title: '단가(원/kg)',
+            dataIndex: 'unit_price',
+            align: 'right' as const,
+            render: (_: unknown, r: MaterialLot) => r.unit_price ?? '없음',
+          },
+        ]
+      : []),
+    { title: '성적서 번호', dataIndex: 'mill_cert_no', render: (_, r) => r.mill_cert_no ?? '-' },
+    { title: '입고검사', render: (_, r) => <InspectionTag result={r.latest_inspection} /> },
+    { title: '사용한 제작 건', dataIndex: 'used_order_count', align: 'right' },
+    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
+    ...(canWrite
+      ? [
+          {
+            title: '',
+            render: (_: unknown, r: MaterialLot) => (
+              <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
+                수정
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const initial =
+    editing !== null && editing !== 'new'
+      ? {
+          ...editing,
+          received_on: dayjs(editing.received_on),
+          unit_price: editing.unit_price ?? undefined,
+          mill_cert_no: editing.mill_cert_no ?? undefined,
+          remarks: editing.remarks ?? undefined,
+        }
+      : { received_on: dayjs() }
+
+  return (
+    <Flex vertical gap={12}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        입고관리
+      </Typography.Title>
+      {lots.data?.data_kind === 'synthetic' && (
+        <Alert
+          type="warning"
+          showIcon
+          title="가상 데이터"
+          description="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다."
+        />
+      )}
+      <Flex gap={8} wrap>
+        <Input.Search
+          allowClear
+          placeholder="LOT 번호·재질·규격·공급처"
+          style={{ width: 320 }}
+          onSearch={(value) => {
+            setKeyword(value.trim())
+            setPage(1)
+          }}
+        />
+        {canWrite && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
+            입고 등록
+          </Button>
+        )}
+      </Flex>
+      {!priceVisible && lots.data && (
+        <Typography.Text type="secondary">단가는 권한이 있는 역할에만 보입니다.</Typography.Text>
+      )}
+      {lots.isError && <Alert type="error" showIcon title={errorMessage(lots.error)} />}
+      <Table<MaterialLot>
+        rowKey="id"
+        size="small"
+        columns={columns}
+        dataSource={lots.data?.items}
+        loading={lots.isFetching}
+        scroll={{ x: 'max-content' }}
+        locale={{ emptyText: '입고 내역이 없습니다.' }}
+        pagination={{
+          current: page,
+          pageSize: PAGE_SIZE,
+          total: lots.data?.total ?? 0,
+          showSizeChanger: false,
+          showTotal: (total) => `총 ${total}건`,
+          onChange: setPage,
+        }}
+      />
+      <Modal
+        open={editing !== null}
+        title={editing === 'new' ? '입고 등록' : '입고 수정'}
+        footer={null}
+        onCancel={() => setEditing(null)}
+        destroyOnHidden
+        afterClose={() => save.reset()}
+      >
+        {save.isError && (
+          <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />
+        )}
+        {suppliers.isError && (
+          <Alert type="error" showIcon title={errorMessage(suppliers.error)} style={{ marginBottom: 16 }} />
+        )}
+        <Form<LotForm> layout="vertical" initialValues={initial} onFinish={(values) => save.mutate(values)}>
+          {editing === 'new' ? (
+            <Form.Item
+              label="원자재 LOT 번호"
+              name="lot_no"
+              extra="비워 두면 입고일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+              rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
+            >
+              <Input autoComplete="off" placeholder="자동 부여" />
+            </Form.Item>
+          ) : (
+            <Form.Item label="원자재 LOT 번호" extra="LOT 번호는 바꿀 수 없습니다(추적 키).">
+              <Input value={editing?.lot_no} disabled />
+            </Form.Item>
+          )}
+          <Form.Item label="입고일" name="received_on" rules={[{ required: true }]}>
+            <DatePicker />
+          </Form.Item>
+          <Form.Item label="공급처" name="supplier_id" rules={[{ required: true }]}>
+            <Select
+              showSearch
+              loading={suppliers.isLoading}
+              optionFilterProp="label"
+              options={(suppliers.data ?? []).map((s) => ({ value: s.id, label: `${s.code} ${s.name}` }))}
+              notFoundContent="거래처가 없습니다(기준정보관리 > 코드관리에서 등록)."
+            />
+          </Form.Item>
+          <Form.Item label="재질" name="material_grade" rules={[{ required: true, whitespace: true, max: 100 }]}>
+            <Input placeholder="예: STS304" />
+          </Form.Item>
+          <Form.Item label="규격" name="spec" rules={[{ required: true, whitespace: true, max: 200 }]}>
+            <Input placeholder="예: PLATE 6T x 1524 x 3048" />
+          </Form.Item>
+          <Form.Item
+            label="중량(kg)"
+            name="weight_kg"
+            rules={[{ required: true }, { pattern: DECIMAL, message: '0보다 큰 숫자를 입력하세요.' }]}
+          >
+            <Input inputMode="decimal" />
+          </Form.Item>
+          {priceVisible && (
+            <Form.Item
+              label="단가(원/kg)"
+              name="unit_price"
+              rules={[{ pattern: DECIMAL, message: '0 이상의 숫자를 입력하세요.' }]}
+            >
+              <Input inputMode="decimal" />
+            </Form.Item>
+          )}
+          <Form.Item label="재질 성적서 번호" name="mill_cert_no" rules={[{ max: 100 }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item label="비고" name="remarks" rules={[{ max: 500 }]}>
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={save.isPending}>
+            저장
+          </Button>
+        </Form>
+      </Modal>
+    </Flex>
+  )
+}

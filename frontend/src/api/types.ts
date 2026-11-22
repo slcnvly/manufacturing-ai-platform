@@ -544,6 +544,38 @@ export interface RejectedMessage {
   payload_bytes: number
 }
 
+// INB-01 입고관리 (backend/app/inb_receipts.py)
+export interface MaterialLot {
+  id: number
+  lot_no: string
+  received_on: string
+  supplier_id: number
+  supplier_name: string
+  material_grade: string
+  spec: string
+  weight_kg: string
+  // 단가 열람 권한이 없으면 항상 null
+  unit_price: string | null
+  mill_cert_no: string | null
+  remarks: string | null
+  latest_inspection: 'pass' | 'fail' | null
+  used_order_count: number
+  data_source: DataKind
+  created_at: string
+  updated_at: string
+}
+
+export interface MaterialLotPage extends Page<MaterialLot> {
+  data_kind: DataKind
+  price_visible: boolean
+}
+
+export interface SupplierOption {
+  id: number
+  code: string
+  name: string
+}
+
 export interface ProcessDataPage {
   data_kind: DataKind
   jobs: ProcessJob[]
