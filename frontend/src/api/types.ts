@@ -544,6 +544,83 @@ export interface RejectedMessage {
   payload_bytes: number
 }
 
+// INB-01 입고관리 (backend/app/inb_receipts.py)
+export interface MaterialLot {
+  id: number
+  lot_no: string
+  received_on: string
+  supplier_id: number
+  supplier_name: string
+  material_grade: string
+  spec: string
+  weight_kg: string
+  // 단가 열람 권한이 없으면 항상 null
+  unit_price: string | null
+  mill_cert_no: string | null
+  remarks: string | null
+  latest_inspection: 'pass' | 'fail' | null
+  used_order_count: number
+  data_source: DataKind
+  created_at: string
+  updated_at: string
+}
+
+export interface MaterialLotPage extends Page<MaterialLot> {
+  data_kind: DataKind
+  price_visible: boolean
+}
+
+// INB-02 원자재 이력조회 (backend/app/inb_lot_history.py)
+export interface LotHistory {
+  data_kind: DataKind
+  lot: {
+    lot_no: string
+    received_on: string
+    supplier_name: string
+    material_grade: string
+    spec: string
+    weight_kg: string
+    mill_cert_no: string | null
+    data_source: DataKind
+  }
+  latest_inspection: 'pass' | 'fail' | null
+  inspections: {
+    inspection_type: string
+    inspection_name: string
+    result: 'pass' | 'fail'
+    inspected_at: string
+    inspector: string | null
+    details: string | null
+  }[]
+  orders: LotUsedOrder[]
+  impact: {
+    order_count: number
+    shipped_count: number
+    not_shipped_count: number
+    customer_count: number
+    claim_count: number
+  }
+}
+
+export interface LotUsedOrder {
+  order_no: string
+  work_order_no: string | null
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  used_on: string | null
+  shipment_no: string | null
+  product_lot_no: string | null
+  shipped_at: string | null
+  claim_count: number
+}
+
+export interface SupplierOption {
+  id: number
+  code: string
+  name: string
+}
+
 export interface ProcessDataPage {
   data_kind: DataKind
   jobs: ProcessJob[]

@@ -93,6 +93,8 @@ services:
       # 설비 모니터링(DSH-03): 수신 끊김 경고 기준과 "수신 없음" 간격(초). 선택 값
       IOT_STALE_AFTER_SECONDS: ${IOT_STALE_AFTER_SECONDS:-30}
       IOT_GAP_SECONDS: ${IOT_GAP_SECONDS:-30}
+      # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어. 선택 값
+      MATERIAL_LOT_PREFIX: ${MATERIAL_LOT_PREFIX:-RM}
     volumes:
       - ./backend:/app
     ports:

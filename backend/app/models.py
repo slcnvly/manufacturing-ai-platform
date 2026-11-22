@@ -1116,3 +1116,178 @@ class IotRejectedMessage(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+# ------------------------------------------- 수주 → 입고 → 공정 → 검사 → 출하 → 클레임 (추적)
+# 주문 설계·제작: 수주 1건 = 제작 1건. 아래 표가 수주번호·LOT 번호로 이어진다.
+# 검사 종류·공정 목록·KPI 기준값은 회사 프로필에서 받는다(표에는 코드만 저장한다).
+
+
+class ProductionOrder(Base):
+    """제작 건(수주 1건 = 제작 1건). 추적의 중심 (PRC-01, SHP-01, KPI-01).
+
+    order_no는 수주번호다. 엑셀로 올린 수주(sales_orders)와는 order_no로 이어진다(강제하지 않음).
+    order_confirmed_at = 수주 확정 시각, work_order_confirmed_at = 작업지시 확정 시각.
+    시각이 비어 있으면 리드타임 계산에서 빠진다(0으로 계산하지 않는다).
+    """
+
+    __tablename__ = "production_orders"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        Index("ix_production_orders_customer_id", "customer_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    order_no: Mapped[str] = mapped_column(String(50), unique=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    model_code: Mapped[str | None] = mapped_column(String(50))
+    product_name: Mapped[str] = mapped_column(String(200))
+    drawing_no: Mapped[str | None] = mapped_column(String(50))
+    quote_no: Mapped[str | None] = mapped_column(String(50))
+    order_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    work_order_no: Mapped[str | None] = mapped_column(String(50), unique=True)
+    work_order_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MaterialLot(Base):
+    """원자재 입고 1건 = 원자재 LOT 1개 (INB-01, INB-02). 단가는 can_view_prices 역할만 본다."""
+
+    __tablename__ = "material_lots"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("weight_kg > 0", name="weight_positive"),
+        CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="unit_price_non_negative"),
+        Index("ix_material_lots_received_on", "received_on"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    lot_no: Mapped[str] = mapped_column(String(50), unique=True)
+    received_on: Mapped[date] = mapped_column(Date)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    material_grade: Mapped[str] = mapped_column(String(100))
+    spec: Mapped[str] = mapped_column(String(200))
+    # 정밀도·반올림 규칙은 업무 요구사항 확정 후 결정한다(CLAUDE.md). 자릿수 제한 없는 NUMERIC.
+    weight_kg: Mapped[Decimal] = mapped_column(Numeric)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    mill_cert_no: Mapped[str | None] = mapped_column(String(100))
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class MaterialUsage(Base):
+    """원자재 LOT을 어느 제작 건에 썼는가 (INB-02, SHP-02)."""
+
+    __tablename__ = "material_usages"
+    __table_args__ = (
+        UniqueConstraint("material_lot_id", "production_order_id"),
+        CheckConstraint(
+            "used_weight_kg IS NULL OR used_weight_kg > 0", name="used_weight_positive"
+        ),
+        Index("ix_material_usages_production_order_id", "production_order_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    material_lot_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("material_lots.id"))
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    used_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    used_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProcessResult(Base):
+    """제작 건의 공정별 시작·종료 시각 (PRC-01). 리드타임 계산의 원천. 공정 코드는 회사 공정."""
+
+    __tablename__ = "process_results"
+    __table_args__ = (
+        UniqueConstraint("production_order_id", "process_code"),
+        CheckConstraint(
+            "started_at IS NULL OR ended_at IS NULL OR ended_at >= started_at", name="time_order"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    process_code: Mapped[str] = mapped_column(String(50))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_outsourced: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    vendor_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class Inspection(Base):
+    """검사 결과 1건 (SHP-03). 대상은 원자재 LOT 또는 제작 건 중 하나. 종류 코드는 회사 프로필."""
+
+    __tablename__ = "inspections"
+    __table_args__ = (
+        CheckConstraint("result IN ('pass', 'fail')", name="result"),
+        CheckConstraint(
+            "(material_lot_id IS NULL) <> (production_order_id IS NULL)", name="one_target"
+        ),
+        Index("ix_inspections_material_lot_id", "material_lot_id"),
+        Index("ix_inspections_production_order_id", "production_order_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    inspection_type: Mapped[str] = mapped_column(String(32))
+    material_lot_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("material_lots.id"))
+    production_order_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("production_orders.id")
+    )
+    result: Mapped[str] = mapped_column(String(8))
+    inspected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    inspector: Mapped[str | None] = mapped_column(String(100))
+    details: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class Shipment(Base):
+    """출하 1건 = 제품 LOT 1개 (SHP-01, SHP-02). shipped_at = 출하 완료 시각(비면 출하 전)."""
+
+    __tablename__ = "shipments"
+    __table_args__ = (Index("ix_shipments_production_order_id", "production_order_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    shipment_no: Mapped[str] = mapped_column(String(50), unique=True)
+    product_lot_no: Mapped[str] = mapped_column(String(50), unique=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    planned_ship_date: Mapped[date | None] = mapped_column(Date)
+    shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class Claim(Base):
+    """클레임 1건 (SHP-04). 출하(제품 LOT)에 이어지고, 거기서 공정·검사·원자재 이력을 따라간다."""
+
+    __tablename__ = "claims"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'closed')", name="status"),
+        Index("ix_claims_shipment_id", "shipment_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    claim_no: Mapped[str] = mapped_column(String(50), unique=True)
+    shipment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shipments.id"))
+    received_on: Mapped[date] = mapped_column(Date)
+    claim_type: Mapped[str] = mapped_column(String(32))
+    description: Mapped[str] = mapped_column(String(1000))
+    cause_process_code: Mapped[str | None] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(8), server_default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))

@@ -1,0 +1,151 @@
+"""가상 데이터 생성기 테스트: 수주 → 입고 → 공정 → 검사 → 출하 → 클레임.
+
+요구사항: INB-01, PRC-01, SHP-01, KPI-01.
+
+값은 모두 synthetic(가상)이다. 시나리오는 회사 폴더에서, 공정·검사 종류는 회사 프로필에서 받는다.
+"""
+
+import importlib
+from datetime import date
+from statistics import mean
+
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
+
+from app.company import installed_companies, load_profile
+from app.models import (
+    Claim,
+    Inspection,
+    MaterialLot,
+    MaterialUsage,
+    ProcessResult,
+    ProductionOrder,
+    Shipment,
+)
+from simulator.eto import EtoData, generate, load
+
+ANCHOR = date(2026, 11, 2)
+
+
+def scenario_company() -> str:
+    """시나리오가 있는 회사(회사 이름을 테스트에 적지 않는다)."""
+    for code in installed_companies():
+        try:
+            importlib.import_module(f"app.companies.{code}.eto_scenario")
+        except ModuleNotFoundError:
+            continue
+        return code
+    raise AssertionError("시나리오가 있는 회사가 없습니다.")
+
+
+def make_data(count: int = 80, seed: int | None = None) -> EtoData:
+    company = scenario_company()
+    profile = load_profile(company)
+    scenario = importlib.import_module(f"app.companies.{company}.eto_scenario").SCENARIO
+    kwargs = {} if seed is None else {"seed": seed}
+    return generate(
+        scenario,
+        outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
+        claim_types=tuple(profile.claim_types),
+        anchor=ANCHOR,
+        count=count,
+        **kwargs,
+    )
+
+
+def test_kpi01_generator_is_deterministic() -> None:
+    """같은 시드·기준일이면 같은 결과, 시드가 다르면 다른 결과 (KPI-01)."""
+    assert make_data() == make_data()
+    assert make_data(seed=1) != make_data()
+
+
+def test_prc01_generated_chain_is_linked_by_numbers() -> None:
+    """수주 1건 = 제작 1건이고 LOT·공정·검사·출하·클레임이 그 건에 이어진다 (PRC-01, SHP-02)."""
+    data = make_data()
+    profile = load_profile(scenario_company())
+    codes = [p.code for p in profile.standard_processes]
+    lot_nos = {lot.lot_no for lot in data.lots}
+    assert len(data.orders) == 80
+    assert len({o.order_no for o in data.orders}) == 80
+    shipped = [o for o in data.orders if o.shipment_no]
+    in_progress = [o for o in data.orders if o.processes and not o.shipment_no]
+    not_started = [o for o in data.orders if not o.processes]
+    assert shipped and in_progress and not_started
+    for order in data.orders:
+        assert set(order.lot_nos) <= lot_nos
+        assert [p.process_code for p in order.processes] == codes[: len(order.processes)]
+        for process in order.processes:
+            assert process.started_at is not None
+            assert process.ended_at is None or process.ended_at >= process.started_at
+    # 공정 10개, 외주 공정은 외주처가 있다
+    full = shipped[0]
+    assert len(full.processes) == len(codes) == 10
+    outsourced = {p.code for p in profile.standard_processes if p.outsourced}
+    assert {p.process_code for p in full.processes if p.is_outsourced} == outsourced
+    assert all(p.vendor_code for p in full.processes if p.is_outsourced)
+    # 출하한 건은 출하에 필요한 검사에 모두 합격했다
+    required = {t.code for t in profile.inspection_types if t.required_for_shipment}
+    for order in shipped:
+        passed = {i.inspection_type for i in order.inspections if i.result == "pass"}
+        assert required <= passed
+    # 여러 제작 건이 함께 쓴 원자재 LOT, 불합격 LOT(쓰이지 않음), 클레임이 있다
+    used = [no for o in data.orders for no in o.lot_nos]
+    assert len(used) > len(set(used))
+    failed = {lot.lot_no for lot in data.lots if lot.result == "fail"}
+    assert failed and not failed & set(used)
+    assert any(o.claim_no for o in shipped)
+    assert all(o.shipment_no for o in data.orders if o.claim_no)
+
+
+def test_kpi01_generated_lead_times_are_near_plan_baseline() -> None:
+    """제조 리드타임은 약 55일, 수주출하는 약 60일 근처이고 일부는 납기를 넘긴다 (KPI-01)."""
+    data = make_data()
+    manufacturing: list[float] = []
+    order_to_ship: list[float] = []
+    late = 0
+    missing = 0
+    for order in data.orders:
+        if not order.shipped_at:
+            continue
+        packed = order.processes[-1].ended_at
+        if order.work_order_confirmed_at and packed:
+            manufacturing.append((packed - order.work_order_confirmed_at).total_seconds() / 86400)
+        else:
+            missing += 1
+        if order.order_confirmed_at:
+            order_to_ship.append(
+                (order.shipped_at - order.order_confirmed_at).total_seconds() / 86400
+            )
+        if order.shipped_at.date() > order.due_date:
+            late += 1
+    assert 50 <= mean(manufacturing) <= 65
+    assert 55 <= mean(order_to_ship) <= 70
+    assert late >= 3
+    assert missing >= 2  # 시각이 빠진 건(리드타임 계산에서 빠져야 한다)
+
+
+def test_inb01_load_writes_rows_and_does_not_overwrite(test_engine: Engine) -> None:
+    """DB에 넣은 건수가 생성 결과와 같고, 다시 넣으면 건너뛴다 (INB-01, SHP-01)."""
+    data = make_data(count=40)
+    with Session(test_engine) as db, db.begin():
+        counts = load(db, data, "synthetic")
+    assert counts["orders"] == 40
+    assert counts["lots"] == len(data.lots)
+    with Session(test_engine) as db:
+
+        def total(model: type) -> int:
+            return db.scalar(select(func.count()).select_from(model)) or 0
+
+        assert total(ProductionOrder) == 40
+        assert total(MaterialLot) == len(data.lots)
+        assert total(MaterialUsage) == sum(len(o.lot_nos) for o in data.orders)
+        assert total(ProcessResult) == sum(len(o.processes) for o in data.orders)
+        assert total(Shipment) == sum(1 for o in data.orders if o.shipment_no)
+        assert total(Claim) == sum(1 for o in data.orders if o.claim_no)
+        lot_inspections = sum(1 for lot in data.lots if lot.result)
+        assert total(Inspection) == lot_inspections + sum(len(o.inspections) for o in data.orders)
+        assert set(db.scalars(select(ProductionOrder.data_source))) == {"synthetic"}
+    with Session(test_engine) as db, db.begin():
+        assert load(db, data, "synthetic") == {"skipped": 1}
+    with Session(test_engine) as db:
+        assert (db.scalar(select(func.count()).select_from(ProductionOrder)) or 0) == 40

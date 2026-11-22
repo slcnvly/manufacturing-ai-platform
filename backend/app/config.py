@@ -147,6 +147,9 @@ class Settings(BaseSettings):
     iot_payload_max_bytes: int = Field(default=4096, gt=0)
     iot_rejected_payload_max_chars: int = Field(default=2000, gt=0)
 
+    # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어 [가정: 실제 번호 체계 확인 전]
+    material_lot_prefix: str = Field(default="RM", pattern=r"^[A-Z0-9]{1,10}$")
+
     @property
     def iot_prefix(self) -> str:
         return self.iot_topic_prefix or self.company

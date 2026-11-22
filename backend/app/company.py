@@ -12,6 +12,7 @@ import pkgutil
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
 import app.companies
@@ -41,6 +42,54 @@ class StandardProcess:
 
 
 @dataclass(frozen=True)
+class InspectionType:
+    """검사 종류. target = 검사 대상(원자재 LOT 또는 제작 건)."""
+
+    code: str
+    name: str
+    target: Literal["material_lot", "production_order"]
+    # 이 검사에 합격해야 출하할 수 있다(SHP-03 "합격 LOT만 출하").
+    required_for_shipment: bool = False
+
+
+@dataclass(frozen=True)
+class LeadTimeKpi:
+    """리드타임 KPI 정의. start·end는 app/kpi_lead_time.py의 시각 이름."""
+
+    code: str
+    name: str
+    start: Literal["order_confirmed", "work_order_confirmed"]
+    end: Literal["packed", "shipped"]
+    definition: str
+    baseline_hours: Decimal | None = None
+    target_hours: Decimal | None = None
+
+
+# 회사 프로필이 정하지 않았을 때의 중립 기본값 [가정]
+DEFAULT_INSPECTION_TYPES = (
+    InspectionType("incoming", "입고검사", "material_lot"),
+    InspectionType("outgoing", "출하검사", "production_order", required_for_shipment=True),
+)
+DEFAULT_CLAIM_TYPES: Mapping[str, str] = {"quality": "품질", "delivery": "납기", "other": "기타"}
+DEFAULT_LEAD_TIME_KPIS = (
+    LeadTimeKpi(
+        "manufacturing",
+        "제조 리드타임",
+        "work_order_confirmed",
+        "packed",
+        "작업지시 확정 ~ 포장 완료 평균 소요시간",
+    ),
+    LeadTimeKpi(
+        "order_to_ship",
+        "수주출하 리드타임",
+        "order_confirmed",
+        "shipped",
+        "수주 확정 ~ 출하 완료 평균 소요시간",
+    ),
+)
+
+
+@dataclass(frozen=True)
 class CompanyProfile:
     code: str
     # 화면 상단·요청 템플릿 파일 이름에 쓰는 회사 표시 이름
@@ -55,6 +104,12 @@ class CompanyProfile:
     # 회사 열이 생기기 전(migration 0011 이전) DB 표식에서 이 회사의 실제 데이터를 뜻하던 값.
     # migration 전 사전 검사(app/data_environment.precheck)가 쓴다.
     legacy_real_environment: str = ""
+    # 검사 종류, 클레임 유형, 리드타임 KPI(기준·목표값 포함). 추적 메뉴(INB·SHP·PRC·KPI)가 쓴다.
+    inspection_types: tuple[InspectionType, ...] = DEFAULT_INSPECTION_TYPES
+    claim_types: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_CLAIM_TYPES))
+    lead_time_kpis: tuple[LeadTimeKpi, ...] = DEFAULT_LEAD_TIME_KPIS
+    # "포장 완료" = 이 공정의 종료 시각. 비어 있으면 공정 목록의 마지막 공정.
+    packing_process_code: str = ""
 
 
 @dataclass(frozen=True)
