@@ -141,6 +141,40 @@ test.describe('관리자', () => {
     await expect(row(page, item)).toHaveCount(0)
   })
 
+  test('34 작업표준관리 — 단계 등록·중복 거부·수정·삭제', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/mst-02', '작업표준관리')
+    const title = `자동 테스트 준비 ${ctx.runId}`
+    const process = ctx.processNames[ctx.processCodes[4]]
+    // 실행마다 다른 순서 번호를 쓴다(같은 공정·공통 모델의 같은 순서는 하나만 등록된다)
+    const step = String(100 + (Number(ctx.runId.slice(-4)) % 800))
+    const register = async () => {
+      await page.getByRole('button', { name: '단계 등록' }).click()
+      await choose(page, dialog(page), '공정', process)
+      await fill(dialog(page), '순서', step)
+      await fill(dialog(page), '작업', title)
+      await fill(dialog(page), '절차', '가상 절차: 도면과 자재 LOT을 확인한다')
+      await save(page)
+    }
+    await register()
+    await expect(toast(page, `저장했습니다. ${process} ${step}단계 · ${title}`)).toBeVisible()
+    const created = row(page, title)
+    await expect(created).toContainText('공통')
+    await expect(created).toContainText(process)
+    await register()
+    await expect(dialog(page).getByText('같은 순서의 단계가 이미 있습니다')).toBeVisible()
+    await dialog(page).locator('.ant-modal-close').click()
+    await expect(dialog(page)).toBeHidden()
+    await created.getByRole('button', { name: '수정' }).click()
+    await fill(dialog(page), '주의 사항', '가상 주의: 보호구 착용')
+    await save(page)
+    await expect(row(page, title)).toContainText('가상 주의: 보호구 착용')
+    await row(page, title).getByRole('button', { name: '삭제' }).click()
+    await page.locator('.ant-popconfirm button').filter({ hasText: '삭제' }).click()
+    await expect(toast(page, `삭제했습니다. ${process} ${step}단계 · ${title}`)).toBeVisible()
+    await expect(row(page, title)).toHaveCount(0)
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
@@ -403,8 +437,8 @@ test.describe('관리자', () => {
   })
 
   test('27 준비 중 화면과 없는 주소', async ({ page }) => {
-    await page.goto('/mst-02')
-    await expect(page.locator('.ant-layout-content, main').first()).toContainText('작업표준관리')
+    await page.goto('/prc-03')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText('작업조건관리')
     await page.goto('/no-such-page')
     await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
   })

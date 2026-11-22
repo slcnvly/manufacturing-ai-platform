@@ -1349,3 +1349,31 @@ class QualityStandard(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class WorkStandard(Base):
+    """작업 표준 1단계 (MST-02). 공정 × 제품 모델 × 순서마다 하나.
+
+    공정 코드는 회사 프로필의 표준 공정이다. model_code가 빈 문자열이면 모든 제품에 공통인 절차다.
+    숫자로 관리하는 작업 조건(온도·압력 등)은 여기에 두지 않는다(작업조건관리 PRC-03의 몫).
+    """
+
+    __tablename__ = "work_standards"
+    __table_args__ = (
+        UniqueConstraint("process_code", "model_code", "step_no"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("step_no > 0", name="step_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    process_code: Mapped[str] = mapped_column(String(32))
+    model_code: Mapped[str] = mapped_column(String(50), server_default="")
+    step_no: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(100))
+    procedure: Mapped[str] = mapped_column(String(1000))
+    caution: Mapped[str | None] = mapped_column(String(500))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))

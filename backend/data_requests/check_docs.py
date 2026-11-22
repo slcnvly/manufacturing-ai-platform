@@ -43,6 +43,7 @@ DOC_FILES = {
     "equipment_plc": "equipment-plc.md",
     "process_results": "process-results.md",
     "quality_standards": "quality-standards.md",
+    "work_standards": "work-standards.md",
 }
 
 

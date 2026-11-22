@@ -778,6 +778,30 @@ export interface QualityStandardList {
   items: QualityStandard[]
 }
 
+// MST-02 작업표준관리 (backend/app/mst_work_standards.py)
+export interface WorkStandard {
+  id: number
+  process_code: string
+  process_name: string
+  process_known: boolean
+  is_outsourced: boolean
+  // 빈 문자열 = 모든 제품 공통
+  model_code: string
+  step_no: number
+  title: string
+  procedure: string
+  caution: string | null
+  data_source: DataKind
+}
+
+export interface WorkStandardList {
+  data_kind: DataKind
+  total: number
+  truncated: boolean
+  processes: { code: string; name: string; is_outsourced: boolean; step_count: number }[]
+  items: WorkStandard[]
+}
+
 // INB-03 입고 데이터관리 (backend/app/inb_data_quality.py)
 export interface InboundCheckLot {
   lot_id: number

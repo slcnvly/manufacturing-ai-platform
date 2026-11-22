@@ -60,6 +60,7 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 | 정답 도면 | [labeled-drawings.md](labeled-drawings.md) | `원터치_데이터요청_정답도면.xlsx` + 도면 파일 | PERF-01 |
 | 설비·PLC 항목 | [equipment-plc.md](equipment-plc.md) | `원터치_데이터요청_설비PLC항목.xlsx` | DSH-03, PRC-02 |
 | 품질·검사 기준 | [quality-standards.md](quality-standards.md) | `원터치_데이터요청_품질기준.xlsx` | MST-01 |
+| 작업 표준(공정별 절차) | [work-standards.md](work-standards.md) | `원터치_데이터요청_작업표준.xlsx` | MST-02 |
 
 ## 1. 연결 키 (가장 먼저 확인할 것)
 
