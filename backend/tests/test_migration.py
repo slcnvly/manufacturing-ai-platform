@@ -52,6 +52,7 @@ EXPECTED_TABLES = [
     "processes",
     "product_models",
     "production_orders",
+    "quality_standards",
     "quote_documents",
     "quote_history",
     "quote_rates",

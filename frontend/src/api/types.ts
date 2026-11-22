@@ -753,6 +753,31 @@ export interface ProcessAnalysis {
   most_running_process_code: string | null
 }
 
+// MST-01 품질기준 관리 (backend/app/mst_quality_standards.py)
+export interface QualityStandard {
+  id: number
+  inspection_type: string
+  inspection_name: string
+  target: 'material_lot' | 'production_order' | null
+  // 빈 문자열 = 모든 제품 공통
+  model_code: string
+  item_name: string
+  criterion: string
+  method: string | null
+  lower_limit: string | null
+  upper_limit: string | null
+  unit: string | null
+  data_source: DataKind
+}
+
+export interface QualityStandardList {
+  data_kind: DataKind
+  total: number
+  truncated: boolean
+  inspection_types: { code: string; name: string; target: string; standard_count: number }[]
+  items: QualityStandard[]
+}
+
 // INB-03 입고 데이터관리 (backend/app/inb_data_quality.py)
 export interface InboundCheckLot {
   lot_id: number

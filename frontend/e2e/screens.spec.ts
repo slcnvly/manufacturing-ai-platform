@@ -106,6 +106,41 @@ test.describe('관리자', () => {
     await expect(page.getByText(lotNo).first()).toBeVisible()
   })
 
+  test('33 품질기준 관리 — 등록·중복 거부·수정·삭제', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/mst-01', '품질기준 관리')
+    const item = `자동 테스트 두께 ${ctx.runId}`
+    const type = ctx.requiredInspections[0].name
+    const register = async () => {
+      await page.getByRole('button', { name: '기준 등록' }).click()
+      await choose(page, dialog(page), '검사 종류', type)
+      await fill(dialog(page), '검사 항목', item)
+      await fill(dialog(page), '판정 기준', '가상 기준: 허용 범위 안일 것')
+      await fill(dialog(page), '하한', '5.8')
+      await fill(dialog(page), '상한', '6.2')
+      await fill(dialog(page), '단위', 'mm')
+      await save(page)
+    }
+    await register()
+    await expect(toast(page, `저장했습니다. ${type} · ${item}`)).toBeVisible()
+    const created = row(page, item)
+    await expect(created).toContainText('공통')
+    await expect(created).toContainText('5.8 ~ 6.2 mm')
+    // 같은 검사 종류·모델·항목은 다시 등록할 수 없다
+    await register()
+    await expect(dialog(page).getByText('기준이 이미 있습니다')).toBeVisible()
+    await dialog(page).locator('.ant-modal-close').click()
+    await expect(dialog(page)).toBeHidden()
+    await created.getByRole('button', { name: '수정' }).click()
+    await fill(dialog(page), '상한', '6.5')
+    await save(page)
+    await expect(row(page, item)).toContainText('5.8 ~ 6.5 mm')
+    await row(page, item).getByRole('button', { name: '삭제' }).click()
+    await page.locator('.ant-popconfirm button').filter({ hasText: '삭제' }).click()
+    await expect(toast(page, `삭제했습니다. ${type} · ${item}`)).toBeVisible()
+    await expect(row(page, item)).toHaveCount(0)
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
@@ -368,8 +403,8 @@ test.describe('관리자', () => {
   })
 
   test('27 준비 중 화면과 없는 주소', async ({ page }) => {
-    await page.goto('/mst-01')
-    await expect(page.locator('.ant-layout-content, main').first()).toContainText('품질기준 관리')
+    await page.goto('/mst-02')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText('작업표준관리')
     await page.goto('/no-such-page')
     await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
   })

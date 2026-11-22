@@ -98,7 +98,7 @@ def clean_tables(test_engine: Engine) -> None:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE kpi_targets, "
+                "TRUNCATE kpi_targets, quality_standards, "
                 "claims, shipments, inspections, process_results, material_usages, "
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "

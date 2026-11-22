@@ -42,6 +42,7 @@ DOC_FILES = {
     "labeled_drawings": "labeled-drawings.md",
     "equipment_plc": "equipment-plc.md",
     "process_results": "process-results.md",
+    "quality_standards": "quality-standards.md",
 }
 
 

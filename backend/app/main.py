@@ -33,6 +33,7 @@ from app.kpi_productivity import router as kpi_productivity_router
 from app.kpi_quality import router as kpi_quality_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
+from app.mst_quality_standards import router as mst_quality_standards_router
 from app.prc_analysis import router as prc_analysis_router
 from app.prc_history import router as prc_history_router
 from app.prc_orders import router as prc_orders_router
@@ -110,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(inb_lot_history_router)
     application.include_router(inb_supplier_quality_router)
     application.include_router(inb_data_quality_router)
+    application.include_router(mst_quality_standards_router)
     application.include_router(shp_shipments_router)
     application.include_router(shp_lot_trace_router)
     application.include_router(shp_inspections_router)

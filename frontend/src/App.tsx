@@ -28,6 +28,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
 import { ProcessAnalysisPage, ProcessHistoryPage } from './pages/ProcessHistoryPages'
 import { ProcessResultsPage } from './pages/ProcessResultsPage'
+import { QualityStandardsPage } from './pages/QualityStandardsPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { ShipmentsPage } from './pages/ShipmentsPage'
@@ -44,6 +45,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'QTE-02': CadReviewPage,
   'QTE-03': QteCostPage,
   'QTE-04': QteBomPage,
+  'MST-01': QualityStandardsPage,
   'MST-03': CodesPage,
   'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
