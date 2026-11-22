@@ -1,0 +1,412 @@
+"""가상 데이터 생성기: 수주 → 입고 → 공정 → 검사 → 출하 → 클레임이 같은 번호로 이어진다.
+
+주문 설계·제작(수주 1건 = 제작 1건)용이다. 값은 모두 가상(synthetic)이고 고정 시드로 같은 결과다.
+회사별 값(공정별 일수, 제품, 자재)은 회사 폴더의 시나리오(app/companies/<회사>/eto_scenario.py),
+공정·검사 종류·클레임 유형은 회사 프로필에서 받는다. 이 파일에는 회사별 값이 없다.
+
+기준일(anchor)까지 일어난 일만 만든다: 기준일 뒤의 공정·출하는 만들지 않으므로 최근 수주는
+"진행 중"으로 남는다. 일부 건은 시각을 일부러 비운다(리드타임 계산에서 빠지는 건).
+
+개발 DB에 넣기(가상 데이터 환경에서만):
+  docker compose exec backend python -m simulator.eto [--count 80]
+"""
+
+import argparse
+import importlib
+import random
+import sys
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+SEED = 20261122
+DEFAULT_COUNT = 80
+ORDER_SPACING_DAYS = 3
+KEY_PREFIX = "V"  # 가상 데이터의 번호 앞 글자
+
+
+@dataclass(frozen=True)
+class Stage:
+    process_code: str
+    days: Decimal
+    # 이 공정이 끝날 때 남기는 검사 종류(회사 프로필의 검사 코드). 없으면 None
+    inspection: str | None = None
+
+
+@dataclass(frozen=True)
+class Scenario:
+    order_to_work_order_days: Decimal
+    stages: tuple[Stage, ...]
+    due_days: int
+    products: tuple[tuple[str, str], ...]
+    materials: tuple[tuple[str, str], ...]
+
+
+@dataclass
+class GenLot:
+    lot_no: str
+    received_on: date
+    supplier_code: str
+    material_grade: str
+    spec: str
+    weight_kg: Decimal
+    unit_price: Decimal
+    mill_cert_no: str
+    inspection: str | None  # 검사 종류 코드
+    result: str | None
+    inspected_at: datetime | None
+
+
+@dataclass
+class GenProcess:
+    process_code: str
+    started_at: datetime | None
+    ended_at: datetime | None
+    is_outsourced: bool
+    vendor_code: str | None
+
+
+@dataclass
+class GenInspection:
+    inspection_type: str
+    result: str
+    inspected_at: datetime
+
+
+@dataclass
+class GenOrder:
+    order_no: str
+    customer_code: str
+    model_code: str
+    product_name: str
+    drawing_no: str
+    quote_no: str
+    order_confirmed_at: datetime | None
+    due_date: date
+    work_order_no: str | None
+    work_order_confirmed_at: datetime | None
+    lot_nos: list[str] = field(default_factory=list)
+    processes: list[GenProcess] = field(default_factory=list)
+    inspections: list[GenInspection] = field(default_factory=list)
+    shipment_no: str | None = None
+    product_lot_no: str | None = None
+    shipped_at: datetime | None = None
+    claim_no: str | None = None
+    claim_received_on: date | None = None
+    claim_type: str | None = None
+    claim_cause_process: str | None = None
+
+
+@dataclass
+class EtoData:
+    # (코드, 이름, 구분)
+    partners: list[tuple[str, str, str]]
+    lots: list[GenLot]
+    orders: list[GenOrder]
+
+
+def _span(rng: random.Random, days: Decimal, low: float = 0.85, high: float = 1.2) -> timedelta:
+    return timedelta(minutes=int(float(days) * 24 * 60 * rng.uniform(low, high)))
+
+
+def generate(
+    scenario: Scenario,
+    *,
+    outsourced: frozenset[str],
+    claim_types: tuple[str, ...],
+    anchor: date,
+    seed: int = SEED,
+    count: int = DEFAULT_COUNT,
+) -> EtoData:
+    """같은 (scenario, anchor, seed, count)이면 같은 결과."""
+    rng = random.Random(seed)  # noqa: S311 (가상 데이터, 보안 용도 아님)
+    now = datetime.combine(anchor, time(9), tzinfo=UTC)
+    year = anchor.strftime("%y")
+    partners = (
+        [(f"{KEY_PREFIX}C-{n:02d}", f"가상 고객사 {n}", "고객사") for n in range(1, 7)]
+        + [(f"{KEY_PREFIX}S-{n:02d}", f"가상 공급처 {n}", "공급처") for n in range(1, 5)]
+        + [(f"{KEY_PREFIX}O-{n:02d}", f"가상 외주처 {n}", "외주처") for n in range(1, 3)]
+    )
+    longest = max(scenario.stages, key=lambda s: s.days).process_code
+    incoming = next((s.inspection for s in scenario.stages if s.inspection), None)
+    lots: list[GenLot] = []
+    orders: list[GenOrder] = []
+
+    def new_lot(received: datetime, result: str) -> GenLot:
+        grade, spec = rng.choice(scenario.materials)
+        lot = GenLot(
+            lot_no=f"{KEY_PREFIX}RM-{received:%y%m%d}-{len(lots) + 1:03d}",
+            received_on=received.date(),
+            supplier_code=f"{KEY_PREFIX}S-{rng.randrange(1, 5):02d}",
+            material_grade=grade,
+            spec=spec,
+            weight_kg=Decimal(rng.randrange(120, 2400)),
+            unit_price=Decimal(rng.randrange(3200, 9800)),
+            mill_cert_no=f"{KEY_PREFIX}MC-{rng.randrange(10000, 99999)}",
+            inspection=incoming,
+            result=result if incoming else None,
+            inspected_at=received + timedelta(hours=4) if incoming else None,
+        )
+        lots.append(lot)
+        return lot
+
+    for index in range(count):
+        number = index + 1
+        confirmed = now - timedelta(
+            days=(count - index) * ORDER_SPACING_DAYS, hours=rng.randrange(8)
+        )
+        model_code, product_name = rng.choice(scenario.products)
+        order = GenOrder(
+            order_no=f"{KEY_PREFIX}SO-{year}-{number:04d}",
+            customer_code=f"{KEY_PREFIX}C-{rng.randrange(1, 7):02d}",
+            model_code=model_code,
+            product_name=product_name,
+            drawing_no=f"{KEY_PREFIX}DW-{year}-{number:04d}",
+            quote_no=f"{KEY_PREFIX}QT-{year}-{number:04d}",
+            order_confirmed_at=confirmed,
+            due_date=(confirmed + timedelta(days=scenario.due_days)).date(),
+            work_order_no=None,
+            work_order_confirmed_at=None,
+        )
+        orders.append(order)
+        work_order_at = confirmed + _span(rng, scenario.order_to_work_order_days)
+        if work_order_at > now:
+            continue
+        order.work_order_no = f"{KEY_PREFIX}WO-{year}-{number:04d}"
+        order.work_order_confirmed_at = work_order_at
+
+        # 원자재: 건마다 1~3 LOT. 넷 중 하나는 앞 건의 LOT을 함께 쓴다(영향 범위 추적용).
+        received = work_order_at - timedelta(days=rng.randrange(1, 4))
+        order.lot_nos = [new_lot(received, "pass").lot_no for _ in range(rng.randrange(1, 4))]
+        previous = [o for o in orders[:-1] if o.lot_nos]
+        if previous and rng.random() < 0.25:
+            order.lot_nos.append(previous[-1].lot_nos[0])
+        if number % 15 == 0:
+            new_lot(received, "fail")  # 입고검사 불합격 LOT(쓰지 않는다)
+
+        delayed = rng.random() < 0.2
+        cursor = work_order_at
+        finished = True
+        for stage in scenario.stages:
+            if cursor > now:
+                finished = False
+                break
+            span = _span(rng, stage.days)
+            if delayed and stage.process_code == longest:
+                span = _span(rng, stage.days, 1.3, 1.6)
+            started, ended = cursor, cursor + span
+            is_out = stage.process_code in outsourced
+            process = GenProcess(
+                stage.process_code,
+                started,
+                ended if ended <= now else None,
+                is_out,
+                f"{KEY_PREFIX}O-{rng.randrange(1, 3):02d}" if is_out else None,
+            )
+            order.processes.append(process)
+            if process.ended_at is None:
+                finished = False
+                break
+            if stage.inspection and stage.inspection != incoming:
+                if rng.random() < 0.06:  # 불합격 뒤 하루 뒤 재검사 합격
+                    order.inspections.append(GenInspection(stage.inspection, "fail", ended))
+                    ended += timedelta(days=1)
+                    process.ended_at = ended if ended <= now else None
+                    if process.ended_at is None:
+                        finished = False
+                        break
+                order.inspections.append(GenInspection(stage.inspection, "pass", ended))
+            cursor = ended
+        if not finished:
+            continue
+        order.shipment_no = f"{KEY_PREFIX}SH-{year}-{number:04d}"
+        order.product_lot_no = f"{KEY_PREFIX}FG-{year}-{number:04d}"
+        order.shipped_at = cursor
+        if claim_types and rng.random() < 0.1:
+            received_on = (cursor + timedelta(days=rng.randrange(10, 40))).date()
+            if received_on <= anchor:
+                order.claim_no = f"{KEY_PREFIX}CL-{year}-{number:04d}"
+                order.claim_received_on = received_on
+                order.claim_type = rng.choice(claim_types)
+                order.claim_cause_process = rng.choice(
+                    [None, *[s.process_code for s in scenario.stages]]
+                )
+        # 시각 누락 사례(리드타임 계산에서 빠지는 건)
+        if number % 23 == 5:
+            order.processes[-1].ended_at = None  # 마지막 공정 종료 시각 누락
+        if number % 29 == 7:
+            order.work_order_confirmed_at = None  # 작업지시 확정 시각 누락
+        if number % 31 == 9:
+            order.order_confirmed_at = None  # 수주 확정 시각 누락
+    return EtoData(partners=partners, lots=lots, orders=orders)
+
+
+def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
+    """생성 결과를 DB에 넣는다. 같은 수주번호가 이미 있으면 아무것도 하지 않는다(덮어쓰지 않음)."""
+    from app.models import (
+        Claim,
+        Customer,
+        Inspection,
+        MaterialLot,
+        MaterialUsage,
+        ProcessResult,
+        ProductionOrder,
+        Shipment,
+    )
+
+    numbers = [o.order_no for o in data.orders]
+    existing = db.scalars(
+        select(ProductionOrder.order_no).where(ProductionOrder.order_no.in_(numbers))
+    ).first()
+    if existing is not None:
+        return {"skipped": 1}
+    partner_ids: dict[str, int] = {}
+    for code, name, kind in data.partners:
+        partner = db.scalars(select(Customer).where(Customer.customer_code == code)).one_or_none()
+        if partner is None:
+            partner = Customer(
+                customer_code=code, customer_name=name, partner_type=kind, data_source=data_source
+            )
+            db.add(partner)
+            db.flush()
+        partner_ids[code] = partner.id
+    lot_ids: dict[str, int] = {}
+    counts = {"lots": 0, "orders": 0, "processes": 0, "inspections": 0, "shipments": 0, "claims": 0}
+    for lot in data.lots:
+        row = MaterialLot(
+            lot_no=lot.lot_no,
+            received_on=lot.received_on,
+            supplier_id=partner_ids[lot.supplier_code],
+            material_grade=lot.material_grade,
+            spec=lot.spec,
+            weight_kg=lot.weight_kg,
+            unit_price=lot.unit_price,
+            mill_cert_no=lot.mill_cert_no,
+            data_source=data_source,
+        )
+        db.add(row)
+        db.flush()
+        lot_ids[lot.lot_no] = row.id
+        counts["lots"] += 1
+        if lot.inspection and lot.result and lot.inspected_at:
+            db.add(
+                Inspection(
+                    inspection_type=lot.inspection,
+                    material_lot_id=row.id,
+                    result=lot.result,
+                    inspected_at=lot.inspected_at,
+                    inspector="가상 검사자",
+                )
+            )
+            counts["inspections"] += 1
+    for order in data.orders:
+        row_order = ProductionOrder(
+            order_no=order.order_no,
+            customer_id=partner_ids[order.customer_code],
+            model_code=order.model_code,
+            product_name=order.product_name,
+            drawing_no=order.drawing_no,
+            quote_no=order.quote_no,
+            order_confirmed_at=order.order_confirmed_at,
+            due_date=order.due_date,
+            work_order_no=order.work_order_no,
+            work_order_confirmed_at=order.work_order_confirmed_at,
+            data_source=data_source,
+        )
+        db.add(row_order)
+        db.flush()
+        counts["orders"] += 1
+        for lot_no in order.lot_nos:
+            db.add(MaterialUsage(material_lot_id=lot_ids[lot_no], production_order_id=row_order.id))
+        for process in order.processes:
+            db.add(
+                ProcessResult(
+                    production_order_id=row_order.id,
+                    process_code=process.process_code,
+                    started_at=process.started_at,
+                    ended_at=process.ended_at,
+                    is_outsourced=process.is_outsourced,
+                    vendor_id=partner_ids[process.vendor_code] if process.vendor_code else None,
+                )
+            )
+            counts["processes"] += 1
+        for inspection in order.inspections:
+            db.add(
+                Inspection(
+                    inspection_type=inspection.inspection_type,
+                    production_order_id=row_order.id,
+                    result=inspection.result,
+                    inspected_at=inspection.inspected_at,
+                    inspector="가상 검사자",
+                )
+            )
+            counts["inspections"] += 1
+        if order.shipment_no and order.product_lot_no:
+            shipment = Shipment(
+                shipment_no=order.shipment_no,
+                product_lot_no=order.product_lot_no,
+                production_order_id=row_order.id,
+                planned_ship_date=order.due_date,
+                shipped_at=order.shipped_at,
+            )
+            db.add(shipment)
+            db.flush()
+            counts["shipments"] += 1
+            if order.claim_no and order.claim_received_on and order.claim_type:
+                db.add(
+                    Claim(
+                        claim_no=order.claim_no,
+                        shipment_id=shipment.id,
+                        received_on=order.claim_received_on,
+                        claim_type=order.claim_type,
+                        description="가상 클레임(생성기)",
+                        cause_process_code=order.claim_cause_process,
+                    )
+                )
+                counts["claims"] += 1
+    db.flush()
+    return counts
+
+
+def main() -> int:
+    from app.company import profile_for
+    from app.config import get_settings
+    from app.data_environment import DataEnvironmentMismatch, check_or_claim
+    from app.db import get_engine
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
+    args = parser.parse_args()
+    settings = get_settings()
+    if settings.data_kind != "synthetic":
+        print("가상 데이터 환경(DATA_KIND=synthetic)에서만 실행합니다.", file=sys.stderr)
+        return 2
+    try:
+        module = importlib.import_module(f"app.companies.{settings.company}.eto_scenario")
+    except ModuleNotFoundError:
+        print("이 회사에는 가상 데이터 시나리오가 없습니다.", file=sys.stderr)
+        return 2
+    profile = profile_for(settings)
+    engine = get_engine()
+    try:
+        check_or_claim(engine, settings.company, settings.data_kind)
+    except DataEnvironmentMismatch:
+        print("DB 표식이 설정과 다릅니다. 넣지 않았습니다.", file=sys.stderr)
+        return 2
+    data = generate(
+        module.SCENARIO,
+        outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
+        claim_types=tuple(profile.claim_types),
+        anchor=datetime.now(UTC).date(),
+        count=args.count,
+    )
+    with Session(engine) as db, db.begin():
+        print(load(db, data, settings.data_kind))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

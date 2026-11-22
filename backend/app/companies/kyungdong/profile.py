@@ -10,7 +10,9 @@
 대응표는 설정값 COMPANY_PROCESS_MAP(JSON)으로 덮어쓸 수 있다.
 """
 
-from app.company import CompanyProfile, StandardProcess
+from decimal import Decimal
+
+from app.company import CompanyProfile, InspectionType, LeadTimeKpi, StandardProcess
 
 STANDARD_PROCESSES = (
     StandardProcess("001", "소재입고"),
@@ -45,6 +47,36 @@ FORM_PROCESS_MAP: dict[str, str | None] = {
 # 현업 확인 전 임시 연결 [가정]
 ASSUMED_PROCESS_CODES = frozenset({"P30"})
 
+# 검사 종류 [가정]: 공정도의 입고검사(002)·수압 Test(008)·출하검사(009).
+# 수압·출하검사에 합격해야 출하한다.
+INSPECTION_TYPES = (
+    InspectionType("incoming", "입고검사", "material_lot"),
+    InspectionType("hydro", "수압 Test", "production_order", required_for_shipment=True),
+    InspectionType("outgoing", "출하검사", "production_order", required_for_shipment=True),
+)
+
+# 리드타임 KPI(사업계획서 11~12쪽): 정의·기준값·목표값. 시간 단위.
+LEAD_TIME_KPIS = (
+    LeadTimeKpi(
+        "manufacturing",
+        "제조 리드타임",
+        "work_order_confirmed",
+        "packed",
+        "작업지시 확정 ~ 포장 완료 평균 소요시간",
+        baseline_hours=Decimal(1320),
+        target_hours=Decimal(1080),
+    ),
+    LeadTimeKpi(
+        "order_to_ship",
+        "수주출하 리드타임",
+        "order_confirmed",
+        "shipped",
+        "수주 확정 ~ 출하 완료 평균 소요시간 = Σ(출하 시각 − 수주 확정 시각) ÷ 건수",
+        baseline_hours=Decimal(1440),
+        target_hours=Decimal(1200),
+    ),
+)
+
 PROFILE = CompanyProfile(
     code="kyungdong",
     display_name="경동글로벌텍",
@@ -52,4 +84,7 @@ PROFILE = CompanyProfile(
     form_process_map=FORM_PROCESS_MAP,
     assumed_process_codes=ASSUMED_PROCESS_CODES,
     legacy_real_environment="reference",
+    inspection_types=INSPECTION_TYPES,
+    lead_time_kpis=LEAD_TIME_KPIS,
+    packing_process_code="010",
 )
