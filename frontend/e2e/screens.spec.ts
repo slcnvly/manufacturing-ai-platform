@@ -1,0 +1,500 @@
+// 화면 확인 순서(docs/demo/kd-trace-demo.md 0~21)와 기존 화면을 브라우저로 그대로 따라 한다.
+// 테스트 이름 맨 앞의 번호가 캡처 파일 이름이고 결과표의 번호다. 한 화면이 실패해도 다음 화면은 돈다.
+import type { Page } from '@playwright/test'
+import { join } from 'node:path'
+import {
+  FIXTURES,
+  choose,
+  clearDate,
+  dialog,
+  expect,
+  field,
+  fill,
+  kst,
+  open,
+  row,
+  runContext,
+  save,
+  setDate,
+  stateOf,
+  test,
+  toast,
+} from './helpers.ts'
+
+const ctx = runContext()
+
+async function search(page: Page, text: string): Promise<void> {
+  const input = page.locator('.ant-input-search input').first()
+  await input.fill(text)
+  await input.press('Enter')
+}
+
+test.describe('로그인 전', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test('00 로그인 화면 — 회사·데이터 종류 표시', async ({ page, watch }) => {
+    watch.allow(401) // 로그인 전의 내 정보 조회
+    await page.goto('/login')
+    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+    await expect(page.getByText('계정은 환경마다 따로입니다')).toBeVisible()
+    await expect(page.getByRole('button', { name: '로그인' })).toBeVisible()
+  })
+})
+
+test.describe('관리자', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('01 입고관리 — 등록·자동 LOT·수정·입력 거부', async ({ page, watch }) => {
+    watch.allow(422)
+    await open(page, '/inb-01', '입고관리')
+    await page.getByRole('button', { name: '입고 등록' }).click()
+    const form = dialog(page)
+    await choose(page, form, '공급처', ctx.supplierName)
+    await fill(form, '재질', 'STS316L')
+    const spec = `E2E ${ctx.runId} UI PLATE 8T`
+    await fill(form, '규격', spec)
+    await fill(form, '중량(kg)', '0')
+    await save(page)
+    await expect(form.getByText('0보다 큰 숫자를 입력하세요.').or(page.getByText('입력값을 확인해 주세요.')).first()).toBeVisible()
+    await fill(form, '중량(kg)', '850.5')
+    await fill(form, '단가(원/kg)', '4200')
+    await save(page)
+    await expect(toast(page, /저장했습니다\. 원자재 LOT RM-\d{6}-\d{3}/)).toBeVisible()
+    const created = row(page, spec)
+    await expect(created).toContainText('검사 전')
+    await expect(created).toContainText('4200')
+    await created.getByRole('button', { name: '수정' }).click()
+    await expect(field(dialog(page), '원자재 LOT 번호').locator('input')).toBeDisabled()
+    await fill(dialog(page), '중량(kg)', '900')
+    await save(page)
+    await expect(row(page, spec)).toContainText('900')
+    await search(page, 'STS316L')
+    await expect(row(page, spec)).toBeVisible()
+  })
+
+  test('02 원자재 이력조회 — LOT 검색과 영향 범위', async ({ page }) => {
+    await page.goto('/inb-02')
+    await expect(page.getByRole('heading', { name: '원자재 이력조회' })).toBeVisible()
+    await search(page, ctx.materialLotNo)
+    await row(page, ctx.materialLotNo).click()
+    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+    await expect(page.getByText('영향 범위(이 LOT을 쓴 곳)')).toBeVisible()
+    await expect(page.getByText('이 LOT을 쓴 제작 건이 없습니다.')).toBeVisible()
+    await search(page, `NO-SUCH-${ctx.runId}`)
+    await expect(page.getByText('찾는 원자재 LOT이 없습니다.')).toBeVisible()
+  })
+
+  test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
+    await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
+    for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
+      await expect(page.locator('.ant-card').filter({ hasText: name }).first()).toBeVisible()
+    }
+    const card = page.locator('.ant-card').filter({ hasText: '현재값(평균)' }).first()
+    await expect(card).toContainText('기준')
+    await expect(card).toContainText('목표')
+    await expect(card).toContainText(/대상 \d+건 · 시각 누락 등으로 빠진 건 \d+건/)
+    await expect(card.getByText('가상 데이터')).toBeVisible()
+    await expect(page.getByText('정의와 월별 값').first()).toBeVisible()
+  })
+
+  test('07 LOT추적관리 — 제품 LOT에서 클레임·검사·공정까지', async ({ page, watch }) => {
+    watch.allow(404)
+    await page.goto('/shp-02')
+    await expect(page.getByRole('heading', { name: 'LOT추적관리' })).toBeVisible()
+    await search(page, ctx.shipped.productLotNo)
+    await row(page, ctx.shipped.productLotNo).click()
+    await expect(page.getByText('제품 LOT 번호로 찾음')).toBeVisible()
+    await expect(page.getByText(ctx.shipped.orderNo).first()).toBeVisible()
+    await expect(page.locator('.ant-card').filter({ hasText: /클레임 \d+건/ }).first()).toContainText(ctx.shipped.claimNo)
+    const processes = page.locator('.ant-card').filter({ hasText: '공정 실적' }).last()
+    await expect(processes.locator('tr.ant-table-row')).toHaveCount(ctx.processCodes.length)
+    const inspections = page.locator('.ant-card').filter({ hasText: '검사 기록' }).last()
+    for (const type of ctx.requiredInspections) {
+      await expect(inspections).toContainText(type.name)
+    }
+    await search(page, `NO-SUCH-${ctx.runId}`)
+    await page.getByText('번호 그대로 조회').click()
+    await expect(page.getByText('일치하는 것이 없습니다').first()).toBeVisible()
+  })
+
+  test('10 생산현황 분석 — 상태별 건수와 공정별 재공', async ({ page }) => {
+    await open(page, '/dsh-01', '생산현황 분석')
+    await expect(page.getByText(/제작 건 \d+건 \(기준일/)).toBeVisible()
+    const wip = page.locator('.ant-card').filter({ hasText: '공정별 재공' })
+    await expect(wip.locator('tr.ant-table-row')).toHaveCount(ctx.processCodes.length)
+    await expect(wip).toContainText('공정 사이에서 기다리는 건')
+    await expect(page.locator('.ant-card').filter({ hasText: '진행 중인 제작 건' }).last()).toContainText('지금 공정')
+  })
+
+  test('11 품질현황 분석 — 검사 종류별 불량률', async ({ page }) => {
+    await open(page, '/dsh-02', '품질현황 분석')
+    const table = page.locator('.ant-card').filter({ hasText: '검사 종류별' })
+    for (const type of ctx.requiredInspections) {
+      await expect(table).toContainText(`${type.name} (출하 필수)`)
+    }
+    await expect(table).toContainText(ctx.lotInspection.name)
+    await expect(page.getByText('출하가 막혀 있는 제작 건')).toBeVisible()
+    await expect(page.getByText('최근 불합격(10건까지)')).toBeVisible()
+  })
+
+  test('12 출하현황 분석 — 납기 준수와 미출하 건', async ({ page }) => {
+    await open(page, '/dsh-04', '출하현황 분석')
+    await expect(page.getByText('납기 준수율 [가정]')).toBeVisible()
+    await expect(page.getByText(/아직 출하하지 않은 제작 건 \d+건/)).toBeVisible()
+    await expect(page.getByText('납기 7일 이내')).toBeVisible()
+    await expect(page.getByText('월별 출하(출하 완료일 기준)')).toBeVisible()
+  })
+
+  test('13 품질 KPI 조회 — 계산식과 자료 없음 안내', async ({ page }) => {
+    await open(page, '/kpi-02', '품질 KPI 조회')
+    const table = page.locator('.ant-card').filter({ hasText: '품질 KPI' }).first()
+    await expect(table.locator('tr.ant-table-row')).toHaveCount(ctx.requiredInspections.length * 2 + 3)
+    await expect(table).toContainText('클레임 발생률')
+    await expect(table).toContainText(/\d+ ÷ \d+/)
+    await expect(page.getByText('공정별 불량 유형은 계산하지 않습니다')).toBeVisible()
+  })
+
+  test('14 KPI 관리 — 목표값 설정이 품질 KPI에 반영되고 이력이 남는다', async ({ page, watch }) => {
+    watch.allow(422)
+    await page.goto('/kpi-03')
+    await expect(page.getByRole('heading', { name: 'KPI 관리' })).toBeVisible()
+    await expect(row(page, '제조 리드타임')).toContainText('시간')
+    const claimRow = row(page, '클레임 발생률')
+    await claimRow.getByRole('button', { name: '설정' }).click()
+    await fill(dialog(page), '목표값(%)', '101')
+    await save(page)
+    await expect(dialog(page).getByText('100을 넘을 수 없습니다')).toBeVisible()
+    await fill(dialog(page), '목표값(%)', '2')
+    await fill(dialog(page), '메모', `자동 테스트 ${ctx.runId}`)
+    await save(page)
+    await expect(toast(page, '저장했습니다. 클레임 발생률')).toBeVisible()
+    await expect(row(page, '클레임 발생률')).toContainText('2%')
+    await row(page, '클레임 발생률').getByRole('button', { name: '이력' }).click()
+    await expect(dialog(page)).toContainText(`자동 테스트 ${ctx.runId}`)
+    await page.keyboard.press('Escape')
+    await page.goto('/kpi-02')
+    await expect(row(page, '클레임 발생률')).toContainText('2%')
+    // 다음 실행과 다른 화면에 남지 않게 "정하지 않음"으로 되돌린다(이력에는 남는다)
+    await page.goto('/kpi-03')
+    await row(page, '클레임 발생률').getByRole('button', { name: '설정' }).click()
+    await fill(dialog(page), '목표값(%)', '')
+    await save(page)
+    await expect(toast(page, '저장했습니다. 클레임 발생률')).toBeVisible()
+  })
+
+  test('15 공급처 품질분석 — 공급처 표와 납품 이력', async ({ page }) => {
+    await open(page, '/inb-04', '공급처 품질분석')
+    await expect(page.getByText('전체 불합격률')).toBeVisible()
+    const supplier = row(page, ctx.supplierName)
+    await expect(supplier).toBeVisible()
+    await supplier.click()
+    const history = page.locator('.ant-card').filter({ hasText: '납품 이력' }).last()
+    await expect(history).toContainText(ctx.supplierName)
+    await expect(history.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(page.getByText('단가')).toHaveCount(0)
+  })
+
+  test('16 공정이력조회 — 수주번호·작업지시번호·제품 LOT으로 찾기', async ({ page, watch }) => {
+    watch.allow(404)
+    await page.goto('/prc-04')
+    await expect(page.getByRole('heading', { name: '공정이력조회' })).toBeVisible()
+    await search(page, ctx.shipped.orderNo)
+    await expect(page.getByText('수주번호로 찾음 · 제작 건 1건')).toBeVisible()
+    const card = page.locator('.ant-card').filter({ hasText: ctx.shipped.orderNo }).first()
+    await expect(card.locator('tr.ant-table-row')).toHaveCount(ctx.processCodes.length)
+    await expect(card).toContainText(/클레임 \d+건/)
+    await expect(card).toContainText('앞 공정 뒤 대기')
+    await search(page, ctx.shipped.workOrderNo)
+    await expect(page.getByText('작업지시번호로 찾음')).toBeVisible()
+    await search(page, ctx.shipped.productLotNo)
+    await expect(page.getByText('제품 LOT 번호로 찾음')).toBeVisible()
+    await search(page, ctx.shipped.orderNo.slice(0, 6))
+    await expect(page.getByText('일치하는 번호가 없습니다')).toBeVisible()
+  })
+
+  test('17 공정데이터 분석 — 공정별 소요 시간', async ({ page }) => {
+    await open(page, '/prc-05', '공정데이터 분석')
+    await expect(page.locator('tr.ant-table-row')).toHaveCount(ctx.processCodes.length)
+    await expect(page.getByText('평균 소요 시간이 가장 긴 공정', { exact: true })).toBeVisible()
+    await expect(page.getByText('가장 긺')).toBeVisible()
+    await expect(page.locator('tr.ant-table-row').first()).toContainText('시간')
+  })
+
+  test('18 데이터 다운로드 — 엑셀 내려받기(관리자, 금액 열 포함)', async ({ page }) => {
+    await open(page, '/hub-04', '데이터 다운로드')
+    await expect(page.locator('tr.ant-table-row')).toHaveCount(7)
+    const lots = row(page, '입고(원자재 LOT)')
+    await expect(lots).toContainText('포함')
+    const download = page.waitForEvent('download')
+    await lots.getByRole('button', { name: '엑셀 내려받기' }).click()
+    expect((await download).suggestedFilename()).toBe('synthetic_material_lots.xlsx')
+    await expect(toast(page, '내려받았습니다. 입고(원자재 LOT)')).toBeVisible()
+  })
+
+  test('19 데이터시각화 — 리드타임 KPI 요약', async ({ page }) => {
+    await page.goto('/hub-03')
+    await expect(page.getByText('데이터 환경:')).toBeVisible()
+    const section = page.locator('.ant-card').filter({ hasText: '5. 리드타임 KPI' }).first()
+    await expect(section).toContainText('제조 리드타임')
+    await expect(section).toContainText('수주출하 리드타임')
+    await expect(section.getByRole('link', { name: 'KPI 화면에서 자세히' })).toBeVisible()
+    await expect(page.getByText('1. 수주')).toBeVisible()
+  })
+
+  test('22 수주 업로드·확정·조회 (기존 화면)', async ({ page }) => {
+    await page.goto('/hub-01')
+    const card = page.locator('.ant-card').filter({ hasText: '수주 엑셀 업로드' }).first()
+    await expect(card).toBeVisible()
+    await card.locator('.ant-select').first().click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'b', '01_normal.xlsx'))
+    await card.getByRole('button', { name: /업로드/ }).last().click()
+    await expect(toast(page, /업로드했습니다/)).toBeVisible()
+    await page.getByRole('button', { name: '확정', exact: true }).first().click()
+    await page.locator('.ant-popconfirm:visible, .ant-popover:visible').getByRole('button').last().click()
+    await expect(toast(page, /확정했습니다/)).toBeVisible()
+    await page.goto('/hub-02')
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(page.getByText(ctx.prefixB).first()).toBeVisible()
+  })
+
+  test('23 사용자 관리·로그 관리·코드관리 (기존 화면)', async ({ page }) => {
+    await page.goto('/adm-01')
+    await expect(page.getByText('사용자 관리').first()).toBeVisible()
+    await expect(row(page, 'e2e_admin')).toBeVisible()
+    await expect(page.getByRole('button', { name: '사용자 추가' })).toBeVisible()
+    await page.goto('/mst-03')
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+  })
+
+  test('24 AI Agent 화면 열림 (OpenAI 호출 없음)', async ({ page }) => {
+    await page.goto('/agt-01')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText(/Agent|질문/)
+    await page.goto('/agt-05')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText(/질문|이력/)
+  })
+
+  test('25 설비상태·공정 데이터 모니터링 (기존 화면)', async ({ page }) => {
+    await page.goto('/dsh-03')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText(/설비/)
+    await page.goto('/prc-02')
+    await expect(page.getByText('공정 데이터 모니터링').first()).toBeVisible()
+  })
+
+  test('26 도면·BOM·원가 화면 열림 (기존 화면)', async ({ page }) => {
+    await page.goto('/qte-01')
+    await expect(page.getByText('도면 업로드').first()).toBeVisible()
+    await expect(page.getByText('도면 목록').first()).toBeVisible()
+    await page.goto('/qte-02')
+    await expect(page.getByText('검토할 도면을 고르세요').first()).toBeVisible()
+    await page.goto('/qte-04')
+    await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
+    await page.goto('/qte-03')
+    await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
+  })
+
+  test('27 준비 중 화면과 없는 주소', async ({ page }) => {
+    await page.goto('/mst-01')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText('품질기준 관리')
+    await page.goto('/no-such-page')
+    await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
+  })
+})
+
+// 03은 08(검사 합격 등록)보다 먼저 돌아야 "검사 미합격 → 출하 거부"를 볼 수 있다(선언 순서 = 실행 순서).
+test.describe('입고·출하 역할(검사 전)', () => {
+  test.use({ storageState: stateOf('logistics') })
+
+  test('03 출하관리 — 검사 미합격 건은 출하 완료 거부, 예정 등록은 된다', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/shp-01', '출하관리')
+    await expect(page.getByText('[가정] 출하 완료는')).toBeVisible()
+    await page.getByRole('button', { name: '출하 등록' }).click()
+    await choose(page, dialog(page), '제작 건(수주번호)', ctx.open.orderNo)
+    await setDate(dialog(page), '출하 완료 시각', kst(0.1))
+    await save(page)
+    await expect(dialog(page).getByText('출하에 필요한 검사에 합격하지 않았습니다')).toBeVisible()
+    await clearDate(dialog(page), '출하 완료 시각')
+    await setDate(dialog(page), '출하 예정일', kst(-3, false))
+    await save(page)
+    await expect(toast(page, /저장했습니다\. 출하 SH-\d{6}-\d{3}, 제품 LOT FG-\d{6}-\d{3}/)).toBeVisible()
+    await search(page, ctx.open.orderNo)
+    await expect(row(page, ctx.open.orderNo)).toContainText('출하 전')
+    await search(page, ctx.shipped.orderNo)
+    await expect(row(page, ctx.shipped.orderNo)).toContainText(/납기 안|납기 넘김/)
+    await expect(row(page, ctx.shipped.orderNo)).toContainText('1건')
+  })
+})
+
+test.describe('생산·품질 역할', () => {
+  test.use({ storageState: stateOf('production') })
+
+  test('04 공정실적관리 — 공정 등록·시각 거부', async ({ page, watch }) => {
+    watch.allow(422)
+    await open(page, '/prc-01', '공정실적관리')
+    await search(page, ctx.open.orderNo)
+    await expect(row(page, ctx.open.orderNo)).toContainText('진행 중')
+    await row(page, ctx.open.orderNo).click()
+    const drawer = page.locator('.ant-drawer-body').last()
+    await expect(drawer.locator('tr.ant-table-row')).toHaveCount(ctx.processCodes.length)
+    const next = ctx.processCodes[3]
+    const target = drawer.locator('tr.ant-table-row').filter({ hasText: `${next} ${ctx.processNames[next]}` })
+    await target.getByRole('button', { name: '등록' }).click()
+    await setDate(dialog(page), '시작 시각', kst(3))
+    await setDate(dialog(page), '종료 시각', kst(4))
+    await save(page)
+    await expect(dialog(page).getByText('종료 시각은 시작 시각보다 앞설 수 없습니다.')).toBeVisible()
+    await clearDate(dialog(page), '종료 시각')
+    await save(page)
+    await expect(toast(page, '공정 실적을 저장했습니다.')).toBeVisible()
+    await expect(target.getByRole('button', { name: '수정' })).toBeVisible()
+    await expect(target).toContainText('없음')
+  })
+
+  test('05 제작 건 등록·작업지시 확정', async ({ page, watch }) => {
+    watch.allow(422)
+    await open(page, '/prc-01', '공정실적관리')
+    await page.getByRole('button', { name: '제작 건 등록' }).click()
+    await choose(page, dialog(page), '수주번호', ctx.candidateOrderNo)
+    await setDate(dialog(page), '수주 확정 시각', kst(5))
+    await save(page, '등록')
+    await expect(toast(page, `제작 건을 등록했습니다. 수주번호 ${ctx.candidateOrderNo}`)).toBeVisible()
+    await search(page, ctx.candidateOrderNo)
+    await expect(row(page, ctx.candidateOrderNo)).toContainText('시작 전')
+    await row(page, ctx.candidateOrderNo).click()
+    const drawer = page.locator('.ant-drawer-body').last()
+    await drawer.getByRole('button', { name: '작업지시 확정' }).click()
+    await setDate(dialog(page), '작업지시 확정 시각', kst(9))
+    await save(page)
+    await expect(dialog(page).getByText('수주 확정 시각보다 앞설 수 없습니다')).toBeVisible()
+    await setDate(dialog(page), '작업지시 확정 시각', kst(1))
+    await save(page)
+    await expect(toast(page, /작업지시를 확정했습니다\. WO-\d{6}-\d{3}/)).toBeVisible()
+    await expect(drawer.getByRole('button', { name: '작업지시 확정 시각 고치기' })).toBeVisible()
+  })
+
+  test('08 검사결과관리 — 불합격이면 막히고 재검사 합격이면 풀린다', async ({ page }) => {
+    await open(page, '/shp-03', '검사결과관리')
+    const register = async (type: string, result: '합격' | '불합격', daysAgo: number) => {
+      await page.getByRole('button', { name: '검사 결과 등록' }).click()
+      await choose(page, dialog(page), '검사 종류', type)
+      await fill(dialog(page), '수주번호', ctx.open.orderNo)
+      await dialog(page).getByText(result, { exact: true }).click()
+      await setDate(dialog(page), '검사 시각', kst(daysAgo))
+      await fill(dialog(page), '내용', `자동 테스트 ${result}`)
+      await save(page)
+      await expect(toast(page, `저장했습니다. ${type} ${ctx.open.orderNo}`)).toBeVisible()
+      await expect(dialog(page)).toBeHidden()
+    }
+    const [first, ...rest] = ctx.requiredInspections
+    await register(first.name, '불합격', 0.5)
+    const blocked = page.locator('.ant-card').filter({ hasText: '출하가 막혀 있는 제작 건' }).first()
+    await expect(row(blocked, ctx.open.orderNo)).toContainText(`${first.name} 불합격`)
+    await register(first.name, '합격', 0.3)
+    for (const type of rest) {
+      await register(type.name, '합격', 0.2)
+    }
+    await expect(row(blocked, ctx.open.orderNo)).toHaveCount(0)
+    await search(page, ctx.open.orderNo)
+    await expect(page.locator('tr.ant-table-row').filter({ hasText: ctx.open.orderNo }).filter({ hasText: '불합격' }).first()).toBeVisible()
+    // 검사 등록 권한이 있어도 출하 등록 버튼은 없다
+    await page.goto('/shp-01')
+    await expect(page.getByRole('heading', { name: '출하관리' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '출하 등록' })).toHaveCount(0)
+  })
+})
+
+test.describe('입고·출하 역할', () => {
+  test.use({ storageState: stateOf('logistics') })
+
+  test('09 클레임분석 — 등록·수정과 집계, 출하 전 LOT 거부', async ({ page, watch }) => {
+    watch.allow(409, 422)
+    await open(page, '/shp-04', '클레임분석')
+    await expect(page.getByText('클레임률 [가정]')).toBeVisible()
+    for (const title of ['유형별', '원인 공정별', '고객사별', '접수 월별']) {
+      await expect(page.locator('.ant-card').filter({ hasText: title }).first()).toBeVisible()
+    }
+    await page.getByRole('button', { name: '클레임 등록' }).click()
+    await fill(dialog(page), '제품 LOT 번호', `NO-SUCH-${ctx.runId}`)
+    await choose(page, dialog(page), '유형', ctx.claimType.name)
+    const text = `자동 테스트 클레임 ${ctx.runId}`
+    await fill(dialog(page), '내용', text)
+    await save(page)
+    await expect(dialog(page).getByText('제품 LOT 번호를 찾을 수 없습니다.')).toBeVisible()
+    await fill(dialog(page), '제품 LOT 번호', ctx.shipped.productLotNo)
+    await save(page)
+    await expect(toast(page, /저장했습니다\. 클레임 CL-\d{6}-\d{3}/)).toBeVisible()
+    const created = row(page, text)
+    await expect(created).toContainText('미정')
+    await expect(created).toContainText('처리 중')
+    await created.getByRole('button', { name: '수정' }).click()
+    const process = ctx.processCodes[4]
+    await choose(page, dialog(page), '원인 공정', ctx.processNames[process])
+    await choose(page, dialog(page), '상태', '종결')
+    await save(page)
+    await expect(row(page, text)).toContainText(ctx.processNames[process])
+    await expect(row(page, text)).toContainText('종결')
+    await expect(page.locator('.ant-card').filter({ hasText: '원인 공정별' }).first()).toContainText(ctx.processNames[process])
+  })
+
+  test('20 출하 완료 등록 — 검사 합격 뒤에는 저장된다', async ({ page }) => {
+    await open(page, '/shp-01', '출하관리')
+    await search(page, ctx.open.orderNo)
+    await row(page, ctx.open.orderNo).getByRole('button', { name: '수정' }).click()
+    await setDate(dialog(page), '출하 완료 시각', kst(0.05))
+    await save(page)
+    await expect(toast(page, /저장했습니다\. 출하 SH-/)).toBeVisible()
+    await expect(row(page, ctx.open.orderNo)).toContainText(/납기 안|납기 넘김/)
+  })
+
+  test('21a 역할 확인(입고·출하) — 단가는 없고 검사 등록 버튼도 없다', async ({ page }) => {
+    await open(page, '/inb-01', '입고관리')
+    await expect(page.getByText('단가는 권한이 있는 역할에만 보입니다.')).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: /단가/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '입고 등록' })).toBeVisible()
+    await page.goto('/shp-03')
+    await expect(page.getByRole('heading', { name: '검사결과관리' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '검사 결과 등록' })).toHaveCount(0)
+    await page.goto('/hub-04')
+    await expect(row(page, '입고(원자재 LOT)')).toContainText('권한 없음(열을 빼고 내려받음)')
+    const download = page.waitForEvent('download')
+    await row(page, '입고(원자재 LOT)').getByRole('button', { name: '엑셀 내려받기' }).click()
+    expect((await download).suggestedFilename()).toBe('synthetic_material_lots.xlsx')
+  })
+})
+
+test.describe('조회 역할', () => {
+  test.use({ storageState: stateOf('viewer') })
+
+  test('21b 역할 확인(조회) — 등록·수정·설정 버튼이 없다', async ({ page }) => {
+    const checks: [string, string, string[]][] = [
+      ['/inb-01', '입고관리', ['입고 등록', '수정']],
+      ['/shp-01', '출하관리', ['출하 등록', '수정']],
+      ['/shp-03', '검사결과관리', ['검사 결과 등록']],
+      ['/shp-04', '클레임분석', ['클레임 등록', '수정']],
+      ['/prc-01', '공정실적관리', ['제작 건 등록']],
+      ['/kpi-03', 'KPI 관리', ['설정']],
+    ]
+    for (const [path, title, buttons] of checks) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+      for (const name of buttons) {
+        await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.goto('/adm-01')
+    await expect(page.getByText('이 기능을 사용할 권한이 없습니다.')).toBeVisible()
+  })
+})
+
+test.describe('관리자(마무리)', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('28 로그 관리 — 위에서 한 등록·수정·설정·다운로드 기록', async ({ page }) => {
+    await page.goto('/adm-02')
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    const body = page.locator('.ant-table-tbody').first()
+    await expect(body).toContainText(/입고 등록|입고 수정|출하 등록|출하 수정|검사 결과 등록|클레임 등록|클레임 수정|공정 실적 저장|제작 건 등록|작업지시 확정|KPI 기준·목표 설정|데이터 다운로드/)
+  })
+})

@@ -185,3 +185,61 @@ def test_cli_counts_length_after_normalization(test_engine: Engine) -> None:
 
     assert code == 1
     assert "15자 이상" in output
+
+
+def test_ensure_test_user_creates_reactivates_and_logs_no_password(
+    test_engine: Engine,
+    make_client: Callable[[], TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADM-01: 자동 테스트 계정은 환경변수의 비밀번호로 만들고, 다시 부르면 다시 켠다."""
+    argv = ["ensure-test-user", "--login-id", "e2e_prod", "--display-name", "테스트 생산"]
+    monkeypatch.setenv("E2E_PASSWORD", NEW_PASSWORD)
+    code, output = _run(test_engine, [*argv, "--role", "production"])
+    assert code == 0 and NEW_PASSWORD not in output
+    first = make_client()
+    login_ok(first, "e2e_prod", NEW_PASSWORD)
+    me = first.get("/auth/me").json()
+    assert me["role"] == "production" and me["must_change_password"] is False
+
+    assert _run(test_engine, ["deactivate-user", "--login-id", "e2e_prod"])[0] == 0
+    assert login(make_client(), "e2e_prod", NEW_PASSWORD).status_code == 401
+    second_password = "Another-E2E-Passphrase-02"
+    monkeypatch.setenv("E2E_PASSWORD", second_password)
+    assert _run(test_engine, [*argv, "--role", "viewer"])[0] == 0
+    again = make_client()
+    assert login(again, "e2e_prod", NEW_PASSWORD).status_code == 401
+    login_ok(again, "e2e_prod", second_password)
+    assert again.get("/auth/me").json()["role"] == "viewer"
+    assert _user_count(test_engine) == 1
+    assert len(audit_rows(test_engine, "cli.test_user_ensured")) == 2
+    logs = audit_text(test_engine)
+    assert NEW_PASSWORD not in logs and second_password not in logs
+
+
+def test_ensure_test_user_refuses_outside_rules(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADM-01: 실제 데이터 환경, e2e_ 가 아닌 아이디, 없는 역할, 빈·짧은 비밀번호는 거부한다."""
+    monkeypatch.setenv("E2E_PASSWORD", NEW_PASSWORD)
+    base = ["ensure-test-user", "--display-name", "테스트"]
+    cases = [
+        ([*base, "--login-id", "admin", "--role", "admin"], "e2e_"),
+        ([*base, "--login-id", "e2e_x1", "--role", "owner"], "없는 역할"),
+    ]
+    for argv, expected in cases:
+        code, output = _run(test_engine, argv)
+        assert code == 1 and expected in output, output
+    ok = [*base, "--login-id", "e2e_x1", "--role", "viewer"]
+    monkeypatch.setenv("E2E_PASSWORD", "short")
+    code, output = _run(test_engine, ok)
+    assert code == 1 and "15자 이상" in output
+    monkeypatch.delenv("E2E_PASSWORD")
+    code, output = _run(test_engine, ok)
+    assert code == 1 and "E2E_PASSWORD" in output
+    monkeypatch.setenv("E2E_PASSWORD", NEW_PASSWORD)
+    out, err = io.StringIO(), io.StringIO()
+    real = get_settings().model_copy(update={"data_kind": "real"})
+    code = main(ok, engine=test_engine, settings=real, out=out, err=err)
+    assert code == 1 and "가상 데이터 환경" in err.getvalue()
+    assert _user_count(test_engine) == 0

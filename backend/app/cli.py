@@ -12,6 +12,7 @@
 
 import argparse
 import getpass
+import os
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -31,7 +32,7 @@ from app.data_environment import (
 )
 from app.db import get_engine
 from app.models import User
-from app.permissions import ADMIN_ROLE
+from app.permissions import ADMIN_ROLE, ROLES
 from app.security import PasswordPolicyError, hash_password, normalize_password
 from app.user_ops import revoke_sessions, set_password
 
@@ -144,6 +145,70 @@ def deactivate_user(db: Session, login_id: str) -> None:
     db.commit()
 
 
+TEST_USER_PREFIX = "e2e_"
+TEST_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 (환경변수 이름이지 비밀번호가 아니다)
+
+
+def ensure_test_user(
+    db: Session, settings: Settings, login_id: str, display_name: str, role: str, password: str
+) -> None:
+    """브라우저 자동 테스트용 계정을 만들거나 다시 켠다(가상 데이터 환경에서만).
+
+    비밀번호는 호출한 쪽이 환경변수로 넘긴다(인자·파일·로그에 남기지 않는다).
+    아이디는 e2e_ 로 시작해야 한다. 이미 있으면 역할·비밀번호를 다시 정하고 활성화한다.
+    끝나면 deactivate-user로 끈다.
+    """
+    if settings.data_kind != "synthetic":
+        raise CliError("테스트 계정은 가상 데이터 환경(DATA_KIND=synthetic)에서만 만듭니다.")
+    login_id = login_id.strip().lower()
+    if not login_id.startswith(TEST_USER_PREFIX) or not re.fullmatch(LOGIN_ID_PATTERN, login_id):
+        raise CliError(f"테스트 계정 아이디는 {TEST_USER_PREFIX}로 시작해야 합니다.")
+    if role not in ROLES:
+        raise CliError("없는 역할입니다.")
+    if not 1 <= len(display_name.strip()) <= 100:
+        raise CliError("이름은 1~100자여야 합니다.")
+    try:
+        password_hash = hash_password(password, settings)
+    except PasswordPolicyError as exc:
+        raise CliError(str(exc)) from None
+    user = db.scalars(select(User).where(User.login_id == login_id).with_for_update()).one_or_none()
+    before = None
+    if user is None:
+        user = User(
+            login_id=login_id,
+            display_name=display_name.strip(),
+            password_hash=password_hash,
+            role=role,
+            must_change_password=False,
+        )
+        db.add(user)
+        db.flush()
+    else:
+        before = user_snapshot(user)
+        user.role = role
+        user.is_active = True
+        set_password(
+            db,
+            user_id=user.id,
+            password_hash=password_hash,
+            must_change_password=False,
+            updated_by=None,
+        )
+        revoke_sessions(db, user_id=user.id)
+    db.flush()
+    db.refresh(user)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.test_user_ensured",
+        target_type="user",
+        target_id=user.id,
+        before=before,
+        after=user_snapshot(user),
+    )
+    db.commit()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -154,6 +219,13 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("--login-id", required=True)
     deactivate = sub.add_parser("deactivate-user", help="계정 비활성화(세션 무효화, 감사 로그)")
     deactivate.add_argument("--login-id", required=True)
+    test_user = sub.add_parser(
+        "ensure-test-user",
+        help=f"자동 테스트 계정 만들기·다시 켜기(가상 환경만, 비밀번호는 {TEST_PASSWORD_ENV})",
+    )
+    test_user.add_argument("--login-id", required=True)
+    test_user.add_argument("--display-name", required=True)
+    test_user.add_argument("--role", required=True)
     check = sub.add_parser(
         "check-data-environment", help="DB 표식(회사·데이터 종류) 확인(없으면 생성, 다르면 실패)"
     )
@@ -192,6 +264,14 @@ def main(
             if args.command == "create-admin":
                 create_admin(db, settings, getpass_fn, args.login_id, args.display_name)
                 print("관리자 계정을 만들었습니다.", file=out)
+            elif args.command == "ensure-test-user":
+                password = os.environ.get(TEST_PASSWORD_ENV, "")
+                if not password:
+                    raise CliError(f"환경변수 {TEST_PASSWORD_ENV}가 비어 있습니다.")
+                ensure_test_user(
+                    db, settings, args.login_id, args.display_name, args.role, password
+                )
+                print("테스트 계정을 준비했습니다.", file=out)
             elif args.command == "deactivate-user":
                 deactivate_user(db, args.login_id)
                 print("계정을 비활성화했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)

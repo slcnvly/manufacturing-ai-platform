@@ -1,0 +1,28 @@
+// 브라우저 자동 테스트(Playwright). 실행은 `scripts/dev.sh e2e` 한 줄로 한다(README "브라우저 자동 테스트").
+// - 가상 데이터 환경에서만 돈다(scripts/dev.sh가 확인). 테스트 계정·비밀번호는 실행할 때 만들어 환경변수로 받는다.
+// - 캡처와 결과표(index.html)는 저장소 밖 E2E_OUT 폴더에 쓴다.
+import { defineConfig } from '@playwright/test'
+
+const out = process.env.E2E_OUT ?? '/tmp/e2e-out'
+
+export default defineConfig({
+  testDir: './e2e',
+  // 화면들이 같은 DB를 쓰므로 한 번에 하나씩, 번호 순서대로 돈다. 앞 화면이 실패해도 뒤 화면은 돈다.
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  globalSetup: './e2e/global-setup.ts',
+  reporter: [['list'], ['./e2e/report.ts']],
+  outputDir: `${out}/playwright`,
+  use: {
+    baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173',
+    locale: 'ko-KR',
+    timezoneId: 'Asia/Seoul',
+    viewport: { width: 1440, height: 900 },
+    actionTimeout: 15_000,
+    trace: 'off',
+    video: 'off',
+  },
+})

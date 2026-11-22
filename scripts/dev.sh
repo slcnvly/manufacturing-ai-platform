@@ -5,6 +5,7 @@
 #   scripts/dev.sh up <회사> <synthetic|real>   그 환경으로 켜기(전환 포함)
 #   scripts/dev.sh admin <아이디> <표시이름>     지금 떠 있는 환경에 관리자 만들기
 #   scripts/dev.sh backup <회사> <종류>         그 환경의 DB만 켜서 pg_dump 백업(실제 환경을 켜기 전에)
+#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(가상 환경만, 결과는 ~/kd-e2e/날짜/)
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
 # 읽는다. 다른 터미널에서 deploy/<회사>/<종류>.env를 읽고 켠 컨테이너를, 아무것도 읽지 않은 터미널에서
@@ -90,8 +91,53 @@ backup() {
   echo "backend는 내려 둔 상태입니다. 이어서: scripts/dev.sh up ${company} ${kind}"
 }
 
+e2e() {
+  # 브라우저 자동 테스트. 가상 데이터 환경에서만 돈다. 추가 인자는 playwright에 그대로 넘긴다
+  # (예: scripts/dev.sh e2e -g "출하관리").
+  local env_now
+  env_now="$(running_env)"
+  case "$env_now" in
+    *"DATA_KIND=synthetic"*) ;;
+    *) echo "가상 데이터 환경이 아닙니다(지금: ${env_now:-backend 없음}). scripts/dev.sh up <회사> synthetic 먼저." >&2; exit 2 ;;
+  esac
+  local run_id out fixtures password
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/${run_id}"
+  fixtures="backend/.synthetic/e2e/${run_id}"
+  mkdir -p "$out"
+  # 비밀번호는 이 실행에서만 쓰고 파일·로그에 남기지 않는다(환경변수로만 넘긴다)
+  password="E2e-$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)-x9"
+  local accounts=("e2e_admin:admin:테스트 관리자" "e2e_prod:production:테스트 생산"
+    "e2e_logi:logistics:테스트 물류" "e2e_view:viewer:테스트 조회")
+  cleanup() {
+    for entry in "${accounts[@]}"; do
+      docker compose exec -T backend python -m app.cli deactivate-user \
+        --login-id "${entry%%:*}" >/dev/null 2>&1 || true
+    done
+    echo "테스트 계정 4개를 비활성화했습니다."
+  }
+  trap cleanup EXIT
+  for entry in "${accounts[@]}"; do
+    IFS=: read -r login role name <<<"$entry"
+    docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+      --login-id "$login" --display-name "$name" --role "$role" >/dev/null
+  done
+  docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
+  docker compose exec -T backend python -m simulator.orders write-files \
+    --out ".synthetic/e2e/${run_id}/a" --key-prefix "EA${run_id}-" >/dev/null
+  docker compose exec -T backend python -m simulator.orders write-files \
+    --out ".synthetic/e2e/${run_id}/b" --key-prefix "EB${run_id}-" >/dev/null
+  local code=0
+  E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
+    docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
+  rm -rf "$fixtures"
+  echo "결과표: ${out}/index.html (캡처는 같은 폴더)"
+  return "$code"
+}
+
 case "${1:-status}" in
   status) status ;;
+  e2e) shift; e2e "$@" ;;
   backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
@@ -99,5 +145,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  *) sed -n '2,8p' "$0"; exit 2 ;;
 esac

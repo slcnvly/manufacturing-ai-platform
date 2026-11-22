@@ -12,6 +12,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cli.admin_created': 'CLI 관리자 생성',
   'cli.password_reset': 'CLI 비밀번호 재설정',
   'cli.user_deactivated': 'CLI 계정 비활성화',
+  'cli.test_user_ensured': 'CLI 자동 테스트 계정 준비',
   'material_lot.created': '입고 등록',
   'material_lot.updated': '입고 수정',
   'shipment.created': '출하 등록',
