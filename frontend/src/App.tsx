@@ -18,6 +18,7 @@ import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
 import { KpiLeadTimePage } from './pages/KpiLeadTimePage'
 import { LoginPage } from './pages/LoginPage'
 import { LotHistoryPage } from './pages/LotHistoryPage'
+import { LotTracePage } from './pages/LotTracePage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
@@ -46,6 +47,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
   'SHP-01': ShipmentsPage,
+  'SHP-02': LotTracePage,
   'PRC-01': ProcessResultsPage,
   'KPI-01': KpiLeadTimePage,
 }

@@ -690,6 +690,66 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// SHP-02 LOT추적관리 (backend/app/shp_lot_trace.py)
+export interface LotTrace {
+  data_kind: DataKind
+  matched_by: 'product_lot' | 'shipment' | 'order'
+  order: {
+    order_no: string
+    work_order_no: string | null
+    product_name: string
+    model_code: string | null
+    drawing_no: string | null
+    quote_no: string | null
+    customer_name: string
+    order_confirmed_at: string | null
+    work_order_confirmed_at: string | null
+    due_date: string | null
+    data_source: DataKind
+  }
+  shipment: {
+    shipment_no: string
+    product_lot_no: string
+    planned_ship_date: string | null
+    shipped_at: string | null
+  } | null
+  processes: {
+    process_code: string
+    process_name: string
+    is_outsourced: boolean
+    started_at: string | null
+    ended_at: string | null
+    vendor_name: string | null
+  }[]
+  inspections: {
+    inspection_type: string
+    inspection_name: string
+    result: 'pass' | 'fail'
+    inspected_at: string
+    inspector: string | null
+    details: string | null
+  }[]
+  materials: {
+    lot_no: string
+    received_on: string
+    supplier_name: string
+    material_grade: string
+    spec: string
+    mill_cert_no: string | null
+    latest_inspection: 'pass' | 'fail' | null
+    other_order_count: number
+  }[]
+  claims: {
+    claim_no: string
+    received_on: string
+    claim_type: string
+    claim_type_name: string
+    description: string
+    cause_process_name: string | null
+    status: 'open' | 'closed'
+  }[]
+}
+
 // PRC-01 공정실적관리 (backend/app/prc_results.py)
 export type ProductionState = 'not_started' | 'in_progress' | 'completed'
 
