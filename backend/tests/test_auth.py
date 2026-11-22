@@ -399,3 +399,14 @@ def test_adm04_environment_changes_nothing_and_me_still_needs_login(client: Test
     assert client.get("/auth/environment").status_code == 200
     assert client.get("/auth/me").status_code == 401
     assert client.post("/auth/environment", headers=CSRF).status_code == 405
+
+
+def test_adm04_environment_schema_has_only_two_values() -> None:
+    """공개 승인 범위(사용자 2026-11-22)는 회사 이름·데이터 종류 두 값뿐이다 (ADM-04)."""
+    from app.auth import EnvironmentResponse
+    from app.main import app
+
+    assert set(EnvironmentResponse.model_fields) == {"company_name", "data_kind"}
+    schema = app.openapi()["paths"]["/auth/environment"]
+    assert set(schema) == {"get"}
+    assert schema["get"].get("parameters", []) == []

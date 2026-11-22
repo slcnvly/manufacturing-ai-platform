@@ -41,6 +41,7 @@ DOC_FILES = {
     "agent_documents": "agent-documents.md",
     "labeled_drawings": "labeled-drawings.md",
     "equipment_plc": "equipment-plc.md",
+    "process_results": "process-results.md",
 }
 
 

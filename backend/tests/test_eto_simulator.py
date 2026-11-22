@@ -22,7 +22,7 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
-from simulator.eto import EtoData, generate, load
+from simulator.eto import EtoData, clear_generated, generate, load
 
 ANCHOR = date(2026, 11, 2)
 
@@ -118,9 +118,16 @@ def test_kpi01_generated_lead_times_are_near_plan_baseline() -> None:
             )
         if order.shipped_at.date() > order.due_date:
             late += 1
-    assert 50 <= mean(manufacturing) <= 65
-    assert 55 <= mean(order_to_ship) <= 70
-    assert late >= 3
+    # 조정(2026-11-22): 평균이 회사 프로필의 기준값 ±3% 안, 납기 준수율이 약 60%
+    baselines = [k.baseline_hours for k in load_profile(scenario_company()).lead_time_kpis]
+    assert len(baselines) == 2
+    for hours, baseline in zip(
+        (mean(manufacturing) * 24, mean(order_to_ship) * 24), baselines, strict=True
+    ):
+        assert baseline is not None
+        assert abs(hours - float(baseline)) / float(baseline) < 0.03
+    shipped_count = sum(1 for o in data.orders if o.shipped_at)
+    assert 0.55 <= (shipped_count - late) / shipped_count <= 0.65
     assert missing >= 2  # 시각이 빠진 건(리드타임 계산에서 빠져야 한다)
 
 
@@ -149,3 +156,33 @@ def test_inb01_load_writes_rows_and_does_not_overwrite(test_engine: Engine) -> N
         assert load(db, data, "synthetic") == {"skipped": 1}
     with Session(test_engine) as db:
         assert (db.scalar(select(func.count()).select_from(ProductionOrder)) or 0) == 40
+
+
+def test_kpi01_replace_removes_only_generated_rows(test_engine: Engine) -> None:
+    """다시 넣기: 생성기가 넣은 건만 지우고, 화면에서 등록한 원자재 LOT은 남긴다 (KPI-01)."""
+    data = make_data(count=40)
+    with Session(test_engine) as db, db.begin():
+        load(db, data, "synthetic")
+        supplier_id = db.scalars(select(MaterialLot.supplier_id)).first()
+        db.add(
+            MaterialLot(
+                lot_no="RM-261122-001",
+                received_on=ANCHOR,
+                supplier_id=supplier_id,
+                material_grade="STS304",
+                spec="PLATE",
+                weight_kg=10,
+                data_source="synthetic",
+            )
+        )
+    with Session(test_engine) as db, db.begin():
+        removed = clear_generated(db)
+        assert removed["orders"] == 40
+        assert removed["lots"] == len(data.lots)
+        assert load(db, data, "synthetic")["orders"] == 40
+    with Session(test_engine) as db:
+        assert (db.scalar(select(func.count()).select_from(ProductionOrder)) or 0) == 40
+        assert (db.scalar(select(func.count()).select_from(MaterialLot)) or 0) == len(data.lots) + 1
+        assert db.scalars(
+            select(MaterialLot.lot_no).where(MaterialLot.lot_no == "RM-261122-001")
+        ).one()

@@ -1,0 +1,194 @@
+// SHP-02 LOT추적관리: 제품 LOT(또는 출하번호·수주번호)에서 거꾸로 출하 → 제작 건 → 공정 → 검사 → 원자재 LOT → 클레임. 읽기 전용.
+// 번호를 직접 넣거나 출하 검색 결과에서 고른다. 단가·금액은 이 화면에 없다.
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Card, Descriptions, Empty, Flex, Input, Table, Tag, Typography } from 'antd'
+import { useState } from 'react'
+import { ApiError, apiFetch, errorMessage } from '../api/client'
+import type { LotTrace, ShipmentPage } from '../api/types'
+import { DataSourceTag } from '../components/DataSourceTag'
+
+const MATCHED: Record<LotTrace['matched_by'], string> = {
+  product_lot: '제품 LOT 번호',
+  shipment: '출하번호',
+  order: '수주번호',
+}
+
+function dateTime(value: string | null): string {
+  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+}
+
+function ResultTag({ result }: { result: 'pass' | 'fail' | null }) {
+  if (result === null) return <Tag>검사 전</Tag>
+  return result === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>
+}
+
+export function LotTracePage() {
+  const [keyword, setKeyword] = useState('')
+  const [key, setKey] = useState('')
+
+  const candidates = useQuery({
+    queryKey: ['shp', 'trace-candidates', keyword],
+    queryFn: () => apiFetch<ShipmentPage>('/shp/shipments', { query: { q: keyword, page_size: 10 } }),
+    enabled: keyword !== '' && key === '',
+  })
+  const trace = useQuery({
+    queryKey: ['shp', 'lot-trace', key],
+    queryFn: () => apiFetch<LotTrace>('/shp/lot-trace', { query: { q: key } }),
+    enabled: key !== '',
+    retry: false,
+  })
+  const notFound = trace.error instanceof ApiError && trace.error.status === 404
+  const data = trace.data
+
+  return (
+    <Flex vertical gap={12}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        LOT추적관리
+      </Typography.Title>
+      <Flex gap={8} wrap>
+        <Input.Search
+          allowClear
+          placeholder="제품 LOT·출하번호·수주번호·고객사(일부만 넣으면 출하 목록에서 고릅니다)"
+          style={{ maxWidth: 560, flex: 1 }}
+          onSearch={(value) => {
+            setKeyword(value.trim())
+            setKey('')
+          }}
+        />
+      </Flex>
+      {candidates.isError && <Alert type="error" showIcon title={errorMessage(candidates.error)} />}
+      {keyword !== '' && key === '' && (
+        <Table
+          rowKey="id"
+          size="small"
+          loading={candidates.isFetching}
+          dataSource={candidates.data?.items}
+          pagination={false}
+          locale={{ emptyText: '일치하는 출하가 없습니다. 출하 전인 제작 건은 아래 버튼으로 수주번호를 그대로 조회하세요.' }}
+          footer={() => (
+            <Typography.Link onClick={() => setKey(keyword)}>
+              "{keyword}"을(를) 번호 그대로 조회(제품 LOT·출하번호·수주번호가 정확히 일치해야 함)
+            </Typography.Link>
+          )}
+          onRow={(row) => ({ onClick: () => setKey(row.product_lot_no), style: { cursor: 'pointer' } })}
+          columns={[
+            { title: '제품 LOT(눌러서 추적)', dataIndex: 'product_lot_no' },
+            { title: '출하번호', dataIndex: 'shipment_no' },
+            { title: '수주번호', dataIndex: 'order_no' },
+            { title: '제품', dataIndex: 'product_name' },
+            { title: '고객사', dataIndex: 'customer_name' },
+          ]}
+        />
+      )}
+      {keyword === '' && key === '' && <Empty description="제품 LOT 번호나 출하번호, 수주번호를 검색하세요." />}
+      {notFound && <Alert type="warning" showIcon title="제품 LOT·출하번호·수주번호 가운데 일치하는 것이 없습니다." />}
+      {trace.isError && !notFound && <Alert type="error" showIcon title={errorMessage(trace.error)} />}
+      {data && (
+        <>
+          {data.data_kind === 'synthetic' && (
+            <Alert
+              type="warning"
+              showIcon
+              title="가상 데이터"
+              description="이 추적 결과는 가상 데이터이며 실제 생산·출하 실적이 아닙니다."
+            />
+          )}
+          <Card size="small" title={`출하와 제작 건 (${MATCHED[data.matched_by]}로 찾음)`}>
+            <Descriptions size="small" column={{ xs: 1, md: 3 }}>
+              <Descriptions.Item label="제품 LOT">{data.shipment?.product_lot_no ?? '출하 전'}</Descriptions.Item>
+              <Descriptions.Item label="출하번호">{data.shipment?.shipment_no ?? '-'}</Descriptions.Item>
+              <Descriptions.Item label="출하 완료">{dateTime(data.shipment?.shipped_at ?? null)}</Descriptions.Item>
+              <Descriptions.Item label="수주번호">{data.order.order_no}</Descriptions.Item>
+              <Descriptions.Item label="작업지시">{data.order.work_order_no ?? '없음'}</Descriptions.Item>
+              <Descriptions.Item label="고객사">{data.order.customer_name}</Descriptions.Item>
+              <Descriptions.Item label="제품">{data.order.product_name}</Descriptions.Item>
+              <Descriptions.Item label="도면번호">{data.order.drawing_no ?? '없음'}</Descriptions.Item>
+              <Descriptions.Item label="견적번호">{data.order.quote_no ?? '없음'}</Descriptions.Item>
+              <Descriptions.Item label="수주 확정">{dateTime(data.order.order_confirmed_at)}</Descriptions.Item>
+              <Descriptions.Item label="납기">{data.order.due_date ?? '없음'}</Descriptions.Item>
+              <Descriptions.Item label="출처">
+                <DataSourceTag source={data.order.data_source} />
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+          <Card size="small" title={`클레임 ${data.claims.length}건`}>
+            <Table
+              rowKey="claim_no"
+              size="small"
+              pagination={false}
+              dataSource={data.claims}
+              locale={{ emptyText: '접수된 클레임이 없습니다.' }}
+              columns={[
+                { title: '클레임 번호', dataIndex: 'claim_no' },
+                { title: '접수일', dataIndex: 'received_on' },
+                { title: '유형', dataIndex: 'claim_type_name' },
+                { title: '내용', dataIndex: 'description' },
+                { title: '원인 공정', render: (_, r) => r.cause_process_name ?? '미정' },
+                { title: '상태', render: (_, r) => (r.status === 'open' ? <Tag color="red">처리 중</Tag> : <Tag>종결</Tag>) },
+              ]}
+            />
+          </Card>
+          <Card size="small" title="사용한 원자재 LOT">
+            <Table
+              rowKey="lot_no"
+              size="small"
+              pagination={false}
+              scroll={{ x: 'max-content' }}
+              dataSource={data.materials}
+              locale={{ emptyText: '이 제작 건에 연결된 원자재 LOT이 없습니다.' }}
+              columns={[
+                { title: '원자재 LOT', dataIndex: 'lot_no' },
+                { title: '입고일', dataIndex: 'received_on' },
+                { title: '공급처', dataIndex: 'supplier_name' },
+                { title: '재질', dataIndex: 'material_grade' },
+                { title: '규격', dataIndex: 'spec' },
+                { title: '성적서 번호', render: (_, r) => r.mill_cert_no ?? '-' },
+                { title: '입고검사', render: (_, r) => <ResultTag result={r.latest_inspection} /> },
+                {
+                  title: '같은 LOT을 쓴 다른 제작 건',
+                  align: 'right',
+                  render: (_, r) => `${r.other_order_count}건`,
+                },
+              ]}
+            />
+            <Typography.Text type="secondary">
+              다른 제작 건의 목록과 영향 범위는 "입고재고관리 &gt; 원자재 이력조회"에서 원자재 LOT 번호로 봅니다.
+            </Typography.Text>
+          </Card>
+          <Card size="small" title="검사 기록">
+            <Table
+              rowKey={(r) => `${r.inspection_type}-${r.inspected_at}-${r.result}`}
+              size="small"
+              pagination={false}
+              dataSource={data.inspections}
+              locale={{ emptyText: '검사 기록이 없습니다.' }}
+              columns={[
+                { title: '검사', dataIndex: 'inspection_name' },
+                { title: '결과', render: (_, r) => <ResultTag result={r.result} /> },
+                { title: '검사 시각', render: (_, r) => dateTime(r.inspected_at) },
+                { title: '검사자', render: (_, r) => r.inspector ?? '-' },
+                { title: '내용', render: (_, r) => r.details ?? '-' },
+              ]}
+            />
+          </Card>
+          <Card size="small" title="공정 실적">
+            <Table
+              rowKey="process_code"
+              size="small"
+              pagination={false}
+              dataSource={data.processes}
+              locale={{ emptyText: '공정 실적이 없습니다.' }}
+              columns={[
+                { title: '공정', render: (_, r) => `${r.process_code} ${r.process_name}` },
+                { title: '구분', render: (_, r) => (r.is_outsourced ? <Tag color="purple">외주</Tag> : '사내') },
+                { title: '시작', render: (_, r) => dateTime(r.started_at) },
+                { title: '종료', render: (_, r) => dateTime(r.ended_at) },
+                { title: '외주처', render: (_, r) => r.vendor_name ?? '-' },
+              ]}
+            />
+          </Card>
+        </>
+      )}
+    </Flex>
+  )
+}

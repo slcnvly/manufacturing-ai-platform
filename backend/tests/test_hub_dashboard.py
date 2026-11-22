@@ -393,6 +393,9 @@ def test_hub03_dashboard_empty_db(make_client: MakeClient, test_engine: Engine) 
     assert (body["quotes"]["amount_count"], body["quotes"]["amount_missing_count"]) == (0, 0)
     assert body["agent"]["question_count"] == 0
     assert body["agent"]["input_tokens"] is None
+    # 리드타임(KPI-01): 대상이 0건이면 평균은 null(0으로 꾸미지 않음)
+    assert body["lead_times"] and body["on_time_rate"] is None
+    assert all(k["count"] == 0 and k["average_hours"] is None for k in body["lead_times"])
 
 
 def test_hub03_dashboard_reports_reference_environment(

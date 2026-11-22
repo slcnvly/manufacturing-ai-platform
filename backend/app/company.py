@@ -112,6 +112,13 @@ class CompanyProfile:
     packing_process_code: str = ""
 
 
+def final_process_code(profile: CompanyProfile) -> str | None:
+    """이 공정의 종료 시각을 "포장 완료"(제작 완료)로 본다. 공정 목록이 없으면 None."""
+    if profile.packing_process_code:
+        return profile.packing_process_code
+    return profile.standard_processes[-1].code if profile.standard_processes else None
+
+
 @dataclass(frozen=True)
 class ProcessResolution:
     """양식 공정코드 하나를 표준 공정에 대응시킨 결과.

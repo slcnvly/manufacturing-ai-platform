@@ -3,12 +3,15 @@
 금액(단가)은 다루지 않는다. 공정·검사 종류의 이름은 회사 프로필에서 받는다(표에는 코드만 있다).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.company import InspectionType
 from app.models import (
     Claim,
     Customer,
@@ -18,6 +21,28 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
+
+# 날짜로 판단하는 것(납기 준수, 번호의 날짜)은 이 시간대의 날짜로 본다(Agent 도구와 같은 값)
+TIME_ZONE = "Asia/Seoul"
+
+
+def local_date(column: Any) -> Any:
+    """시각 열(또는 now())을 업무 시간대의 날짜로."""
+    return func.date(func.timezone(TIME_ZONE, column))
+
+
+def inspection_gaps(
+    db: Session, order_id: int, required: Sequence[InspectionType]
+) -> list[InspectionType]:
+    """출하에 필요한 검사 가운데 가장 최근 결과가 합격이 아닌 것(검사 기록이 없는 것 포함)."""
+    latest: dict[str, str] = {}
+    for kind, result in db.execute(
+        select(Inspection.inspection_type, Inspection.result)
+        .where(Inspection.production_order_id == order_id)
+        .order_by(Inspection.inspected_at, Inspection.id)
+    ):
+        latest[kind] = result
+    return [t for t in required if latest.get(t.code) != "pass"]
 
 
 @dataclass(frozen=True)

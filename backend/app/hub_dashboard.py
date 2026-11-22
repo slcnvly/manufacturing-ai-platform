@@ -23,8 +23,10 @@ from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
 from app.cad_features import FEATURE_BY_NAME, FEATURES
+from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.kpi_lead_time import lead_times
 from app.models import (
     AgentModelRequest,
     AgentQuestion,
@@ -114,6 +116,20 @@ class AgentSummary(BaseModel):
     reasoning_tokens: int | None
 
 
+class LeadTimeBrief(BaseModel):
+    """리드타임 KPI 요약(KPI-01과 같은 계산). 자세한 값은 KPI 화면에서 본다."""
+
+    code: str
+    name: str
+    baseline_hours: Decimal | None
+    target_hours: Decimal | None
+    # 대상 건수(평균에 넣은 건). 0이면 average_hours는 null
+    count: int
+    average_hours: Decimal | None
+    # 시각 누락·순서 오류로 평균에서 뺀 건수
+    excluded_count: int
+
+
 class DashboardOut(BaseModel):
     data_kind: DataKind
     prices_visible: bool
@@ -121,6 +137,10 @@ class DashboardOut(BaseModel):
     cad: CadSummary
     quotes: QuoteSummary
     agent: AgentSummary
+    lead_times: list[LeadTimeBrief]
+    # 납기 준수율(%). 판단한 출하가 0건이면 null
+    on_time_rate: Decimal | None
+    on_time_judged_count: int
 
 
 def _amount(value: Any, visible: bool) -> Decimal | None:
@@ -264,8 +284,11 @@ def _agent(db: Session) -> AgentSummary:
     )
 
 
-def build_dashboard(db: Session, *, data_kind: DataKind, role: str) -> DashboardOut:
+def build_dashboard(
+    db: Session, *, data_kind: DataKind, role: str, profile: CompanyProfile
+) -> DashboardOut:
     visible = can_view_prices(role)
+    results, delivery = lead_times(db, profile)
     return DashboardOut(
         data_kind=data_kind,
         prices_visible=visible,
@@ -273,10 +296,29 @@ def build_dashboard(db: Session, *, data_kind: DataKind, role: str) -> Dashboard
         cad=_cad(db),
         quotes=_quotes(db, visible),
         agent=_agent(db),
+        lead_times=[
+            LeadTimeBrief(
+                code=r.code,
+                name=r.name,
+                baseline_hours=r.baseline_hours,
+                target_hours=r.target_hours,
+                count=r.count,
+                average_hours=r.average_hours,
+                excluded_count=r.excluded_missing + r.excluded_invalid,
+            )
+            for r in results
+        ],
+        on_time_rate=delivery.on_time_rate,
+        on_time_judged_count=delivery.on_time_count + delivery.late_count,
     )
 
 
 @router.get("/dashboard")
 def get_dashboard(current: Reader, db: Db, settings: AppSettings) -> DashboardOut:
     """데이터시각화 집계(HUB-03). 읽기 전용."""
-    return build_dashboard(db, data_kind=settings.data_kind, role=current.user.role)
+    return build_dashboard(
+        db,
+        data_kind=settings.data_kind,
+        role=current.user.role,
+        profile=profile_for(settings),
+    )
