@@ -421,7 +421,10 @@ test.describe('생산·품질 역할', () => {
     await drawer.getByRole('button', { name: '작업지시 확정' }).click()
     await setDate(dialog(page), '작업지시 확정 시각', kst(9))
     await save(page)
-    await expect(dialog(page).getByText('수주 확정 시각보다 앞설 수 없습니다')).toBeVisible()
+    // 같은 문구가 입력 칸 안내문에도 있으므로 오류 알림만 본다
+    await expect(
+      dialog(page).locator('.ant-alert').getByText('수주 확정 시각보다 앞설 수 없습니다'),
+    ).toBeVisible()
     await setDate(dialog(page), '작업지시 확정 시각', kst(1))
     await save(page)
     await expect(toast(page, /작업지시를 확정했습니다\. WO-\d{6}-\d{3}/)).toBeVisible()

@@ -135,8 +135,13 @@ export async function fill(scope: Locator | Page, label: string, value: string):
 export async function choose(page: Page, scope: Locator | Page, label: string, text: string): Promise<void> {
   const select = field(scope, label).locator('.ant-select')
   await select.click()
-  await page.keyboard.type(text)
+  // 검색할 수 있는 목록에서만 글자를 친다. 검색이 없는 목록에서는 글자(특히 빈칸)가 단축키로 먹어
+  // 맨 위 항목이 골라지거나 목록이 다시 열린다(이름에 빈칸이 있는 항목에서 가끔 실패하던 원인).
+  const searchable = await select.evaluate((el) => el.classList.contains('ant-select-show-search'))
+  if (searchable) await page.keyboard.type(text)
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: text }).first().click()
+  // 목록이 닫히는 애니메이션이 끝나야 그 아래의 칸·버튼을 누를 수 있다(느린 환경에서 가려진다)
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0)
 }
 
 // antd DatePicker: 값을 치고, 시각까지 받는 칸이면 달력의 "확인"을 누르고 날짜만 받는 칸이면 Tab으로 나간다.
