@@ -20,6 +20,7 @@ import { LotHistoryPage } from './pages/LotHistoryPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
+import { ProcessResultsPage } from './pages/ProcessResultsPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { ShipmentsPage } from './pages/ShipmentsPage'
@@ -44,6 +45,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
   'SHP-01': ShipmentsPage,
+  'PRC-01': ProcessResultsPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

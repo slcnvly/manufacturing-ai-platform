@@ -647,6 +647,48 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// PRC-01 공정실적관리 (backend/app/prc_results.py)
+export type ProductionState = 'not_started' | 'in_progress' | 'completed'
+
+export interface OrderProgress {
+  id: number
+  order_no: string
+  work_order_no: string | null
+  work_order_confirmed_at: string | null
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  state: ProductionState
+  done_count: number
+  process_count: number
+  current_process_name: string | null
+  data_source: DataKind
+}
+
+export interface OrderProgressPage extends Page<OrderProgress> {
+  data_kind: DataKind
+}
+
+export interface ProcessResultRow {
+  process_code: string
+  process_name: string
+  is_outsourced: boolean
+  recorded: boolean
+  started_at: string | null
+  ended_at: string | null
+  // 시작·종료가 모두 있을 때만(초)
+  duration_seconds: number | null
+  vendor_id: number | null
+  vendor_name: string | null
+  remarks: string | null
+}
+
+export interface OrderProcesses {
+  data_kind: DataKind
+  order: OrderProgress
+  processes: ProcessResultRow[]
+}
+
 export interface ShippableOrder {
   id: number
   order_no: string

@@ -16,6 +16,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'material_lot.updated': '입고 수정',
   'shipment.created': '출하 등록',
   'shipment.updated': '출하 수정',
+  'process_result.saved': '공정 실적 저장',
   'item.created': '품목 등록',
   'item.activated': '품목 사용',
   'item.deactivated': '품목 사용 중지',

@@ -246,7 +246,7 @@ docker compose --profile iot stop plc-sim edge-collector mqtt iot-ingest   # 멈
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash
-# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 13개(모두 18개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
+# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 14개(모두 19개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 

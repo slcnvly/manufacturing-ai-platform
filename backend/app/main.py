@@ -26,6 +26,7 @@ from app.inb_receipts import router as inb_receipts_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.prc_process_data import router as prc_process_data_router
+from app.prc_results import router as prc_results_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
@@ -93,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(inb_receipts_router)
     application.include_router(inb_lot_history_router)
     application.include_router(shp_shipments_router)
+    application.include_router(prc_results_router)
     application.include_router(prc_process_data_router)
     return application
 
