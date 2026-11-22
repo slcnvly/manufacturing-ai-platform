@@ -15,6 +15,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
+import { InspectionsPage } from './pages/InspectionsPage'
 import { KpiLeadTimePage } from './pages/KpiLeadTimePage'
 import { LoginPage } from './pages/LoginPage'
 import { LotHistoryPage } from './pages/LotHistoryPage'
@@ -48,6 +49,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'INB-02': LotHistoryPage,
   'SHP-01': ShipmentsPage,
   'SHP-02': LotTracePage,
+  'SHP-03': InspectionsPage,
   'PRC-01': ProcessResultsPage,
   'KPI-01': KpiLeadTimePage,
 }

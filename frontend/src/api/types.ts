@@ -690,6 +690,43 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// SHP-03 검사결과관리 (backend/app/shp_inspections.py)
+export interface InspectionRecord {
+  id: number
+  inspection_type: string
+  inspection_name: string
+  target: 'material_lot' | 'production_order'
+  target_no: string
+  target_description: string
+  result: 'pass' | 'fail'
+  inspected_at: string
+  inspector: string | null
+  details: string | null
+  data_source: DataKind
+  created_at: string
+}
+
+export interface InspectionTypeOption {
+  code: string
+  name: string
+  target: 'material_lot' | 'production_order'
+  required_for_shipment: boolean
+}
+
+export interface InspectionPage extends Page<InspectionRecord> {
+  data_kind: DataKind
+  types: InspectionTypeOption[]
+}
+
+export interface BlockedOrder {
+  order_no: string
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  missing_inspections: string[]
+  failed_inspections: string[]
+}
+
 // SHP-02 LOT추적관리 (backend/app/shp_lot_trace.py)
 export interface LotTrace {
   data_kind: DataKind
