@@ -368,6 +368,55 @@ def test_extract_exit_code_mapping(returncode: int, timed_out: bool, code: str) 
     assert error is not None and error.code == code
 
 
+def test_qte01_drawing_no_check_applies_to_every_path() -> None:
+    """도면번호 검사(숫자 포함 4자 이상, 칸 이름 제외)를 모든 경로에 적용한다 (QTE-01)."""
+    from app.cad_extract import TextItem, _drawing_no, drawing_no_value
+    from app.cad_table import DEFAULT_TABLE_LABELS, label_index
+
+    keys = frozenset(label_index(DEFAULT_TABLE_LABELS))
+    for bad in ["REV.NO.", "3", "-01", "1/20", "2026-01-05", "REV. NO.", "SCALE", "A-1"]:
+        assert drawing_no_value(bad, keys) is None, bad
+    assert drawing_no_value("VT-2026-001 (REV.1)", keys) == "VT-2026-001"
+
+    label = TextItem("DWG. NO.", "1", 100, 100, "0")
+    # 이웃 글자 경로: 가장 가까운 "REV.NO."와 "3"은 건너뛰고 받을 수 있는 값을 고른다
+    near = [
+        label,
+        TextItem("REV.NO.", "2", 110, 100, "0"),
+        TextItem("3", "3", 115, 100, "0"),
+        TextItem("VT-2026-001", "4", 140, 100, "0"),
+    ]
+    assert _drawing_no(near, None)["value_text"] == "VT-2026-001"
+    # 받을 수 있는 이웃이 없으면 값 없음(틀린 값을 넣지 않는다)
+    missing = _drawing_no(near[:3], None)
+    assert missing["value_text"] is None and missing["confidence"] == "none"
+    # 같은 글자 안 경로와 블록 속성 경로도 같은 검사
+    assert _drawing_no([TextItem("DWG NO : 3", "1", 0, 0, "0")], None)["value_text"] is None
+    attrib = [TextItem("REV.NO.", "1", 0, 0, "0", tag="DWG_NO")]
+    assert _drawing_no(attrib, None)["value_text"] is None
+    ok_attrib = [TextItem("VT-2026-002", "1", 0, 0, "0", tag="DWG_NO")]
+    assert _drawing_no(ok_attrib, None)["source"] == "dxf_attrib"
+    # 파일 이름 경로도 같은 검사
+    assert _drawing_no([], "S11.dxf")["value_text"] is None
+    assert _drawing_no([], "VT-2026-003.dxf")["value_text"] == "VT-2026-003"
+
+
+def test_qte01_height_ignores_fit_grades_part_marks_and_small_numbers() -> None:
+    """끼워맞춤 공차 등급·부품 기호·100mm 미만은 높이가 아니다 (QTE-01)."""
+    from app.cad_extract import TextItem, _height
+
+    def height(*texts: str) -> str | None:
+        items = [TextItem(t, str(i), 0, 0, "0") for i, t in enumerate(texts)]
+        value: str | None = _height(items)["value_number"]
+        return value
+
+    for bad in ["Ø50h6", "152H8", "Ø 120 H7", "H1", "H2", "H 6", "T.L-T.L 80", "H=99.9"]:
+        assert height(bad) is None, bad
+    assert height("152H8", "H1", "H=1500") == "1500"
+    assert height("T.L - T.L 2,400") == "2400"
+    assert height("H 100") == "100"
+
+
 def test_capacity_ignores_material_codes() -> None:
     """QTE-01: SUS316L의 "316L"을 용량 316L로 읽지 않는다(실제 도면 확인 중 발견)."""
     from app.cad_extract import TextItem, _capacity, _material

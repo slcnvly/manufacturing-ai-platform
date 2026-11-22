@@ -4,6 +4,35 @@
 현재 구현: 로그인·세션, 역할별 권한, 사용자 관리(ADM-01), 감사 로그(ADM-02), 45개 메뉴 골격(나머지 43개는 "준비 중").
 업무 기능은 아직 없습니다. 요구사항은 `docs/onetouch/requirements.md`를 기준으로 합니다.
 
+## 처음 켤 때
+
+환경은 **회사 × 데이터 종류**이고 환경마다 DB와 계정이 따로입니다. 켜기·전환·확인은 아래 세 명령만 씁니다.
+
+```bash
+scripts/dev.sh up kyungdong synthetic     # 켜기·전환(회사: deploy/ 아래 폴더 이름, 종류: synthetic / real)
+scripts/dev.sh status                     # 지금 떠 있는 환경과 .env가 가리키는 환경
+scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
+```
+
+- 화면: http://127.0.0.1:5173 — 로그인 화면에 회사와 데이터 종류가 크게 보입니다. 계정은 환경마다 따로라서,
+  다른 환경에서 만든 계정으로는 "아이디 또는 비밀번호가 올바르지 않습니다"가 나옵니다. 그 환경에 `admin` 명령으로 새로 만듭니다.
+- **`docker compose up -d`를 그냥 치지 마세요.** Compose는 `COMPANY`·`DB_VOLUME` 같은 값을 "명령을 친 터미널의
+  환경변수 → `.env`" 순서로 읽습니다. 다른 터미널에서 다른 환경으로 켜 둔 컨테이너가 있으면 `.env`의 환경으로
+  바뀐 것으로 보고 db와 backend를 다시 만듭니다(다른 DB 볼륨이 붙어 "DB가 새로 생긴 것"처럼 보입니다. 원래 볼륨의
+  데이터는 그대로 있습니다). `scripts/dev.sh up`은 항상 `deploy/<회사>/<종류>.env`를 읽고 켭니다.
+- 잘못된 환경으로 켜면(설정한 회사·종류와 DB 표식이 다르면) backend가 migration을 하지 않고 종료합니다.
+  `docker ps`에서 backend가 보이지 않고, `docker compose logs --tail 20 backend`에 아래 문구가 나옵니다.
+
+  | 문구 | 뜻 |
+  |---|---|
+  | `오류: 이 DB는 설정된 회사(COMPANY)의 DB가 아닙니다. COMPANY와 DB 볼륨(DB_VOLUME)을 확인해 주세요.` | 다른 회사의 DB 볼륨이 붙었다 |
+  | `DB 표식 불일치로 기동 중단(migration 하지 않음)` | 위 검사에서 멈췄다(DB는 바뀌지 않았다) |
+  | `migration 실패로 기동 중단` | DB 구조 변경이 실패했다 |
+
+  이때는 `scripts/dev.sh up <회사> <종류>`로 다시 켭니다.
+- 실제 데이터 환경(`real`)은 켤 때 migration이 자동 적용되므로 먼저 백업합니다(아래 "데이터 환경 전환").
+- 설비 수집(가상 PLC)까지 켜려면: `set -a; . deploy/kyungdong/synthetic.env; set +a; docker compose --profile iot up -d`
+
 ## 필요한 도구
 
 | 도구 | 버전 | 비고 |

@@ -27,7 +27,7 @@ def test_code_defaults_are_safe(default_settings: Settings) -> None:
 
 
 def test_docs_are_404_and_not_public_with_code_default(default_settings: Settings) -> None:
-    assert public_paths(default_settings) == {"/health", "/auth/login"}
+    assert public_paths(default_settings) == {"/health", "/auth/login", "/auth/environment"}
     with TestClient(create_app(default_settings)) as client:
         for path in DOCS_PATHS:
             assert client.get(path).status_code == 404, path
