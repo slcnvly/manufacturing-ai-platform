@@ -692,6 +692,46 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// PRC-04 공정이력조회 (backend/app/prc_history.py)
+export interface ProcessHistory {
+  data_kind: DataKind
+  matched_by: 'order' | 'work_order' | 'product_lot' | 'shipment' | 'material_lot'
+  truncated: boolean
+  orders: {
+    order: OrderProgress
+    product_lot_no: string | null
+    shipped_at: string | null
+    claim_count: number
+    processes: (ProcessResultRow & { wait_seconds: number | null })[]
+  }[]
+}
+
+// PRC-05 공정데이터 분석 (backend/app/prc_analysis.py)
+export interface ProcessStat {
+  process_code: string
+  process_name: string
+  is_outsourced: boolean
+  measured_count: number
+  average_hours: string | null
+  min_hours: string | null
+  max_hours: string | null
+  share: string | null
+  waited_count: number
+  average_wait_hours: string | null
+  running_count: number
+  missing_time_count: number
+}
+
+export interface ProcessAnalysis {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  processes: ProcessStat[]
+  total_average_hours: string | null
+  longest_process_code: string | null
+  most_running_process_code: string | null
+}
+
 // INB-04 공급처 품질분석 (backend/app/inb_supplier_quality.py)
 export interface SupplierQualityRow {
   supplier_code: string

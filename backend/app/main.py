@@ -31,6 +31,8 @@ from app.kpi_productivity import router as kpi_productivity_router
 from app.kpi_quality import router as kpi_quality_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
+from app.prc_analysis import router as prc_analysis_router
+from app.prc_history import router as prc_history_router
 from app.prc_orders import router as prc_orders_router
 from app.prc_process_data import router as prc_process_data_router
 from app.prc_results import router as prc_results_router
@@ -111,6 +113,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(dsh_production_router)
     application.include_router(dsh_quality_router)
     application.include_router(dsh_shipping_router)
+    # /prc/history·/prc/analysis는 /prc/orders/{id}와 겹치지 않는 고정 경로다
+    application.include_router(prc_history_router)
+    application.include_router(prc_analysis_router)
     application.include_router(prc_orders_router)
     application.include_router(prc_results_router)
     application.include_router(kpi_productivity_router)

@@ -25,6 +25,7 @@ import { LotTracePage } from './pages/LotTracePage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
+import { ProcessAnalysisPage, ProcessHistoryPage } from './pages/ProcessHistoryPages'
 import { ProcessResultsPage } from './pages/ProcessResultsPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
@@ -60,6 +61,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'SHP-03': InspectionsPage,
   'SHP-04': ClaimsPage,
   'PRC-01': ProcessResultsPage,
+  'PRC-04': ProcessHistoryPage,
+  'PRC-05': ProcessAnalysisPage,
   'KPI-01': KpiLeadTimePage,
   'KPI-02': QualityKpiPage,
   'KPI-03': KpiTargetsPage,
