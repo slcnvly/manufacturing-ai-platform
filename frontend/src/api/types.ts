@@ -11,6 +11,8 @@ export interface Me {
   role_name: string
   must_change_password: boolean
   permissions: Partial<Record<string, PermissionLevel>>
+  // 메뉴 권한보다 좁은 동작 권한(예: 'inspection.write', 'shipment.write'). 버튼 숨김용
+  actions: string[]
   // 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(서버의 회사 프로필 값)
   data_kind: DataKind
   company_name: string
@@ -855,6 +857,24 @@ export interface OrderProgress {
   process_count: number
   current_process_name: string | null
   data_source: DataKind
+}
+
+// 제작 건 등록·작업지시 확정 (backend/app/prc_orders.py)
+export interface OrderCandidate {
+  order_no: string
+  order_date: string
+  customer_name: string
+  line_count: number
+  first_item_name: string
+  due_date: string | null
+  data_source: DataKind
+}
+
+export interface ProductionOrderOut {
+  id: number
+  order_no: string
+  work_order_no: string | null
+  work_order_confirmed_at: string | null
 }
 
 export interface OrderProgressPage extends Page<OrderProgress> {

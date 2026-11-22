@@ -39,7 +39,7 @@ function OnTimeTag({ shipment }: { shipment: Shipment }) {
 
 export function ShipmentsPage() {
   const me = useMe()
-  const canWrite = me.permissions.SHP === 'write'
+  const canWrite = me.actions.includes('shipment.write')
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [page, setPage] = useState(1)

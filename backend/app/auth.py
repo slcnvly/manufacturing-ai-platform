@@ -23,7 +23,7 @@ from app.company import profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import User, UserSession
-from app.permissions import ROLES, Level, permissions_for
+from app.permissions import ROLES, Level, actions_for, permissions_for
 from app.security import (
     RAW_PASSWORD_INPUT_MAX,
     PasswordPolicyError,
@@ -60,6 +60,8 @@ class MeResponse(BaseModel):
     must_change_password: bool
     # 상위 메뉴 코드 → read/write. 없는 메뉴는 권한 없음. 프런트 메뉴 숨김용(검사는 백엔드).
     permissions: dict[str, Level]
+    # 메뉴 권한보다 좁은 동작 권한(예: inspection.write). 프런트 버튼 숨김용(검사는 백엔드).
+    actions: list[str]
     # 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(회사 프로필). 화면 상단 표시용.
     data_kind: DataKind
     company_name: str
@@ -74,6 +76,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         role_name=ROLES.get(user.role, user.role),
         must_change_password=user.must_change_password,
         permissions=permissions_for(user.role),
+        actions=actions_for(user.role),
         data_kind=settings.data_kind,
         company_name=profile_for(settings).display_name,
     )
