@@ -692,6 +692,33 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// INB-04 공급처 품질분석 (backend/app/inb_supplier_quality.py)
+export interface SupplierQualityRow {
+  supplier_code: string
+  supplier_name: string
+  lot_count: number
+  inspected_lot_count: number
+  failed_lot_count: number
+  uninspected_lot_count: number
+  fail_rate: string | null
+  total_weight_kg: string
+  first_received_on: string
+  last_received_on: string
+  used_order_count: number
+  linked_claim_count: number
+}
+
+export interface SupplierQualityData {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  lot_count: number
+  inspected_lot_count: number
+  failed_lot_count: number
+  fail_rate: string | null
+  suppliers: SupplierQualityRow[]
+}
+
 // KPI-02 품질 KPI · KPI-03 KPI 관리 (backend/app/kpi_quality.py)
 export interface RateKpi {
   code: string

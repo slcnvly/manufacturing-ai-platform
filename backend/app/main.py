@@ -26,6 +26,7 @@ from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_orders import router as hub_orders_router
 from app.inb_lot_history import router as inb_lot_history_router
 from app.inb_receipts import router as inb_receipts_router
+from app.inb_supplier_quality import router as inb_supplier_quality_router
 from app.kpi_productivity import router as kpi_productivity_router
 from app.kpi_quality import router as kpi_quality_router
 from app.middleware import install_middlewares
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(dsh_equipment_router)
     application.include_router(inb_receipts_router)
     application.include_router(inb_lot_history_router)
+    application.include_router(inb_supplier_quality_router)
     application.include_router(shp_shipments_router)
     application.include_router(shp_lot_trace_router)
     application.include_router(shp_inspections_router)

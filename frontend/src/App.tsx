@@ -30,6 +30,7 @@ import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { ShipmentsPage } from './pages/ShipmentsPage'
 import { ProductionStatusPage, QualityStatusPage, ShippingStatusPage } from './pages/StatusPages'
+import { SupplierQualityPage } from './pages/SupplierQualityPage'
 import { UsersPage } from './pages/UsersPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
@@ -53,6 +54,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'PRC-02': ProcessDataPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
+  'INB-04': SupplierQualityPage,
   'SHP-01': ShipmentsPage,
   'SHP-02': LotTracePage,
   'SHP-03': InspectionsPage,
