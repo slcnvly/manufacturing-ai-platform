@@ -1,0 +1,243 @@
+// DSH-01 생산현황 · DSH-02 품질현황 · DSH-04 출하현황 분석. 모두 읽기 전용 집계다.
+// 숫자와 표로 보여 준다(차트 없음). 비율은 서버가 계산한 값만 쓰고, 분모가 0이면 "값 없음"이다.
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Card, Flex, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import type { ReactNode } from 'react'
+import { apiFetch, errorMessage } from '../api/client'
+import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
+
+function Frame({
+  title,
+  kind,
+  note,
+  error,
+  loading,
+  children,
+}: {
+  title: string
+  kind: DataKind | undefined
+  note: string
+  error: unknown
+  loading: boolean
+  children: ReactNode
+}) {
+  return (
+    <Flex vertical gap={12}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        {title}
+      </Typography.Title>
+      {kind === 'synthetic' && (
+        <Alert type="warning" showIcon title="가상 데이터" description="이 화면의 숫자는 가상 데이터 집계이며 실제 실적이 아닙니다." />
+      )}
+      <Typography.Text type="secondary">{note}</Typography.Text>
+      {error ? <Alert type="error" showIcon title={errorMessage(error)} /> : null}
+      {loading && <Spin />}
+      {children}
+    </Flex>
+  )
+}
+
+function rate(value: string | null): string {
+  return value === null ? '값 없음' : `${value}%`
+}
+
+function dueText(days: number | null): ReactNode {
+  if (days === null) return <Tag>납기일 없음</Tag>
+  if (days < 0) return <Tag color="red">{-days}일 지남</Tag>
+  return days === 0 ? <Tag color="orange">오늘</Tag> : `${days}일 남음`
+}
+
+export function ProductionStatusPage() {
+  const query = useQuery({
+    queryKey: ['dsh', 'production'],
+    queryFn: () => apiFetch<ProductionStatus>('/dsh/production'),
+  })
+  const data = query.data
+  return (
+    <Frame
+      title="생산현황 분석"
+      kind={data?.data_kind}
+      note="[가정] 마지막 공정의 종료 시각이 있으면 완료로 봅니다. 설비 가동 상태는 '설비상태 모니터링'에 있습니다. 생산 수량·목표 대비 실적은 자료가 없어 보여 주지 않습니다."
+      error={query.error}
+      loading={query.isPending}
+    >
+      {data && (
+        <>
+          <Card size="small" title={`제작 건 ${data.order_count}건 (기준일 ${data.today})`}>
+            <Flex gap={32} wrap>
+              <Statistic title="시작 전" value={data.not_started_count} suffix="건" />
+              <Statistic title="진행 중" value={data.in_progress_count} suffix="건" />
+              <Statistic title="완료" value={data.completed_count} suffix="건" />
+              <Statistic title="진행 중인데 납기 지남" value={data.overdue_open_count} suffix="건" />
+              <Statistic title="진행 중인데 납기일 없음" value={data.no_due_date_open_count} suffix="건" />
+            </Flex>
+          </Card>
+          <Card size="small" title="공정별 재공(지금 그 공정에 있는 제작 건)">
+            <Table
+              rowKey="process_code"
+              size="small"
+              pagination={false}
+              dataSource={data.processes}
+              locale={{ emptyText: '이 회사의 공정 목록이 비어 있습니다.' }}
+              columns={[
+                { title: '공정', render: (_, r) => `${r.process_code} ${r.process_name}` },
+                { title: '구분', render: (_, r) => (r.is_outsourced ? <Tag color="purple">외주</Tag> : '사내') },
+                { title: '지금 진행 중', dataIndex: 'running_count', align: 'right' },
+                { title: '끝낸 제작 건', dataIndex: 'done_count', align: 'right' },
+              ]}
+              footer={() => `공정 사이에서 기다리는 건(끝난 공정은 있고 진행 중인 공정이 없음): ${data.waiting_count}건`}
+            />
+          </Card>
+          <Card size="small" title="진행 중인 제작 건(납기 이른 순, 15건까지)">
+            <Table
+              rowKey="order_no"
+              size="small"
+              pagination={false}
+              dataSource={data.open_orders}
+              locale={{ emptyText: '진행 중인 제작 건이 없습니다.' }}
+              columns={[
+                { title: '수주번호', dataIndex: 'order_no' },
+                { title: '제품', dataIndex: 'product_name' },
+                { title: '고객사', dataIndex: 'customer_name' },
+                { title: '납기', render: (_, r) => r.due_date ?? '없음' },
+                { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
+                { title: '지금 공정', dataIndex: 'current_process_name' },
+                { title: '끝난 공정', align: 'right', render: (_, r) => `${r.done_count} / ${data.process_count}` },
+              ]}
+            />
+          </Card>
+        </>
+      )}
+    </Frame>
+  )
+}
+
+export function QualityStatusPage() {
+  const query = useQuery({
+    queryKey: ['dsh', 'quality'],
+    queryFn: () => apiFetch<QualityStatus>('/dsh/quality'),
+  })
+  const data = query.data
+  return (
+    <Frame
+      title="품질현황 분석"
+      kind={data?.data_kind}
+      note="[가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상. 검사 항목별 측정값·불량 유형은 자료가 없습니다."
+      error={query.error}
+      loading={query.isPending}
+    >
+      {data && (
+        <>
+          <Card size="small">
+            <Flex gap={32} wrap>
+              <Statistic title="출하가 막혀 있는 제작 건" value={data.blocked_order_count} suffix="건" />
+              <Statistic title="클레임" value={data.claim_count} suffix="건" />
+              <Statistic title="처리 중인 클레임" value={data.open_claim_count} suffix="건" />
+              <Statistic title={`클레임 발생률 [가정] (출하 완료 ${data.shipped_count}건)`} value={rate(data.claim_rate)} />
+            </Flex>
+          </Card>
+          <Card size="small" title="검사 종류별">
+            <Table
+              rowKey="code"
+              size="small"
+              pagination={false}
+              dataSource={data.inspections}
+              columns={[
+                { title: '검사', render: (_, r) => (r.required_for_shipment ? `${r.name} (출하 필수)` : r.name) },
+                { title: '검사 건수', dataIndex: 'inspection_count', align: 'right' },
+                { title: '불합격', dataIndex: 'fail_count', align: 'right' },
+                { title: '불량률', align: 'right', render: (_, r) => rate(r.fail_rate) },
+                { title: '검사받은 대상', dataIndex: 'target_count', align: 'right' },
+                { title: '첫 검사 합격률', align: 'right', render: (_, r) => rate(r.first_pass_rate) },
+              ]}
+            />
+          </Card>
+          <Card size="small" title="최근 불합격(10건까지)">
+            <Table
+              rowKey={(r) => `${r.inspected_at}-${r.target_no}-${r.inspection_name}`}
+              size="small"
+              pagination={false}
+              dataSource={data.recent_fails}
+              locale={{ emptyText: '불합격 기록이 없습니다.' }}
+              columns={[
+                { title: '검사 시각', render: (_, r) => new Date(r.inspected_at).toLocaleString('ko-KR', { hour12: false }) },
+                { title: '검사', dataIndex: 'inspection_name' },
+                { title: '대상 번호', dataIndex: 'target_no' },
+                { title: '내용', render: (_, r) => r.details ?? '-' },
+              ]}
+            />
+          </Card>
+        </>
+      )}
+    </Frame>
+  )
+}
+
+export function ShippingStatusPage() {
+  const query = useQuery({
+    queryKey: ['dsh', 'shipping'],
+    queryFn: () => apiFetch<ShippingStatus>('/dsh/shipping'),
+  })
+  const data = query.data
+  return (
+    <Frame
+      title="출하현황 분석"
+      kind={data?.data_kind}
+      note="[가정] 납기 준수 = 출하 완료일이 납기일 이내. 납기일이 없는 건은 판단에서 뺍니다. 출하 수량·금액은 다루지 않습니다."
+      error={query.error}
+      loading={query.isPending}
+    >
+      {data && (
+        <>
+          <Card size="small" title={`출하 (기준일 ${data.today})`}>
+            <Flex gap={32} wrap>
+              <Statistic title="출하 완료" value={data.shipped_count} suffix="건" />
+              <Statistic title="납기 안" value={data.on_time_count} suffix="건" />
+              <Statistic title="납기 넘김" value={data.late_count} suffix="건" />
+              <Statistic title="납기 준수율 [가정]" value={rate(data.on_time_rate)} />
+              <Statistic title="출하 예정만 등록" value={data.planned_count} suffix="건" />
+            </Flex>
+          </Card>
+          <Card size="small" title={`아직 출하하지 않은 제작 건 ${data.unshipped_order_count}건`}>
+            <Flex gap={32} wrap style={{ marginBottom: 12 }}>
+              <Statistic title="납기 지남" value={data.overdue_count} suffix="건" />
+              <Statistic title={`납기 ${data.soon_days}일 이내`} value={data.due_soon_count} suffix="건" />
+              <Statistic title="납기일 없음(판단 안 함)" value={data.no_due_date_unshipped_count} suffix="건" />
+            </Flex>
+            <Table
+              rowKey="order_no"
+              size="small"
+              pagination={false}
+              dataSource={data.pending}
+              locale={{ emptyText: `납기가 지났거나 ${data.soon_days}일 이내인 미출하 건이 없습니다.` }}
+              columns={[
+                { title: '수주번호', dataIndex: 'order_no' },
+                { title: '제품', dataIndex: 'product_name' },
+                { title: '고객사', dataIndex: 'customer_name' },
+                { title: '납기', dataIndex: 'due_date' },
+                { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
+                { title: '출하 예정일', render: (_, r) => r.planned_ship_date ?? '-' },
+                { title: '포장', render: (_, r) => (r.packed ? <Tag color="green">포장 완료</Tag> : <Tag>포장 전</Tag>) },
+              ]}
+            />
+          </Card>
+          <Card size="small" title="월별 출하(출하 완료일 기준)">
+            <Table
+              rowKey="month"
+              size="small"
+              pagination={false}
+              dataSource={data.monthly}
+              locale={{ emptyText: '출하 완료 건이 없습니다.' }}
+              columns={[
+                { title: '월', dataIndex: 'month' },
+                { title: '출하 완료', dataIndex: 'shipped_count', align: 'right' },
+                { title: '납기 안', dataIndex: 'on_time_count', align: 'right' },
+                { title: '납기 넘김', dataIndex: 'late_count', align: 'right' },
+              ]}
+            />
+          </Card>
+        </>
+      )}
+    </Frame>
+  )
+}

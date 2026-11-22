@@ -17,6 +17,9 @@ from app.auth_deps import (
 )
 from app.config import Settings, get_settings
 from app.dsh_equipment import router as dsh_equipment_router
+from app.dsh_production import router as dsh_production_router
+from app.dsh_quality import router as dsh_quality_router
+from app.dsh_shipping import router as dsh_shipping_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
@@ -102,6 +105,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(shp_lot_trace_router)
     application.include_router(shp_inspections_router)
     application.include_router(shp_claims_router)
+    application.include_router(dsh_production_router)
+    application.include_router(dsh_quality_router)
+    application.include_router(dsh_shipping_router)
     application.include_router(prc_orders_router)
     application.include_router(prc_results_router)
     application.include_router(kpi_productivity_router)

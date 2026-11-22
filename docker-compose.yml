@@ -102,6 +102,8 @@ services:
       CLAIM_PREFIX: ${CLAIM_PREFIX:-CL}
       # 공정실적관리(PRC-01): 서버가 부여하는 작업지시번호의 접두어. 선택 값
       WORK_ORDER_PREFIX: ${WORK_ORDER_PREFIX:-WO}
+      # 출하현황(DSH-04): 납기까지 며칠 이내를 "가까운 납기"로 볼지. 선택 값
+      DELIVERY_SOON_DAYS: ${DELIVERY_SOON_DAYS:-7}
     volumes:
       - ./backend:/app
     ports:

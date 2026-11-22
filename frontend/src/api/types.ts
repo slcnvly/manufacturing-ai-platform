@@ -692,6 +692,84 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// DSH-01 생산현황 (backend/app/dsh_production.py)
+export interface ProductionStatus {
+  data_kind: DataKind
+  today: string
+  order_count: number
+  not_started_count: number
+  in_progress_count: number
+  completed_count: number
+  waiting_count: number
+  overdue_open_count: number
+  no_due_date_open_count: number
+  process_count: number
+  processes: {
+    process_code: string
+    process_name: string
+    is_outsourced: boolean
+    running_count: number
+    done_count: number
+  }[]
+  open_orders: {
+    order_no: string
+    product_name: string
+    customer_name: string
+    due_date: string | null
+    days_to_due: number | null
+    current_process_name: string
+    done_count: number
+  }[]
+}
+
+// DSH-02 품질현황 (backend/app/dsh_quality.py)
+export interface QualityStatus {
+  data_kind: DataKind
+  inspections: {
+    code: string
+    name: string
+    required_for_shipment: boolean
+    inspection_count: number
+    fail_count: number
+    fail_rate: string | null
+    target_count: number
+    first_pass_rate: string | null
+  }[]
+  blocked_order_count: number
+  claim_count: number
+  open_claim_count: number
+  shipped_count: number
+  claim_rate: string | null
+  recent_fails: { inspected_at: string; inspection_name: string; target_no: string; details: string | null }[]
+}
+
+// DSH-04 출하현황 (backend/app/dsh_shipping.py)
+export interface ShippingStatus {
+  data_kind: DataKind
+  today: string
+  soon_days: number
+  shipped_count: number
+  on_time_count: number
+  late_count: number
+  no_due_date_shipped_count: number
+  on_time_rate: string | null
+  planned_count: number
+  unshipped_order_count: number
+  overdue_count: number
+  due_soon_count: number
+  no_due_date_unshipped_count: number
+  monthly: { month: string; shipped_count: number; on_time_count: number; late_count: number }[]
+  pending: {
+    order_no: string
+    product_name: string
+    customer_name: string
+    due_date: string
+    days_to_due: number
+    planned_ship_date: string | null
+    packed: boolean
+  }[]
+}
+
 // SHP-04 클레임분석 (backend/app/shp_claims.py)
 export interface ClaimRecord {
   id: number
