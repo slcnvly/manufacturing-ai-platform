@@ -16,6 +16,12 @@ export interface Me {
   company_name: string
 }
 
+// GET /auth/environment (로그인 전에도 받는다)
+export interface Environment {
+  company_name: string
+  data_kind: DataKind
+}
+
 export interface Role {
   code: string
   name: string

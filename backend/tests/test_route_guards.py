@@ -20,7 +20,7 @@ from app.config import Settings, get_settings
 from app.main import create_app, public_paths
 
 # 공개 허용 목록(테스트에 고정). API 문서 경로는 설정이 켜져 있을 때만 허용된다.
-EXPECTED_PUBLIC = {"/health", "/auth/login"}
+EXPECTED_PUBLIC = {"/health", "/auth/login", "/auth/environment"}
 DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
 # 비밀번호 변경 필요 상태에서도 통과시키는 dependency를 쓸 수 있는 경로
 PASSWORD_CHANGE_ALLOWED = {"/auth/me", "/auth/password", "/auth/logout"}

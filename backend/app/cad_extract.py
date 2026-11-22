@@ -14,7 +14,7 @@ import logging
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path, PurePath
@@ -93,7 +93,14 @@ def normalize_text(text: str) -> str:
 NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
 ID_PAT = re.compile(r"(?<![A-Z])(?:I\.?\s?D\.?|INSIDE\s*DIA\.?)\s*[:=]?\s*[ØΦφ]?\s*" + NUM, re.I)
 DIA_PAT = re.compile(r"[ØΦφ]\s*" + NUM)
-H_PAT = re.compile(r"(?:T\.?\s?L\.?\s*(?:-|TO|~)\s*T\.?\s?L\.?|(?<![A-Z])H)\s*[:=]?\s*" + NUM, re.I)
+# 높이: "T.L-T.L 2400", "H=1500", "H 1200".
+# H 앞에 숫자·Ø가 붙으면 끼워맞춤 공차 등급(Ø50h6, 152H8)이므로 받지 않는다.
+# 부품 기호(H1, H2)와 공차 등급 숫자는 MIN_SHELL_MM 미만이라 _height에서 한 번 더 걸러진다.
+H_PAT = re.compile(
+    r"(?:T\.?\s?L\.?\s*(?:-|TO|~)\s*T\.?\s?L\.?|(?<![A-Z0-9ØΦφ.])H)\s*[:=]?\s*" + NUM, re.I
+)
+# 동체 내경·높이로 받는 최소 값(mm). 표 칸 경로(TABLE_NUMBER_RANGES)와 같은 기준이다.
+MIN_SHELL_MM = Decimal(100)
 THK_AFTER = re.compile(r"(?<![A-Za-z0-9.])(\d{1,2}(?:\.\d)?)\s*(?:T|t|THK)(?![A-Za-z0-9])")
 THK_BEFORE = re.compile(r"(?<![A-Za-z])(?:THK|T|t)\s*[=.:]\s*(\d{1,2}(?:\.\d)?)(?![\d])")
 # 판재 글자 안의 붙여 쓴 두께(예: "PLATE, T10"). 판재 문맥(PLATE·PL·판)이 있을 때만 쓴다.
@@ -253,6 +260,13 @@ def _diameter(texts: list[TextItem], dims: list[tuple[int, float, str]]) -> dict
     return _number_feature(plain, "low")
 
 
+def _height(texts: list[TextItem]) -> dict[str, Any]:
+    """글자 규칙 경로의 높이. 표 칸 경로와 같이 100mm 미만은 높이로 받지 않는다."""
+    found = _scan(texts, H_PAT)
+    found.hits = [h for h in found.hits if Decimal(h[0]) >= MIN_SHELL_MM]
+    return _number_feature(found, "medium")
+
+
 def _thickness(texts: list[TextItem]) -> dict[str, Any]:
     def scan(items: Iterable[TextItem]) -> Found:
         found = Found()
@@ -349,37 +363,74 @@ def _keyword(texts: list[TextItem], pattern: re.Pattern[str]) -> dict[str, Any]:
     return _feature("N", None, "text_rule", "low", evidence=[])
 
 
-def _drawing_no(texts: list[TextItem], file_name: str | None) -> dict[str, Any]:
+def drawing_no_value(text: str, label_keys: Collection[str] = ()) -> str | None:
+    """도면번호로 받을 수 있는 글자면 그 값, 아니면 None. 모든 경로가 이 검사를 쓴다.
+
+    - 숫자가 있고 4자 이상 100자 이하
+    - 날짜·축척처럼 숫자·구분자만인 글자는 제외(실제 표본: "-01", "1/20")
+    - 라벨 사전의 칸 이름(예: "REV. NO.", "SCALE")은 값이 아니다
+    """
+    text = re.sub(r"\s*\(.*\)\s*$", "", text.strip())
+    if not (4 <= len(text) <= 100) or not re.search(r"\d", text):
+        return None
+    if re.fullmatch(r"[\d\s./:-]+", text):
+        return None
+    if _label_key(text) in label_keys:
+        return None
+    return text
+
+
+def _label_key(text: str) -> str:
+    from app.cad_table import normalize_label
+
+    return normalize_label(text)
+
+
+def _default_label_keys() -> frozenset[str]:
+    from app.cad_table import DEFAULT_TABLE_LABELS, label_index
+
+    return frozenset(label_index(DEFAULT_TABLE_LABELS))
+
+
+def _drawing_no(
+    texts: list[TextItem], file_name: str | None, label_keys: Collection[str] | None = None
+) -> dict[str, Any]:
+    keys = _default_label_keys() if label_keys is None else label_keys
     for item in texts:
         if item.tag and re.sub(r"[^0-9A-Za-z가-힣]", "", item.tag).upper() in DRAWING_TAGS:
-            return _feature(item.text, None, "dxf_attrib", "high", evidence=[_evidence(item)])
+            value = drawing_no_value(item.text, keys)
+            if value is not None:
+                return _feature(value, None, "dxf_attrib", "high", evidence=[_evidence(item)])
     labels = [(t, DRAWING_LABEL.match(t.text)) for t in texts]
     for item, match in labels:
-        if match and match.group(1).strip():
-            return _feature(
-                match.group(1).strip(), None, "text_rule", "medium", evidence=[_evidence(item)]
-            )
+        value = drawing_no_value(match.group(1), keys) if match else None
+        if value is not None:
+            return _feature(value, None, "text_rule", "medium", evidence=[_evidence(item)])
     for label, match in labels:
         if not match:
             continue
-        best: tuple[float, TextItem] | None = None
+        best: tuple[float, TextItem, str] | None = None
         for item in texts:
             if item is label or DRAWING_LABEL.match(item.text):
                 continue
             dx, dy = item.x - label.x, label.y - item.y
-            # 라벨의 오른쪽(같은 줄) 또는 아래쪽 가까운 텍스트
+            # 라벨의 오른쪽(같은 줄) 또는 아래쪽 가까운 텍스트 중 도면번호로 받을 수 있는 것만
             if (dx > 0 and abs(dy) < 15) or (abs(dx) < 30 and 0 < dy < 30):
+                value = drawing_no_value(item.text, keys)
+                if value is None:
+                    continue
                 distance = dx * dx + dy * dy
                 if best is None or distance < best[0]:
-                    best = (distance, item)
+                    best = (distance, item, value)
         if best is not None:
             item = best[1]
             return _feature(
-                item.text, None, "text_rule", "low", evidence=[_evidence(label), _evidence(item)]
+                best[2], None, "text_rule", "low", evidence=[_evidence(label), _evidence(item)]
             )
     if file_name:
-        stem = PurePath(file_name).stem
-        return _feature(stem, None, "filename", "low", evidence=[])
+        value = drawing_no_value(PurePath(file_name).stem, keys)
+        if value is not None:
+            return _feature(value, None, "filename", "low", evidence=[])
     return dict(MISSING)
 
 
@@ -409,13 +460,8 @@ def table_value(feature: str, text: str, unit: str) -> tuple[str | None, str | N
     """값 칸 글자 → (value_text, value_number). 해석할 수 없으면 (None, None)."""
     text = text.strip()
     if feature == "drawing_no":
-        # 숫자가 있고 4자 이상, 날짜·축척처럼 숫자·구분자만인 글자는 제외(실제 표본: "-01", "1/20")
-        ok = (
-            4 <= len(text) <= 100
-            and re.search(r"\d", text)
-            and not re.fullmatch(r"[\d\s./:-]+", text)
-        )
-        return (re.sub(r"\s*\(.*\)\s*$", "", text), None) if ok else (None, None)
+        # 값 칸이 라벨인 경우는 짝짓기 단계(cad_table._is_value)에서 이미 빠진다.
+        return drawing_no_value(text), None
     if feature == "material":
         # 재질 패턴에 맞는 값만 받는다. 이웃 칸 글자(SERVICE·PROJECT NAME 등)를 재질로 잡지 않게
         match = MATERIAL_PAT.search(text)
@@ -510,20 +556,25 @@ def extract_features(
     dims: list[tuple[int, float, str]],
     file_name: str | None,
     table: dict[str, dict[str, Any]] | None = None,
+    label_keys: Collection[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    return merge_table(_rule_features(texts, dims, file_name), table or {})
+    """label_keys: 라벨 사전의 정규화된 칸 이름(도면번호 값으로 받지 않는다). None이면 기본 사전."""
+    return merge_table(_rule_features(texts, dims, file_name, label_keys), table or {})
 
 
 def _rule_features(
-    texts: list[TextItem], dims: list[tuple[int, float, str]], file_name: str | None
+    texts: list[TextItem],
+    dims: list[tuple[int, float, str]],
+    file_name: str | None,
+    label_keys: Collection[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     return {
-        "drawing_no": _drawing_no(texts, file_name),
+        "drawing_no": _drawing_no(texts, file_name, label_keys),
         # 모델 코드는 도면번호 ↔ 20 매핑(worker)이나 사람이 정한다.
         "model_code": dict(MISSING, source="manual"),
         "material": _material(texts),
         "shell_inner_diameter_mm": _diameter(texts, dims),
-        "shell_height_mm": _number_feature(_scan(texts, H_PAT), "medium"),
+        "shell_height_mm": _height(texts),
         "shell_thickness_mm": _thickness(texts),
         "capacity_l": _capacity(texts),
         "design_pressure": _pressure(texts),
@@ -689,11 +740,13 @@ def run(
         if stats["extents"] is None:
             warnings.append(EXTENTS_UNKNOWN_WARNING)
         texts, dims = collect_texts(doc)
-        from app.cad_table import collect_geometry, find_pairs
+        from app.cad_table import collect_geometry, find_pairs, label_index
 
         geometry = collect_geometry(doc)
         pairs = find_pairs(geometry, table_labels)
-        features = extract_features(texts, dims, file_name, table_features(pairs))
+        features = extract_features(
+            texts, dims, file_name, table_features(pairs), frozenset(label_index(table_labels))
+        )
         svg_note: str | None = None
         svg_bytes: int | None = None
         entity_total = sum(stats["entity_counts"].values())

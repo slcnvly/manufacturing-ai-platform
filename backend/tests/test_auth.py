@@ -371,3 +371,31 @@ def test_password_and_token_not_in_logs(
         "argon2",
     ):
         assert forbidden not in caplog.text
+
+
+# --- 로그인 화면의 환경 표시 ---
+
+
+def test_adm04_environment_is_public_and_comes_from_company_profile(client: TestClient) -> None:
+    """로그인 전에도 회사 표시 이름과 데이터 종류를 받는다. 이름은 회사 프로필 값이다 (ADM-04)."""
+    from app.company import installed_companies, load_profile
+    from tests.order_helpers import override_settings
+
+    names = set()
+    for company in installed_companies():
+        with override_settings(company=company, data_kind="synthetic"):
+            response = client.get("/auth/environment")
+        assert response.status_code == 200
+        body = response.json()
+        assert set(body) == {"company_name", "data_kind"}
+        expected_name = load_profile(company).display_name
+        assert body == {"company_name": expected_name, "data_kind": "synthetic"}
+        names.add(body["company_name"])
+    assert len(names) == len(installed_companies()) >= 2
+
+
+def test_adm04_environment_changes_nothing_and_me_still_needs_login(client: TestClient) -> None:
+    """공개 경로는 환경 표시뿐이다. 로그인 없이 내 정보는 여전히 401 (ADM-04)."""
+    assert client.get("/auth/environment").status_code == 200
+    assert client.get("/auth/me").status_code == 401
+    assert client.post("/auth/environment", headers=CSRF).status_code == 405

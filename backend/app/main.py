@@ -31,7 +31,8 @@ from app.qte_quote_doc_api import router as qte_quote_doc_router
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # 로그인 없이 호출할 수 있는 경로. API 문서 경로는 api_docs_enabled일 때만 추가된다.
-PUBLIC_PATHS = frozenset({"/health", "/auth/login"})
+# /auth/environment: 로그인 화면이 회사·데이터 종류를 보여 주려고 부른다(그 두 값만 돌려준다).
+PUBLIC_PATHS = frozenset({"/health", "/auth/login", "/auth/environment"})
 API_DOCS_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
 
 

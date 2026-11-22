@@ -198,6 +198,20 @@ def logout(
     return response
 
 
+class EnvironmentResponse(BaseModel):
+    # 이 서버가 어느 회사·어떤 데이터 종류인지(로그인 화면 표시용). 계정은 환경(DB)마다 따로다.
+    company_name: str
+    data_kind: DataKind
+
+
+@router.get("/environment")
+def environment(settings: Annotated[Settings, Depends(get_settings)]) -> EnvironmentResponse:
+    """로그인 전에도 볼 수 있다(공개 경로). 회사 표시 이름과 데이터 종류만 돌려준다."""
+    return EnvironmentResponse(
+        company_name=profile_for(settings).display_name, data_kind=settings.data_kind
+    )
+
+
 @router.get("/me")
 def me(
     current: Annotated[CurrentUser, Depends(require_authenticated_allow_password_change)],
