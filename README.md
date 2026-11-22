@@ -196,10 +196,28 @@ docker compose logs -f cad-worker                       # "cad worker started"
   (`backend/.synthetic/cad/`에 생김, synthetic 환경에서만 업로드).
 - CI에는 dwg2dxf가 없습니다. 자동 테스트는 ezdxf로 만든 가상 DXF와 가짜 변환기 스크립트로 하고, 실제 DWG 변환은 로컬에서만 확인합니다.
 
+## 설비 데이터 수집 (KD-IOT-01, DSH-03, PRC-02)
+
+가상 설비(OPC-UA) → 수집기 → MQTT 브로커 → 수집 서비스 → DB 경로는 compose profile `iot`입니다. 기본 `docker compose up`에는 포함되지 않습니다. 설계와 확인 결과는 `docs/kyungdong/iot-design.md`에 있습니다.
+
+```bash
+set -a; . deploy/<회사>/synthetic.env; set +a
+docker compose --profile iot up -d          # plc-sim, edge-collector, mqtt, iot-ingest (+ iot-init 한 번)
+docker compose --profile iot ps
+docker compose --profile iot stop plc-sim edge-collector mqtt iot-ingest   # 멈추기(볼륨은 남는다)
+```
+
+- 화면: `AI 대시보드 > 설비상태 모니터링`, `공정관리 > 공정 데이터 모니터링`. 가상 설비의 값이므로 "가상 데이터" 안내가 보입니다.
+- 브로커 계정·비밀번호·주제 권한은 `iot-init`이 회사 × 데이터 종류별 볼륨에 자동으로 만듭니다. `.env`에 넣을 것이 없습니다.
+- 가상 PLC는 가상 데이터 환경(`DATA_KIND=synthetic`)에서만 뜹니다. 실제 데이터 환경에서는 종료합니다.
+- 장애 확인: `docker compose stop mqtt` 후 잠시 뒤 `docker compose --profile iot start mqtt` → 멈춘 동안의 값이 순서대로 들어옵니다(수집 서비스 `iot-ingest`도 같음).
+- 메모리: 네 컨테이너 합계 약 260 MB(측정값은 설계 문서 5절).
+- 이 브랜치부터 DB에 테이블 2개가 추가됩니다(migration 0012). **실제 데이터 환경을 띄우기 전에 `pg_dump` 백업을 먼저 만드세요**(위 "데이터 환경 전환").
+
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash
-# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 12개(모두 17개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
+# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 13개(모두 18개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 

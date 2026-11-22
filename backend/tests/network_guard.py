@@ -5,11 +5,14 @@ socket 수준에서 막는다(OpenAI SDK의 HTTP 계층은 httpx2라 httpx용 mo
 
 - 이름 조회(getaddrinfo)는 테스트 DB 호스트와 localhost만 허용한다.
 - TCP/UDP 연결(connect)은 모두 막는다. Unix 소켓만 허용한다.
+  예외: allow_loopback() 블록 안에서는 이 컴퓨터 안(127.0.0.1, ::1) 연결만 허용한다.
+  설비 수집 테스트(KD-IOT-01)가 테스트 안에서 띄운 브로커·OPC-UA 서버에 붙을 때만 쓴다.
 - 테스트 DB 연결은 psycopg의 libpq(C 라이브러리)가 하므로 Python socket 차단의 영향을 받지 않는다.
 """
 
 import socket
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 
@@ -21,6 +24,23 @@ class NetworkBlockedError(OSError):
 blocked_attempts: list[str] = []
 
 _installed = False
+
+# 이 컴퓨터 안(loopback) 연결만 잠깐 허용하는 스위치. 기본은 꺼져 있다.
+# 설비 수집 테스트(KD-IOT-01)가 테스트 안에서 띄운 브로커·OPC-UA 서버에 붙을 때만 켠다.
+LOOPBACK = ("127.0.0.1", "::1")
+_loopback_allowed = False
+
+
+@contextmanager
+def allow_loopback() -> Iterator[None]:
+    """이 블록 안에서만 127.0.0.1·::1 연결을 허용한다. 다른 주소는 계속 막는다."""
+    global _loopback_allowed
+    previous = _loopback_allowed
+    _loopback_allowed = True
+    try:
+        yield
+    finally:
+        _loopback_allowed = previous
 
 
 def install(allowed_hosts: Iterable[str]) -> None:
@@ -41,6 +61,8 @@ def install(allowed_hosts: Iterable[str]) -> None:
 
     def _check(sock: socket.socket, address: Any) -> None:
         if sock.family == socket.AF_UNIX:
+            return
+        if _loopback_allowed and isinstance(address, tuple) and address[0] in LOOPBACK:
             return
         blocked_attempts.append(f"connect:{address!r}")
         raise NetworkBlockedError(f"테스트 중 네트워크 연결 차단: {address!r}")

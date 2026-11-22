@@ -98,7 +98,8 @@ def clean_tables(test_engine: Engine) -> None:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE agent_tool_calls, agent_model_requests, agent_questions, "
+                "TRUNCATE equipment_telemetry, iot_rejected_messages, "
+                "agent_tool_calls, agent_model_requests, agent_questions, "
                 "quote_documents, rule_quote_lines, rule_quotes, "
                 "generated_bom_lines, generated_boms, "
                 "cad_feature_edits, cad_features, cad_extractions, cad_jobs, cad_file_contents, "
