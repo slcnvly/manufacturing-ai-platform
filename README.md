@@ -11,6 +11,7 @@
 ```bash
 scripts/dev.sh up kyungdong synthetic     # 켜기·전환(회사: deploy/ 아래 폴더 이름, 종류: synthetic / real)
 scripts/dev.sh status                     # 지금 떠 있는 환경과 .env가 가리키는 환경
+scripts/dev.sh backup kyungdong real      # 실제 환경을 켜기 전에: 그 DB만 켜서 pg_dump 백업(~/backups/<회사>/)
 scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
 ```
 

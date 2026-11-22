@@ -4,6 +4,7 @@
 #   scripts/dev.sh status                      지금 떠 있는 환경과 .env가 가리키는 환경
 #   scripts/dev.sh up <회사> <synthetic|real>   그 환경으로 켜기(전환 포함)
 #   scripts/dev.sh admin <아이디> <표시이름>     지금 떠 있는 환경에 관리자 만들기
+#   scripts/dev.sh backup <회사> <종류>         그 환경의 DB만 켜서 pg_dump 백업(실제 환경을 켜기 전에)
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
 # 읽는다. 다른 터미널에서 deploy/<회사>/<종류>.env를 읽고 켠 컨테이너를, 아무것도 읽지 않은 터미널에서
@@ -64,13 +65,39 @@ up() {
   fi
 }
 
+backup() {
+  # 그 환경의 DB만 켜서(backend는 내린다 → migration이 적용되지 않는다) pg_dump 백업을 만든다.
+  local company="${1:?회사 이름이 필요합니다(deploy/ 아래 폴더 이름)}"
+  local kind="${2:?데이터 종류가 필요합니다(synthetic 또는 real)}"
+  local file="deploy/${company}/${kind}.env"
+  [ -f "$file" ] || { echo "없는 환경입니다: $file" >&2; exit 2; }
+  set -a
+  # shellcheck disable=SC1090
+  . "$file"
+  set +a
+  docker compose --profile cad stop backend cad-worker
+  docker compose up -d --force-recreate --wait db
+  local dir="$HOME/backups/${company}"
+  mkdir -p "$dir" && chmod 700 "$HOME/backups" "$dir"
+  local out
+  out="${dir}/${POSTGRES_DB}_$(date +%Y%m%d_%H%M%S).dump"
+  docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$out"
+  chmod 600 "$out"
+  local tables
+  tables="$(docker compose exec -T db pg_restore -l <"$out" | grep -c 'TABLE DATA' || true)"
+  echo "백업: $out (표 ${tables}개, $(du -h "$out" | cut -f1))"
+  [ "${tables:-0}" -gt 0 ] || { echo "백업에 표 데이터가 없습니다. 확인이 필요합니다." >&2; exit 1; }
+  echo "backend는 내려 둔 상태입니다. 이어서: scripts/dev.sh up ${company} ${kind}"
+}
+
 case "${1:-status}" in
   status) status ;;
+  backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
     echo "[계정을 만들 환경] $(running_env)"
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,6p' "$0"; exit 2 ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
 esac
