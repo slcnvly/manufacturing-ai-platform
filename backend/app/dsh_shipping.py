@@ -76,8 +76,15 @@ class ShippingStatus(BaseModel):
 
 @router.get("/shipping")
 def get_shipping_status(_: Reader, db: Db, settings: AppSettings) -> ShippingStatus:
+    return shipping_status(db, settings)
+
+
+def shipping_status(
+    db: Session, settings: Settings, *, soon_days: int | None = None, limit: int = LIST_LIMIT
+) -> ShippingStatus:
+    """출하 현황 집계. 화면(DSH-04)과 Agent의 납기 위험 도구가 같은 함수를 쓴다."""
     profile = profile_for(settings)
-    soon = settings.delivery_soon_days
+    soon = settings.delivery_soon_days if soon_days is None else soon_days
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     shipped_rows = db.execute(
         select(local_date(Shipment.shipped_at), ProductionOrder.due_date)
@@ -165,5 +172,5 @@ def get_shipping_status(_: Reader, db: Db, settings: AppSettings) -> ShippingSta
             MonthlyShipments(month=m, shipped_count=v[0], on_time_count=v[1], late_count=v[2])
             for m, v in sorted(months.items())
         ],
-        pending=pending[:LIST_LIMIT],
+        pending=pending[:limit],
     )

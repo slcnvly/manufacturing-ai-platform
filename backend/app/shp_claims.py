@@ -255,9 +255,55 @@ def list_claims(
 @router.get("/claim-analysis")
 def get_claim_analysis(_: Reader, db: Db, settings: AppSettings) -> ClaimAnalysis:
     """클레임 집계: 유형·고객사·원인 공정·접수 월별 건수와 클레임률. 읽기 전용."""
-    profile = profile_for(settings)
-    rows = db.execute(_query().order_by(Claim.id)).all()
+    return claim_analysis(db, profile_for(settings), settings.data_kind)
+
+
+def claim_rows(
+    db: Session,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    customer_code: str | None = None,
+    claim_type: str | None = None,
+    state: str | None = None,
+) -> list[Any]:
+    """조건에 맞는 클레임(접수일 최근 먼저). 화면 집계와 Agent 도구가 함께 쓴다."""
+    conditions: list[Any] = []
+    if date_from is not None:
+        conditions.append(Claim.received_on >= date_from)
+    if date_to is not None:
+        conditions.append(Claim.received_on <= date_to)
+    if customer_code:
+        conditions.append(Customer.customer_code == customer_code)
+    if claim_type:
+        conditions.append(Claim.claim_type == claim_type)
+    if state:
+        conditions.append(Claim.status == state)
+    return list(
+        db.execute(
+            _query().where(*conditions).order_by(Claim.received_on.desc(), Claim.id.desc())
+        ).all()
+    )
+
+
+def claim_analysis(
+    db: Session,
+    profile: CompanyProfile,
+    data_kind: DataKind,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> ClaimAnalysis:
+    """클레임 집계(화면과 Agent 도구가 같은 계산을 쓴다).
+
+    기간을 주면 클레임은 접수일, 출하 완료 수는 출하 완료일(업무 시간대)로 거른다.
+    """
+    rows = claim_rows(db, date_from=date_from, date_to=date_to)
     process_names = _process_names(profile)
+    shipped_conditions: list[Any] = [Shipment.shipped_at.is_not(None)]
+    if date_from is not None:
+        shipped_conditions.append(local_date(Shipment.shipped_at) >= date_from)
+    if date_to is not None:
+        shipped_conditions.append(local_date(Shipment.shipped_at) <= date_to)
 
     def buckets(pairs: list[tuple[str, str]]) -> list[Bucket]:
         counts: dict[str, int] = {}
@@ -269,10 +315,7 @@ def get_claim_analysis(_: Reader, db: Db, settings: AppSettings) -> ClaimAnalysi
         return [Bucket(key=k, name=names[k], count=counts[k]) for k in ordered]
 
     shipped_count = (
-        db.scalar(
-            select(func.count()).select_from(Shipment).where(Shipment.shipped_at.is_not(None))
-        )
-        or 0
+        db.scalar(select(func.count()).select_from(Shipment).where(*shipped_conditions)) or 0
     )
     claimed = len({row.Claim.shipment_id for row in rows})
     rate = None
@@ -280,7 +323,7 @@ def get_claim_analysis(_: Reader, db: Db, settings: AppSettings) -> ClaimAnalysi
         rate = (Decimal(claimed) * 100 / shipped_count).quantize(RATE_STEP, ROUND_HALF_UP)
     months = sorted(f"{row.Claim.received_on:%Y-%m}" for row in rows)
     return ClaimAnalysis(
-        data_kind=settings.data_kind,
+        data_kind=data_kind,
         claim_count=len(rows),
         open_count=sum(1 for row in rows if row.Claim.status == "open"),
         shipped_count=shipped_count,

@@ -79,14 +79,18 @@ def _run(engine: Engine, user_id: int, name: str, args: dict[str, Any], **ctx: A
 
 
 def test_agt01_tool_schemas_are_strict() -> None:
-    """도구 5개, strict 스키마 규칙(모든 필드 required, additionalProperties false)."""
-    assert TOOL_NAMES == {
+    """1차 도구 5개는 그대로 있고(2차 7개는 test_agent_tools_trace) 모두 strict 스키마다.
+
+    strict 규칙: 모든 필드 required, additionalProperties false.
+    """
+    assert {
         "search_sales_orders",
         "summarize_sales_orders",
         "list_import_batches",
         "get_import_batch_errors",
         "lookup_master",
-    }
+    } <= TOOL_NAMES
+    assert len(TOOL_NAMES) == 12
     for tool in TOOL_DEFINITIONS:
         params = tool["parameters"]
         assert tool["strict"] is True
