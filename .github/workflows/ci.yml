@@ -42,13 +42,22 @@ jobs:
       UV_PYTHON_DOWNLOADS: never
     steps:
       - uses: actions/checkout@v5
-      # 설비 수집 테스트(KD-IOT-01)가 실제 mosquitto를 테스트마다 띄운다(Ubuntu 24.04 패키지 2.0.18,
-      # 개발 이미지와 compose는 2.0.21). 패키지가 자동으로 띄운 서비스는 쓰지 않으므로 멈춘다.
-      - run: |
+      # 설비 수집 테스트(KD-IOT-01)가 실제 mosquitto를 테스트마다 띄운다. 개발 이미지·compose와 같은
+      # 2.0.21을 쓴다(Ubuntu 24.04 패키지는 2.0.18이라 공식 소스를 체크섬 확인 뒤 broker만 빌드한다).
+      - name: mosquitto 2.0.21 (compose와 같은 버전)
+        env:
+          MOSQUITTO_VERSION: "2.0.21"
+          MOSQUITTO_SHA256: 7ad5e84caeb8d2bb6ed0c04614b2a7042def961af82d87f688ba33db857b899d
+        run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mosquitto
-          sudo systemctl stop mosquitto || true
-        working-directory: .
+          sudo apt-get install -y --no-install-recommends build-essential libssl-dev
+          curl -fsSLO "https://mosquitto.org/files/source/mosquitto-${MOSQUITTO_VERSION}.tar.gz"
+          echo "${MOSQUITTO_SHA256}  mosquitto-${MOSQUITTO_VERSION}.tar.gz" | sha256sum -c -
+          tar xzf "mosquitto-${MOSQUITTO_VERSION}.tar.gz"
+          make -C "mosquitto-${MOSQUITTO_VERSION}/src" WITH_CJSON=no WITH_DOCS=no
+          sudo install -m 0755 "mosquitto-${MOSQUITTO_VERSION}/src/mosquitto" /usr/local/bin/mosquitto
+          mosquitto -h | head -n 1 | grep -F "version ${MOSQUITTO_VERSION}"
+        working-directory: ${{ runner.temp }}
       - uses: actions/setup-python@v6
         with:
           python-version-file: backend/.python-version

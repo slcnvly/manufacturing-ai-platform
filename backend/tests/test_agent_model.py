@@ -48,6 +48,26 @@ def test_agt01_socket_connect_is_blocked() -> None:
     assert len(network_guard.blocked_attempts) >= before + 2
 
 
+def test_agt01_loopback_switch_is_off_outside_iot_tests() -> None:
+    """이 컴퓨터 안 연결 허용은 기본이 꺼짐이고 수집 테스트 파일에서만 켠다 (AGT-01, KD-IOT-01)."""
+    from pathlib import Path
+
+    assert network_guard._loopback_allowed is False
+    before = len(network_guard.blocked_attempts)
+    with socket.socket() as sock, pytest.raises(network_guard.NetworkBlockedError):
+        sock.connect(("127.0.0.1", 9))
+    assert len(network_guard.blocked_attempts) == before + 1
+
+    tests_dir = Path(__file__).parent
+    users = sorted(
+        path.name
+        for path in tests_dir.rglob("*.py")
+        if "allow_loopback(" in path.read_text(encoding="utf-8")
+        and path.name not in {"network_guard.py", Path(__file__).name}
+    )
+    assert users == ["test_iot_pipeline.py"]
+
+
 def test_agt01_real_openai_adapter_cannot_reach_network() -> None:
     """실제 OpenAI 어댑터로 호출을 시도하면 소켓 차단에 막혀 네트워크 오류로 실패한다."""
     before = len(network_guard.blocked_attempts)

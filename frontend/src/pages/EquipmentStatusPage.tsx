@@ -135,7 +135,8 @@ export function EquipmentStatusPage() {
           aria-label="집계 기간"
         />
         <Typography.Text type="secondary">
-          {REFRESH_MS / 1000}초마다 새로 고침 · 가동률 = 가동 시간 ÷ 관측 시간
+          {REFRESH_MS / 1000}초마다 새로 고침 · [가정] 가동률 = 가동 시간 ÷ 관측 시간(근무 시간
+          기준 아님, 확인 필요)
         </Typography.Text>
       </Flex>
       {page.equipment.length === 0 ? (
