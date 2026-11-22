@@ -87,6 +87,25 @@ test.describe('관리자', () => {
     await expect(page.getByText('찾는 원자재 LOT이 없습니다.')).toBeVisible()
   })
 
+  test('32 입고 데이터관리 — 정합성 점검 6개와 표준화 후보, LOT 이력으로 이동', async ({ page }) => {
+    await open(page, '/inb-03', '입고 데이터관리')
+    await expect(page.getByText('걸린 점검이 없는 LOT')).toBeVisible()
+    for (const name of ['불합격 LOT 사용', '입고 전 사용', '입고량 초과 사용', '이중 등록 의심', '입고검사 없음', '성적서 번호 없음']) {
+      await expect(page.locator('.ant-collapse-header').filter({ hasText: name })).toBeVisible()
+    }
+    await expect(page.locator('.ant-card').filter({ hasText: '재질 표기 표준화 후보' }).first()).toBeVisible()
+    // 자동 테스트가 등록한 원자재 LOT은 입고검사가 없으므로 이 점검에 한 건 이상 걸린다
+    const panel = page.locator('.ant-collapse-item').filter({ hasText: '입고검사 없음' })
+    await panel.locator('.ant-collapse-header').click()
+    const first = panel.locator('tr.ant-table-row').first()
+    await expect(first).toContainText('입고검사 기록 없음')
+    const lotNo = (await first.locator('a').first().textContent()) ?? ''
+    await first.locator('a').first().click()
+    await expect(page.getByRole('heading', { name: '원자재 이력조회' })).toBeVisible()
+    await expect(page.getByText('영향 범위(이 LOT을 쓴 곳)')).toBeVisible()
+    await expect(page.getByText(lotNo).first()).toBeVisible()
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {

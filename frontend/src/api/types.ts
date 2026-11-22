@@ -753,6 +753,40 @@ export interface ProcessAnalysis {
   most_running_process_code: string | null
 }
 
+// INB-03 입고 데이터관리 (backend/app/inb_data_quality.py)
+export interface InboundCheckLot {
+  lot_id: number
+  lot_no: string
+  received_on: string
+  supplier_name: string
+  material_grade: string
+  spec: string
+  detail: string
+}
+
+export interface InboundCheck {
+  code: string
+  name: string
+  description: string
+  severity: 'error' | 'warning'
+  count: number
+  lots: InboundCheckLot[]
+  truncated: boolean
+}
+
+export interface InboundGradeGroup {
+  normalized: string
+  variants: { text: string; lot_count: number }[]
+}
+
+export interface InboundDataQuality {
+  data_kind: DataKind
+  lot_count: number
+  clean_lot_count: number
+  checks: InboundCheck[]
+  grade_groups: InboundGradeGroup[]
+}
+
 // INB-04 공급처 품질분석 (backend/app/inb_supplier_quality.py)
 export interface SupplierQualityRow {
   supplier_code: string

@@ -32,6 +32,7 @@ import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { ShipmentsPage } from './pages/ShipmentsPage'
 import { ProductionStatusPage, QualityStatusPage, ShippingStatusPage } from './pages/StatusPages'
+import { InboundDataQualityPage } from './pages/InboundDataQualityPage'
 import { SupplierQualityPage } from './pages/SupplierQualityPage'
 import { UsersPage } from './pages/UsersPage'
 
@@ -57,6 +58,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'PRC-02': ProcessDataPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
+  'INB-03': InboundDataQualityPage,
   'INB-04': SupplierQualityPage,
   'SHP-01': ShipmentsPage,
   'SHP-02': LotTracePage,

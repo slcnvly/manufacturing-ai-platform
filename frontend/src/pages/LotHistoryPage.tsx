@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Descriptions, Empty, Flex, Input, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
 import { DataSourceTag } from '../components/DataSourceTag'
@@ -38,8 +39,10 @@ const ORDER_COLUMNS: TableColumnsType<LotUsedOrder> = [
 ]
 
 export function LotHistoryPage() {
+  // 다른 화면(입고 데이터관리)에서 "?lot=번호"로 넘어오면 그 LOT의 이력을 바로 보여 준다
+  const [params] = useSearchParams()
   const [keyword, setKeyword] = useState('')
-  const [lotNo, setLotNo] = useState('')
+  const [lotNo, setLotNo] = useState(() => params.get('lot') ?? '')
 
   const candidates = useQuery({
     queryKey: ['inb', 'lot-candidates', keyword],
