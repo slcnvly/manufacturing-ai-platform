@@ -21,6 +21,7 @@ from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_orders import router as hub_orders_router
+from app.inb_lot_history import router as inb_lot_history_router
 from app.inb_receipts import router as inb_receipts_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(agt_agent_router)
     application.include_router(dsh_equipment_router)
     application.include_router(inb_receipts_router)
+    application.include_router(inb_lot_history_router)
     application.include_router(prc_process_data_router)
     return application
 

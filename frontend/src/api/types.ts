@@ -570,6 +570,51 @@ export interface MaterialLotPage extends Page<MaterialLot> {
   price_visible: boolean
 }
 
+// INB-02 원자재 이력조회 (backend/app/inb_lot_history.py)
+export interface LotHistory {
+  data_kind: DataKind
+  lot: {
+    lot_no: string
+    received_on: string
+    supplier_name: string
+    material_grade: string
+    spec: string
+    weight_kg: string
+    mill_cert_no: string | null
+    data_source: DataKind
+  }
+  latest_inspection: 'pass' | 'fail' | null
+  inspections: {
+    inspection_type: string
+    inspection_name: string
+    result: 'pass' | 'fail'
+    inspected_at: string
+    inspector: string | null
+    details: string | null
+  }[]
+  orders: LotUsedOrder[]
+  impact: {
+    order_count: number
+    shipped_count: number
+    not_shipped_count: number
+    customer_count: number
+    claim_count: number
+  }
+}
+
+export interface LotUsedOrder {
+  order_no: string
+  work_order_no: string | null
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  used_on: string | null
+  shipment_no: string | null
+  product_lot_no: string | null
+  shipped_at: string | null
+  claim_count: number
+}
+
 export interface SupplierOption {
   id: number
   code: string

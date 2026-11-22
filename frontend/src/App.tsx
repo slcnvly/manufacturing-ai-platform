@@ -16,6 +16,7 @@ import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
 import { LoginPage } from './pages/LoginPage'
+import { LotHistoryPage } from './pages/LotHistoryPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
@@ -40,6 +41,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'DSH-03': EquipmentStatusPage,
   'PRC-02': ProcessDataPage,
   'INB-01': ReceiptsPage,
+  'INB-02': LotHistoryPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

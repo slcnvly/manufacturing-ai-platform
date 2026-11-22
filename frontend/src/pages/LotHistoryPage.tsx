@@ -1,0 +1,165 @@
+// INB-02 원자재 이력조회: 원자재 LOT 하나의 입고 → 입고검사 → 사용한 제작 건 → 출하 → 클레임. 읽기 전용.
+// LOT 번호를 직접 넣거나 검색 결과에서 고른다. 단가는 이 화면에 없다.
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Card, Descriptions, Empty, Flex, Input, Statistic, Table, Tag, Typography } from 'antd'
+import type { TableColumnsType } from 'antd'
+import { useState } from 'react'
+import { ApiError, apiFetch, errorMessage } from '../api/client'
+import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
+import { DataSourceTag } from '../components/DataSourceTag'
+
+function dateTime(value: string | null): string {
+  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+}
+
+function ResultTag({ result }: { result: 'pass' | 'fail' | null }) {
+  if (result === null) return <Tag>검사 전</Tag>
+  return result === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>
+}
+
+const ORDER_COLUMNS: TableColumnsType<LotUsedOrder> = [
+  { title: '수주번호', dataIndex: 'order_no' },
+  { title: '작업지시', dataIndex: 'work_order_no', render: (_, r) => r.work_order_no ?? '-' },
+  { title: '제품', dataIndex: 'product_name' },
+  { title: '고객사', dataIndex: 'customer_name' },
+  { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '-' },
+  {
+    title: '출하',
+    render: (_, r) =>
+      r.shipped_at === null ? <Tag color="blue">출하 전</Tag> : <Tag color="green">출하 완료</Tag>,
+  },
+  { title: '제품 LOT', dataIndex: 'product_lot_no', render: (_, r) => r.product_lot_no ?? '-' },
+  { title: '출하 시각', render: (_, r) => dateTime(r.shipped_at) },
+  {
+    title: '클레임',
+    dataIndex: 'claim_count',
+    render: (_, r) => (r.claim_count > 0 ? <Tag color="red">{r.claim_count}건</Tag> : '없음'),
+  },
+]
+
+export function LotHistoryPage() {
+  const [keyword, setKeyword] = useState('')
+  const [lotNo, setLotNo] = useState('')
+
+  const candidates = useQuery({
+    queryKey: ['inb', 'lot-candidates', keyword],
+    queryFn: () =>
+      apiFetch<MaterialLotPage>('/inb/material-lots', { query: { q: keyword, page_size: 10 } }),
+    enabled: keyword !== '',
+  })
+  const history = useQuery({
+    queryKey: ['inb', 'lot-history', lotNo],
+    queryFn: () => apiFetch<LotHistory>('/inb/lot-history', { query: { lot_no: lotNo } }),
+    enabled: lotNo !== '',
+    retry: false,
+  })
+  const notFound = history.error instanceof ApiError && history.error.status === 404
+  const data = history.data
+
+  return (
+    <Flex vertical gap={12}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        원자재 이력조회
+      </Typography.Title>
+      <Input.Search
+        allowClear
+        placeholder="원자재 LOT 번호(일부만 넣어도 됩니다) 또는 재질·공급처"
+        style={{ maxWidth: 480 }}
+        onSearch={(value) => {
+          setKeyword(value.trim())
+          setLotNo('')
+        }}
+      />
+      {candidates.isError && <Alert type="error" showIcon title={errorMessage(candidates.error)} />}
+      {keyword !== '' && lotNo === '' && (
+        <Table
+          rowKey="id"
+          size="small"
+          loading={candidates.isFetching}
+          dataSource={candidates.data?.items}
+          pagination={false}
+          locale={{ emptyText: '찾는 원자재 LOT이 없습니다.' }}
+          footer={() =>
+            (candidates.data?.total ?? 0) > 10 ? `총 ${candidates.data?.total}건 중 10건만 표시` : null
+          }
+          onRow={(row) => ({ onClick: () => setLotNo(row.lot_no), style: { cursor: 'pointer' } })}
+          columns={[
+            { title: '원자재 LOT(눌러서 이력 보기)', dataIndex: 'lot_no' },
+            { title: '입고일', dataIndex: 'received_on' },
+            { title: '공급처', dataIndex: 'supplier_name' },
+            { title: '재질', dataIndex: 'material_grade' },
+            { title: '규격', dataIndex: 'spec' },
+          ]}
+        />
+      )}
+      {keyword === '' && lotNo === '' && <Empty description="원자재 LOT 번호를 검색하세요." />}
+      {notFound && <Alert type="warning" showIcon title="원자재 LOT을 찾을 수 없습니다." />}
+      {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
+      {data && (
+        <>
+          {data.data_kind === 'synthetic' && (
+            <Alert
+              type="warning"
+              showIcon
+              title="가상 데이터"
+              description="이 이력은 가상 데이터이며 실제 입고·출하 실적이 아닙니다."
+            />
+          )}
+          <Card size="small" title="입고">
+            <Descriptions size="small" column={{ xs: 1, md: 3 }}>
+              <Descriptions.Item label="원자재 LOT">{data.lot.lot_no}</Descriptions.Item>
+              <Descriptions.Item label="입고일">{data.lot.received_on}</Descriptions.Item>
+              <Descriptions.Item label="공급처">{data.lot.supplier_name}</Descriptions.Item>
+              <Descriptions.Item label="재질">{data.lot.material_grade}</Descriptions.Item>
+              <Descriptions.Item label="규격">{data.lot.spec}</Descriptions.Item>
+              <Descriptions.Item label="중량(kg)">{data.lot.weight_kg}</Descriptions.Item>
+              <Descriptions.Item label="성적서 번호">{data.lot.mill_cert_no ?? '-'}</Descriptions.Item>
+              <Descriptions.Item label="입고검사">
+                <ResultTag result={data.latest_inspection} />
+              </Descriptions.Item>
+              <Descriptions.Item label="출처">
+                <DataSourceTag source={data.lot.data_source} />
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+          <Card size="small" title="영향 범위(이 LOT을 쓴 곳)">
+            <Flex gap={32} wrap>
+              <Statistic title="제작 건" value={data.impact.order_count} suffix="건" />
+              <Statistic title="출하 완료" value={data.impact.shipped_count} suffix="건" />
+              <Statistic title="출하 전" value={data.impact.not_shipped_count} suffix="건" />
+              <Statistic title="고객사" value={data.impact.customer_count} suffix="곳" />
+              <Statistic title="클레임" value={data.impact.claim_count} suffix="건" />
+            </Flex>
+          </Card>
+          <Card size="small" title="검사 기록">
+            <Table
+              rowKey={(r) => `${r.inspection_type}-${r.inspected_at}`}
+              size="small"
+              pagination={false}
+              dataSource={data.inspections}
+              locale={{ emptyText: '검사 기록이 없습니다.' }}
+              columns={[
+                { title: '검사', dataIndex: 'inspection_name' },
+                { title: '결과', render: (_, r) => <ResultTag result={r.result} /> },
+                { title: '검사 시각', render: (_, r) => dateTime(r.inspected_at) },
+                { title: '검사자', render: (_, r) => r.inspector ?? '-' },
+                { title: '내용', render: (_, r) => r.details ?? '-' },
+              ]}
+            />
+          </Card>
+          <Card size="small" title="사용한 제작 건과 출하">
+            <Table<LotUsedOrder>
+              rowKey="order_no"
+              size="small"
+              pagination={false}
+              scroll={{ x: 'max-content' }}
+              dataSource={data.orders}
+              columns={ORDER_COLUMNS}
+              locale={{ emptyText: '이 LOT을 쓴 제작 건이 없습니다.' }}
+            />
+          </Card>
+        </>
+      )}
+    </Flex>
+  )
+}
