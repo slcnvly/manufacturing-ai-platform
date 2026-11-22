@@ -690,6 +690,58 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// SHP-04 클레임분석 (backend/app/shp_claims.py)
+export interface ClaimRecord {
+  id: number
+  claim_no: string
+  received_on: string
+  claim_type: string
+  claim_type_name: string
+  description: string
+  cause_process_code: string | null
+  cause_process_name: string | null
+  status: 'open' | 'closed'
+  product_lot_no: string
+  shipment_no: string
+  order_no: string
+  product_name: string
+  customer_name: string
+  shipped_at: string | null
+  data_source: DataKind
+  created_at: string
+}
+
+export interface CodeOption {
+  code: string
+  name: string
+}
+
+export interface ClaimPage extends Page<ClaimRecord> {
+  data_kind: DataKind
+  types: CodeOption[]
+  processes: CodeOption[]
+}
+
+export interface ClaimBucket {
+  key: string
+  name: string
+  count: number
+}
+
+export interface ClaimAnalysis {
+  data_kind: DataKind
+  claim_count: number
+  open_count: number
+  shipped_count: number
+  claimed_shipment_count: number
+  // 클레임률(%). 출하 완료가 0건이면 null
+  claim_rate: string | null
+  by_type: ClaimBucket[]
+  by_customer: ClaimBucket[]
+  by_cause_process: ClaimBucket[]
+  monthly: ClaimBucket[]
+}
+
 // SHP-03 검사결과관리 (backend/app/shp_inspections.py)
 export interface InspectionRecord {
   id: number

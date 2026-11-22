@@ -31,6 +31,7 @@ from app.prc_results import router as prc_results_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
+from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
 from app.shp_lot_trace import router as shp_lot_trace_router
 from app.shp_shipments import router as shp_shipments_router
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(shp_shipments_router)
     application.include_router(shp_lot_trace_router)
     application.include_router(shp_inspections_router)
+    application.include_router(shp_claims_router)
     application.include_router(prc_results_router)
     application.include_router(kpi_productivity_router)
     application.include_router(prc_process_data_router)

@@ -12,6 +12,7 @@ import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
 import { QteBomPage, QteCostPage } from './pages/QteBomPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { ClaimsPage } from './pages/ClaimsPage'
 import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
@@ -50,6 +51,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'SHP-01': ShipmentsPage,
   'SHP-02': LotTracePage,
   'SHP-03': InspectionsPage,
+  'SHP-04': ClaimsPage,
   'PRC-01': ProcessResultsPage,
   'KPI-01': KpiLeadTimePage,
 }

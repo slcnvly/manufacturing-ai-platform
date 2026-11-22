@@ -98,6 +98,8 @@ services:
       # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어. 선택 값
       SHIPMENT_PREFIX: ${SHIPMENT_PREFIX:-SH}
       PRODUCT_LOT_PREFIX: ${PRODUCT_LOT_PREFIX:-FG}
+      # 클레임분석(SHP-04): 서버가 부여하는 클레임 번호의 접두어. 선택 값
+      CLAIM_PREFIX: ${CLAIM_PREFIX:-CL}
     volumes:
       - ./backend:/app
     ports:

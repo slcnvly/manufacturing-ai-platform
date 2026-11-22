@@ -18,6 +18,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'shipment.updated': '출하 수정',
   'process_result.saved': '공정 실적 저장',
   'inspection.created': '검사 결과 등록',
+  'claim.created': '클레임 등록',
+  'claim.updated': '클레임 수정',
   'item.created': '품목 등록',
   'item.activated': '품목 사용',
   'item.deactivated': '품목 사용 중지',
