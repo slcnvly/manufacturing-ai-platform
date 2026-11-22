@@ -11,8 +11,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  // 노트북에서 다른 작업(도면 일괄 처리 등)과 함께 돌면 화면 하나에 15~30초가 걸린다
+  timeout: 180_000,
+  expect: { timeout: 20_000 },
   globalSetup: './e2e/global-setup.ts',
   reporter: [['list'], ['./e2e/report.ts']],
   outputDir: `${out}/playwright`,

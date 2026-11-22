@@ -3,6 +3,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Descriptions, Empty, Flex, Input, Table, Tag, Typography } from 'antd'
 import { useState } from 'react'
+import { Link } from 'react-router'
+import { useMe } from '../auth/context'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
 import { DataSourceTag } from '../components/DataSourceTag'
@@ -22,7 +24,32 @@ function ResultTag({ result }: { result: 'pass' | 'fail' | null }) {
   return result === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>
 }
 
+// 번호와, 그 번호의 도면·견적서가 시스템에 있으면 그 화면으로 가는 링크(수주견적 메뉴 권한이 있을 때만).
+function DocumentLink({
+  text,
+  fileId,
+  path,
+  linkText,
+  canOpen,
+}: {
+  text: string | null
+  fileId: number | null
+  path: string
+  linkText: string
+  canOpen: boolean
+}) {
+  if (text === null) return <>없음</>
+  if (fileId === null) return <>{text} (시스템에 없음)</>
+  return (
+    <>
+      {text} {canOpen ? <Link to={`${path}?file=${fileId}`}>{linkText}</Link> : <Tag>시스템에 있음</Tag>}
+    </>
+  )
+}
+
 export function LotTracePage() {
+  const me = useMe()
+  const canOpenQuote = me.permissions.QTE !== undefined
   const [keyword, setKeyword] = useState('')
   const [key, setKey] = useState('')
 
@@ -102,8 +129,33 @@ export function LotTracePage() {
               <Descriptions.Item label="작업지시">{data.order.work_order_no ?? '없음'}</Descriptions.Item>
               <Descriptions.Item label="고객사">{data.order.customer_name}</Descriptions.Item>
               <Descriptions.Item label="제품">{data.order.product_name}</Descriptions.Item>
-              <Descriptions.Item label="도면번호">{data.order.drawing_no ?? '없음'}</Descriptions.Item>
-              <Descriptions.Item label="견적번호">{data.order.quote_no ?? '없음'}</Descriptions.Item>
+              <Descriptions.Item label="도면번호">
+                <DocumentLink
+                  text={data.order.drawing_no}
+                  fileId={data.order.drawing_file_id}
+                  path="/qte-02"
+                  linkText="도면 보기"
+                  canOpen={canOpenQuote}
+                />
+              </Descriptions.Item>
+              <Descriptions.Item label="견적번호">
+                <DocumentLink
+                  text={data.order.quote_no}
+                  fileId={data.order.quote_document_id === null ? null : data.order.drawing_file_id}
+                  path="/qte-03"
+                  linkText="견적 원가 보기"
+                  canOpen={canOpenQuote}
+                />
+              </Descriptions.Item>
+              <Descriptions.Item label="견적 금액">
+                {data.order.quote_document_id === null
+                  ? '견적서 없음'
+                  : !data.order.quote_amount_visible
+                    ? '금액은 권한이 있는 역할에만 보입니다'
+                    : data.order.quote_total_amount === null
+                      ? '금액 없음(원가 불완전)'
+                      : `${data.order.quote_total_amount}원`}
+              </Descriptions.Item>
               <Descriptions.Item label="수주 확정">{dateTime(data.order.order_confirmed_at)}</Descriptions.Item>
               <Descriptions.Item label="납기">{data.order.due_date ?? '없음'}</Descriptions.Item>
               <Descriptions.Item label="출처">

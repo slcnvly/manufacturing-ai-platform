@@ -719,6 +719,10 @@ export interface ProcessHistory {
     product_lot_no: string | null
     shipped_at: string | null
     claim_count: number
+    drawing_no: string | null
+    quote_no: string | null
+    drawing_file_id: number | null
+    quote_document_id: number | null
     processes: (ProcessResultRow & { wait_seconds: number | null })[]
   }[]
 }
@@ -1016,6 +1020,13 @@ export interface LotTrace {
     work_order_confirmed_at: string | null
     due_date: string | null
     data_source: DataKind
+    // 번호가 같은 도면 파일·견적서(없으면 null). 금액은 열람 권한이 있을 때만
+    drawing_file_id: number | null
+    drawing_file_name: string | null
+    quote_document_id: number | null
+    quote_cost_status: string | null
+    quote_total_amount: string | null
+    quote_amount_visible: boolean
   }
   shipment: {
     shipment_no: string

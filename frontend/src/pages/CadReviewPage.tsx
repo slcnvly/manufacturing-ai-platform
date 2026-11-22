@@ -169,7 +169,7 @@ function FeatureTable({ file, canWrite }: { file: CadFileDetail; canWrite: boole
       key: 'label',
       width: 160,
       render: (_, f) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <Typography.Text strong>{f.label}</Typography.Text>
           {f.required_for_bom && <Tag color="purple">BOM 필수</Tag>}
         </Space>
@@ -199,7 +199,7 @@ function FeatureTable({ file, canWrite }: { file: CadFileDetail; canWrite: boole
       key: 'source',
       width: 150,
       render: (_, f) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{f.source ? SOURCE[f.source] ?? f.source : '-'}</span>
           {f.confidence && <Tag color={CONFIDENCE[f.confidence].color}>신뢰도 {CONFIDENCE[f.confidence].text}</Tag>}
         </Space>
@@ -209,7 +209,7 @@ function FeatureTable({ file, canWrite }: { file: CadFileDetail; canWrite: boole
       title: '근거·후보',
       key: 'evidence',
       render: (_, f) => (
-        <Space direction="vertical" size={2}>
+        <Space orientation="vertical" size={2}>
           {f.evidence.slice(0, 2).map((e, i) => (
             <Typography.Text key={i} type="secondary" ellipsis style={{ maxWidth: 320 }}>
               {e.text}

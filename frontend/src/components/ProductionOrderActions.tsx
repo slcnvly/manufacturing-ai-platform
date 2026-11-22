@@ -1,5 +1,5 @@
 // PRC-01: 확정 수주에서 제작 건 등록, 작업지시 확정(시각 기록). 생산·품질과 관리자만 버튼이 보인다(검사는 서버).
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, DatePicker, Form, Input, Modal, Select } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
@@ -22,10 +22,13 @@ export function RegisterOrderButton() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [open, setOpen] = useState(false)
+  // 목록은 서버가 50건까지만 준다. 글자를 치면 서버에서 다시 찾는다(수주가 많아도 찾을 수 있게).
+  const [keyword, setKeyword] = useState('')
   const candidates = useQuery({
-    queryKey: ['prc', 'order-candidates'],
-    queryFn: () => apiFetch<OrderCandidate[]>('/prc/order-candidates'),
+    queryKey: ['prc', 'order-candidates', keyword],
+    queryFn: () => apiFetch<OrderCandidate[]>('/prc/order-candidates', { query: keyword ? { q: keyword } : {} }),
     enabled: open,
+    placeholderData: keepPreviousData,
   })
   const save = useMutation({
     mutationFn: (values: RegisterForm) =>
@@ -66,12 +69,13 @@ export function RegisterOrderButton() {
             label="수주번호"
             name="order_no"
             rules={[{ required: true, message: '수주를 고르세요.' }]}
-            extra="[가정] 수주 1건에 제작 1건. 아직 제작 건이 없는 확정 수주입니다(최대 50건). 수주는 데이터허브관리에서 엑셀로 올립니다."
+            extra="[가정] 수주 1건에 제작 1건. 아직 제작 건이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다."
           >
             <Select
               showSearch
-              loading={candidates.isLoading}
-              optionFilterProp="label"
+              loading={candidates.isFetching}
+              filterOption={false}
+              onSearch={(value) => setKeyword(value.trim())}
               options={(candidates.data ?? []).map((c) => ({
                 value: c.order_no,
                 label: `${c.order_no} ${c.customer_name} ${c.first_item_name}${c.line_count > 1 ? ` 외 ${c.line_count - 1}건` : ''} (수주일 ${c.order_date}, 납기 ${c.due_date ?? '없음'})`,

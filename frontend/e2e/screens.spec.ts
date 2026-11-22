@@ -22,6 +22,9 @@ import {
 } from './helpers.ts'
 
 const ctx = runContext()
+// scripts/dev.sh e2e가 먼저 돌리는 가상 도면·견적 흐름 생성기(simulator.quote_flow)의 첫 건
+const YEAR = kst(0, false).slice(2, 4)
+const FLOW = { orderNo: `VQO-${YEAR}-0001`, drawingNo: `VQD-${YEAR}-0001` }
 
 async function search(page: Page, text: string): Promise<void> {
   const input = page.locator('.ant-input-search input').first()
@@ -249,12 +252,19 @@ test.describe('관리자', () => {
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
     await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'b', '01_normal.xlsx'))
     await card.getByRole('button', { name: /업로드/ }).last().click()
-    await expect(toast(page, /업로드했습니다/)).toBeVisible()
+    const uploaded = toast(page, /업로드했습니다/)
+    await expect(uploaded).toBeVisible()
+    const batchId = /배치 #(\d+)/.exec((await uploaded.textContent()) ?? '')?.[1] ?? ''
+    expect(batchId).not.toBe('')
     await page.getByRole('button', { name: '확정', exact: true }).first().click()
     await page.locator('.ant-popconfirm:visible, .ant-popover:visible').getByRole('button').last().click()
     await expect(toast(page, /확정했습니다/)).toBeVisible()
     await page.goto('/hub-02')
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    // 수주가 많으면 첫 쪽에 없을 수 있으므로 방금 올린 배치 번호로 거른다
+    const batchFilter = page.getByPlaceholder('업로드 배치 번호')
+    await batchFilter.fill(batchId)
+    await batchFilter.press('Tab')
     await expect(page.getByText(ctx.prefixB).first()).toBeVisible()
   })
 
@@ -291,6 +301,51 @@ test.describe('관리자', () => {
     await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
     await page.goto('/qte-03')
     await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
+  })
+
+  test('29 도면·견적 흐름 — 도면 목록에서 Feature·BOM·원가·견적서까지', async ({ page }) => {
+    await page.goto('/qte-01')
+    await expect(page.getByText('도면 목록').first()).toBeVisible()
+    const drawing = row(page, `${FLOW.drawingNo}_vessel.dxf`)
+    await expect(drawing).toBeVisible()
+    await drawing.click()
+    await expect(page).toHaveURL(/\/qte-02\?file=\d+/)
+    const fileId = new URL(page.url()).searchParams.get('file')
+    await expect(page.getByText('Feature 검토·수정')).toBeVisible()
+    await expect(page.getByText('미리보기(SVG)')).toBeVisible()
+    await expect(page.getByText('BOM 필수').first()).toBeVisible()
+    await expect(page.locator('.ant-tag').filter({ hasText: /^확정$/ }).first()).toBeVisible()
+    await expect(page.getByText(FLOW.drawingNo).first()).toBeVisible()
+    await page.goto(`/qte-04?file=${fileId}`)
+    await expect(page.getByRole('heading', { name: 'BOM자동생성' })).toBeVisible()
+    await expect(page.getByText(/BOM #\d+ · /).first()).toBeVisible()
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    await page.goto(`/qte-03?file=${fileId}`)
+    await expect(page.getByRole('heading', { name: '견적자동산출(규칙 원가)' })).toBeVisible()
+    await expect(page.getByText(/규칙 원가 · 단가 기준일/).first()).toBeVisible()
+    await expect(page.getByText('가상 데이터: 가상 단가·임률로 계산한 원가입니다.').first()).toBeVisible()
+    const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
+    await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
+    await expect(quote).toContainText('금액(원)')
+  })
+
+  test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {
+    await page.goto('/shp-02')
+    await search(page, FLOW.orderNo)
+    await row(page, FLOW.orderNo).click()
+    const header = page.locator('.ant-card').filter({ hasText: '출하와 제작 건' }).first()
+    await expect(header).toContainText(FLOW.drawingNo)
+    await expect(header).toContainText(/QT-\d{8}-\d{5}/)
+    await expect(header).toContainText(/\d+(\.\d+)?원/)
+    await expect(header.getByRole('link', { name: '도면 보기' })).toBeVisible()
+    await header.getByRole('link', { name: '견적 원가 보기' }).click()
+    await expect(page).toHaveURL(/\/qte-03\?file=\d+/)
+    await expect(page.getByRole('heading', { name: '견적자동산출(규칙 원가)' })).toBeVisible()
+    await page.goto('/prc-04')
+    await search(page, FLOW.orderNo)
+    const card = page.locator('.ant-card').filter({ hasText: FLOW.orderNo }).first()
+    await expect(card).toContainText(`도면 ${FLOW.drawingNo} (시스템에 있음)`)
+    await expect(card).toContainText(/견적 QT-\d{8}-\d{5} \(시스템에 있음\)/)
   })
 
   test('27 준비 중 화면과 없는 주소', async ({ page }) => {
@@ -460,6 +515,18 @@ test.describe('입고·출하 역할', () => {
     const download = page.waitForEvent('download')
     await row(page, '입고(원자재 LOT)').getByRole('button', { name: '엑셀 내려받기' }).click()
     expect((await download).suggestedFilename()).toBe('synthetic_material_lots.xlsx')
+  })
+
+  test('31 견적 금액 권한 — 금액 권한이 없는 역할은 LOT추적에서 견적 금액을 못 본다', async ({ page }) => {
+    await page.goto('/shp-02')
+    await search(page, FLOW.orderNo)
+    await row(page, FLOW.orderNo).click()
+    const header = page.locator('.ant-card').filter({ hasText: '출하와 제작 건' }).first()
+    await expect(header).toContainText('금액은 권한이 있는 역할에만 보입니다')
+    await expect(header).toContainText(/QT-\d{8}-\d{5}/)
+    // 수주견적 메뉴 권한이 없어 링크 대신 "시스템에 있음" 표시만 나온다
+    await expect(header.getByRole('link', { name: '견적 원가 보기' })).toHaveCount(0)
+    await expect(header.getByText('시스템에 있음').first()).toBeVisible()
   })
 })
 

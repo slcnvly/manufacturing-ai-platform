@@ -155,7 +155,7 @@ export function QteBomPage() {
       key: 'qty',
       width: 150,
       render: (_, l) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>
             {formatNumber(l.quantity)} {l.unit}
           </span>
@@ -167,7 +167,7 @@ export function QteBomPage() {
       title: '산식',
       key: 'formula',
       render: (_, l) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           {l.system_quantity_formula ? <Typography.Text code>{l.system_quantity_formula}</Typography.Text> : null}
           {l.note && <Tag color="blue">{l.note}</Tag>}
           {l.reference_formula && <Typography.Text type="secondary">원문(참고): {l.reference_formula}</Typography.Text>}
@@ -179,7 +179,7 @@ export function QteBomPage() {
       key: 'weight',
       width: 130,
       render: (_, l) => (
-        <Space direction="vertical" size={0}>
+        <Space orientation="vertical" size={0}>
           <span>{formatNumber(l.weight_kg)}</span>
           {l.density_g_cm3 && <Typography.Text type="secondary">밀도 {l.density_g_cm3} g/cm³ [가정]</Typography.Text>}
         </Space>

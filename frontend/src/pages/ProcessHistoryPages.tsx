@@ -80,6 +80,12 @@ export function ProcessHistoryPage() {
                   {item.order.due_date ?? '없음'} · 제품 LOT {item.product_lot_no ?? '출하 전'} · 출하 완료 {dateTime(item.shipped_at)}
                 </Typography.Text>
                 {item.claim_count > 0 && <Tag color="red">클레임 {item.claim_count}건</Tag>}
+                <Typography.Text type="secondary">
+                  도면 {item.drawing_no ?? '없음'}
+                  {item.drawing_no !== null && (item.drawing_file_id === null ? ' (시스템에 없음)' : ' (시스템에 있음)')} · 견적{' '}
+                  {item.quote_no ?? '없음'}
+                  {item.quote_no !== null && (item.quote_document_id === null ? ' (시스템에 없음)' : ' (시스템에 있음)')}
+                </Typography.Text>
               </Flex>
               <Table
                 rowKey="process_code"
