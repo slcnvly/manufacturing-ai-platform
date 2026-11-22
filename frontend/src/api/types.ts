@@ -692,6 +692,23 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// HUB-04 데이터 다운로드 (backend/app/hub_exports.py)
+export interface ExportInfo {
+  key: string
+  name: string
+  menu_name: string
+  row_count: number
+  has_price_columns: boolean
+  price_included: boolean
+  allowed: boolean
+}
+
+export interface ExportList {
+  data_kind: DataKind
+  max_rows: number
+  items: ExportInfo[]
+}
+
 // PRC-04 공정이력조회 (backend/app/prc_history.py)
 export interface ProcessHistory {
   data_kind: DataKind

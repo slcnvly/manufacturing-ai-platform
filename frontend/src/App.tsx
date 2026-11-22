@@ -15,6 +15,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { ClaimsPage } from './pages/ClaimsPage'
 import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { DataDownloadPage } from './pages/DataDownloadPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
 import { InspectionsPage } from './pages/InspectionsPage'
 import { KpiLeadTimePage } from './pages/KpiLeadTimePage'
@@ -46,6 +47,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
   'HUB-03': DashboardPage,
+  'HUB-04': DataDownloadPage,
   'AGT-01': AgentQueryPage,
   'AGT-05': AgentHistoryPage,
   'DSH-01': ProductionStatusPage,
