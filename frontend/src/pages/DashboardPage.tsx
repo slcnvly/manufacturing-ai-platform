@@ -4,7 +4,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
+import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
+import { LeadTimeTile } from '../components/LeadTimeTile'
 import type { DashboardData, DashboardTopEntry, DataKind } from '../api/types'
 import { useMe } from '../auth/context'
 
@@ -412,6 +414,38 @@ function AgentSection({ data }: { data: DashboardData }) {
   )
 }
 
+function LeadTimeSection({ data }: { data: DashboardData }) {
+  const synthetic = data.data_kind === 'synthetic'
+  return (
+    <Card title="5. 리드타임 KPI" extra={<Link to="/kpi-01">KPI 화면에서 자세히</Link>}>
+      <Row gutter={[12, 12]}>
+        {data.lead_times.map((kpi) => (
+          <Col key={kpi.code} xs={24} md={12} lg={8}>
+            <LeadTimeTile
+              name={kpi.name}
+              averageHours={kpi.average_hours}
+              baselineHours={kpi.baseline_hours}
+              targetHours={kpi.target_hours}
+              count={kpi.count}
+              excludedCount={kpi.excluded_count}
+              synthetic={synthetic}
+            />
+          </Col>
+        ))}
+        <Col xs={24} md={12} lg={8}>
+          <Card size="small" title="납기 준수율 [가정]">
+            <Statistic
+              title={`판단한 출하 ${data.on_time_judged_count}건`}
+              value={data.on_time_rate ?? '값 없음'}
+              suffix={data.on_time_rate === null ? undefined : '%'}
+            />
+          </Card>
+        </Col>
+      </Row>
+    </Card>
+  )
+}
+
 export function DashboardPage() {
   const me = useMe()
   const dashboard = useQuery({
@@ -436,6 +470,7 @@ export function DashboardPage() {
           <CadSection data={dashboard.data} />
           <QuoteSection data={dashboard.data} />
           <AgentSection data={dashboard.data} />
+          <LeadTimeSection data={dashboard.data} />
         </>
       )}
     </Flex>

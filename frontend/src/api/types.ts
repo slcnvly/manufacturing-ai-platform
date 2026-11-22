@@ -481,6 +481,49 @@ export interface DashboardData {
     output_tokens: number | null
     reasoning_tokens: number | null
   }
+  // 리드타임 KPI 요약(KPI-01과 같은 계산)
+  lead_times: LeadTimeBrief[]
+  on_time_rate: string | null
+  on_time_judged_count: number
+}
+
+export interface LeadTimeBrief {
+  code: string
+  name: string
+  baseline_hours: string | null
+  target_hours: string | null
+  // 대상 건수. 0이면 average_hours는 null
+  count: number
+  average_hours: string | null
+  excluded_count: number
+}
+
+// KPI-01 생산성 KPI 조회 (backend/app/kpi_productivity.py)
+export interface LeadTimeKpi {
+  code: string
+  name: string
+  definition: string
+  baseline_hours: string | null
+  target_hours: string | null
+  count: number
+  average_hours: string | null
+  excluded_missing: number
+  excluded_invalid: number
+  monthly: { month: string; count: number; average_hours: string }[]
+}
+
+export interface LeadTimesData {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  lead_times: LeadTimeKpi[]
+  delivery: {
+    shipped_count: number
+    on_time_count: number
+    late_count: number
+    no_due_date_count: number
+    on_time_rate: string | null
+  }
 }
 
 // ---- 설비 수집(KD-IOT-01): DSH-03 설비상태 모니터링, PRC-02 공정 데이터 모니터링

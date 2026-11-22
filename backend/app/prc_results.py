@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import CompanyProfile, profile_for
+from app.company import CompanyProfile, final_process_code, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, ProcessResult, ProductionOrder
@@ -109,13 +109,6 @@ class VendorOut(BaseModel):
     id: int
     code: str
     name: str
-
-
-def final_process_code(profile: CompanyProfile) -> str | None:
-    """이 공정이 끝나면 제작이 끝난 것으로 본다."""
-    if profile.packing_process_code:
-        return profile.packing_process_code
-    return profile.standard_processes[-1].code if profile.standard_processes else None
 
 
 def _names(profile: CompanyProfile) -> dict[str, str]:

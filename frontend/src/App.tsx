@@ -15,6 +15,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { CodesPage } from './pages/CodesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
+import { KpiLeadTimePage } from './pages/KpiLeadTimePage'
 import { LoginPage } from './pages/LoginPage'
 import { LotHistoryPage } from './pages/LotHistoryPage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
@@ -46,6 +47,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'INB-02': LotHistoryPage,
   'SHP-01': ShipmentsPage,
   'PRC-01': ProcessResultsPage,
+  'KPI-01': KpiLeadTimePage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

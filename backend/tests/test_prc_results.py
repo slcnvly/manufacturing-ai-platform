@@ -10,8 +10,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from app.company import load_profile
-from app.prc_results import final_process_code
+from app.company import final_process_code, load_profile
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, count, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
