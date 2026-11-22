@@ -43,6 +43,13 @@ class Scenario:
     due_days: int
     products: tuple[tuple[str, str], ...]
     materials: tuple[tuple[str, str], ...]
+    # 공정 일수를 흩뜨리는 배율 범위(난수 배율이라 정확한 수량이 아니다)
+    span_low: float = 0.85
+    span_high: float = 1.2
+    # 지연 건의 비율과, 지연 건에서 가장 긴 공정에 곱하는 배율 범위
+    delay_share: float = 0.2
+    delay_low: float = 1.3
+    delay_high: float = 1.6
 
 
 @dataclass
@@ -108,7 +115,7 @@ class EtoData:
     orders: list[GenOrder]
 
 
-def _span(rng: random.Random, days: Decimal, low: float = 0.85, high: float = 1.2) -> timedelta:
+def _span(rng: random.Random, days: Decimal, low: float, high: float) -> timedelta:
     return timedelta(minutes=int(float(days) * 24 * 60 * rng.uniform(low, high)))
 
 
@@ -172,7 +179,9 @@ def generate(
             work_order_confirmed_at=None,
         )
         orders.append(order)
-        work_order_at = confirmed + _span(rng, scenario.order_to_work_order_days)
+        work_order_at = confirmed + _span(
+            rng, scenario.order_to_work_order_days, scenario.span_low, scenario.span_high
+        )
         if work_order_at > now:
             continue
         order.work_order_no = f"{KEY_PREFIX}WO-{year}-{number:04d}"
@@ -187,16 +196,16 @@ def generate(
         if number % 15 == 0:
             new_lot(received, "fail")  # 입고검사 불합격 LOT(쓰지 않는다)
 
-        delayed = rng.random() < 0.2
+        delayed = rng.random() < scenario.delay_share
         cursor = work_order_at
         finished = True
         for stage in scenario.stages:
             if cursor > now:
                 finished = False
                 break
-            span = _span(rng, stage.days)
+            span = _span(rng, stage.days, scenario.span_low, scenario.span_high)
             if delayed and stage.process_code == longest:
-                span = _span(rng, stage.days, 1.3, 1.6)
+                span = _span(rng, stage.days, scenario.delay_low, scenario.delay_high)
             started, ended = cursor, cursor + span
             is_out = stage.process_code in outsourced
             process = GenProcess(
@@ -371,6 +380,55 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
     return counts
 
 
+def clear_generated(db: Session) -> dict[str, int]:
+    """이 생성기가 넣은 건(번호가 가상 접두어로 시작)과 그에 이어진 행만 지운다.
+
+    시나리오 값을 바꾼 뒤 다시 넣을 때 쓴다. 화면에서 등록한 원자재 LOT(다른 접두어)은 남는다.
+    가상 제작 건에 화면에서 붙인 출하·검사·클레임은 그 제작 건과 함께 지워진다.
+    """
+    from sqlalchemy import delete, or_
+
+    from app.models import (
+        Claim,
+        Inspection,
+        MaterialLot,
+        MaterialUsage,
+        ProcessResult,
+        ProductionOrder,
+        Shipment,
+    )
+
+    orders = select(ProductionOrder.id).where(ProductionOrder.order_no.like(f"{KEY_PREFIX}SO-%"))
+    lots = select(MaterialLot.id).where(MaterialLot.lot_no.like(f"{KEY_PREFIX}RM-%"))
+    shipments = select(Shipment.id).where(Shipment.production_order_id.in_(orders))
+    steps = (
+        ("claims", delete(Claim).where(Claim.shipment_id.in_(shipments))),
+        ("shipments", delete(Shipment).where(Shipment.production_order_id.in_(orders))),
+        (
+            "inspections",
+            delete(Inspection).where(
+                or_(
+                    Inspection.production_order_id.in_(orders),
+                    Inspection.material_lot_id.in_(lots),
+                )
+            ),
+        ),
+        ("processes", delete(ProcessResult).where(ProcessResult.production_order_id.in_(orders))),
+        (
+            "usages",
+            delete(MaterialUsage).where(
+                or_(
+                    MaterialUsage.production_order_id.in_(orders),
+                    MaterialUsage.material_lot_id.in_(lots),
+                )
+            ),
+        ),
+        ("lots", delete(MaterialLot).where(MaterialLot.id.in_(lots))),
+        ("orders", delete(ProductionOrder).where(ProductionOrder.id.in_(orders))),
+    )
+    return {name: db.execute(statement).rowcount for name, statement in steps}  # type: ignore[attr-defined]
+
+
 def main() -> int:
     from app.company import profile_for
     from app.config import get_settings
@@ -379,6 +437,11 @@ def main() -> int:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT)
+    parser.add_argument(
+        "--replace",
+        action="store_true",
+        help="이 생성기가 전에 넣은 가상 건을 지우고 다시 넣는다(시나리오 값을 바꾼 뒤)",
+    )
     args = parser.parse_args()
     settings = get_settings()
     if settings.data_kind != "synthetic":
@@ -404,6 +467,8 @@ def main() -> int:
         count=args.count,
     )
     with Session(engine) as db, db.begin():
+        if args.replace:
+            print({"removed": clear_generated(db)})
         print(load(db, data, settings.data_kind))
     return 0
 
