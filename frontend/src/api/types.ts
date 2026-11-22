@@ -692,6 +692,63 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// KPI-02 품질 KPI · KPI-03 KPI 관리 (backend/app/kpi_quality.py)
+export interface RateKpi {
+  code: string
+  name: string
+  // 분모가 0이면 null
+  value: string | null
+  numerator: number
+  denominator: number
+  baseline: string | null
+  target: string | null
+  direction: 'lower' | 'higher'
+}
+
+export interface QualityKpis {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  inspections: {
+    code: string
+    name: string
+    required_for_shipment: boolean
+    fail_rate: RateKpi
+    first_pass_rate: RateKpi
+  }[]
+  claim_rate: RateKpi
+  claim_count: number
+  defect_types_available: boolean
+  claims_by_cause: { process_name: string; claim_type_name: string; count: number }[]
+}
+
+export interface KpiTargetItem {
+  code: string
+  name: string
+  group: 'lead_time' | 'quality' | 'delivery'
+  unit: 'hours' | 'percent'
+  direction: 'lower' | 'higher'
+  baseline: string | null
+  target: string | null
+  set_at: string | null
+  set_by: string | null
+  note: string | null
+}
+
+export interface KpiTargets {
+  data_kind: DataKind
+  can_edit: boolean
+  items: KpiTargetItem[]
+}
+
+export interface KpiTargetHistoryRow {
+  baseline: string | null
+  target: string | null
+  note: string | null
+  set_at: string
+  set_by: string | null
+}
+
 // DSH-01 생산현황 (backend/app/dsh_production.py)
 export interface ProductionStatus {
   data_kind: DataKind

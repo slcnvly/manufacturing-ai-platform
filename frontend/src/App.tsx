@@ -18,6 +18,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { EquipmentStatusPage } from './pages/EquipmentStatusPage'
 import { InspectionsPage } from './pages/InspectionsPage'
 import { KpiLeadTimePage } from './pages/KpiLeadTimePage'
+import { KpiTargetsPage, QualityKpiPage } from './pages/KpiQualityPages'
 import { LoginPage } from './pages/LoginPage'
 import { LotHistoryPage } from './pages/LotHistoryPage'
 import { LotTracePage } from './pages/LotTracePage'
@@ -58,6 +59,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'SHP-04': ClaimsPage,
   'PRC-01': ProcessResultsPage,
   'KPI-01': KpiLeadTimePage,
+  'KPI-02': QualityKpiPage,
+  'KPI-03': KpiTargetsPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

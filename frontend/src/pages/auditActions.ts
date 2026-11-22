@@ -20,6 +20,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'production_order.created': '제작 건 등록',
   'production_order.work_order_confirmed': '작업지시 확정',
   'inspection.created': '검사 결과 등록',
+  'kpi_target.set': 'KPI 기준·목표 설정',
   'claim.created': '클레임 등록',
   'claim.updated': '클레임 수정',
   'item.created': '품목 등록',

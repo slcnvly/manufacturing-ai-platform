@@ -1291,3 +1291,28 @@ class Claim(Base):
     status: Mapped[str] = mapped_column(String(8), server_default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class KpiTarget(Base):
+    """KPI 기준값·목표값 설정 이력 (KPI-03). 줄을 더하기만 한다(수정·삭제 없음).
+
+    KPI 코드마다 가장 최근 줄이 지금 값이다. 줄이 없으면 회사 프로필의 기본값을 쓴다.
+    값이 비어 있으면 "정하지 않음"이다(0으로 보지 않는다). 단위는 KPI 목록이 정한다(시간 / %).
+    """
+
+    __tablename__ = "kpi_targets"
+    __table_args__ = (
+        CheckConstraint(
+            "baseline_value IS NULL OR baseline_value >= 0", name="baseline_non_negative"
+        ),
+        CheckConstraint("target_value IS NULL OR target_value >= 0", name="target_non_negative"),
+        Index("ix_kpi_targets_kpi_code", "kpi_code"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    kpi_code: Mapped[str] = mapped_column(String(80))
+    baseline_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    target_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
