@@ -77,7 +77,7 @@ def availability(settings: Settings) -> str | None:
         return "no_key"
     if not settings.openai_model.strip():
         return "no_model"
-    if settings.data_environment not in settings.agent_allowed_environment_set:
+    if settings.data_kind not in settings.agent_allowed_environment_set:
         return "environment"
     return None
 
@@ -160,7 +160,7 @@ def start_question(
         question=question,
         status="running",
         model=settings.openai_model.strip(),
-        data_source=settings.data_environment,
+        data_source=settings.data_kind,
     )
     db.add(row)
     try:
@@ -175,7 +175,7 @@ def start_question(
 
 
 def build_instructions(now_text: str, data_environment: str) -> str:
-    source = "가상(synthetic) 데이터" if data_environment == "synthetic" else data_environment
+    source = "가상(synthetic) 데이터" if data_environment == "synthetic" else "실제 데이터"
     return f"""너는 제조 사내 시스템의 조회 도우미다. 한국어로 간결하게 답한다.
 현재 시각: {now_text} (시간대 Asia/Seoul). 이번 데이터 환경: {source}.
 
@@ -264,7 +264,7 @@ class QuestionRunner:
 
     def _run(self, question: AgentQuestion) -> None:
         now_text = self._now_text()
-        instructions = build_instructions(now_text, self.settings.data_environment)
+        instructions = build_instructions(now_text, self.settings.data_kind)
         state = _State(
             question_id=question.id,
             input_items=[{"role": "user", "content": question.question}],
@@ -405,7 +405,7 @@ class QuestionRunner:
                 ToolContext(
                     engine=self.engine,
                     user_id=self._user_id(state),
-                    data_environment=self.settings.data_environment,
+                    data_environment=self.settings.data_kind,
                     max_result_chars=self.settings.agent_tool_result_max_chars,
                     remaining_ms=int(remaining * 1000),
                 ),

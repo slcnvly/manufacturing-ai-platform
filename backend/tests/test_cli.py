@@ -116,6 +116,40 @@ def test_reset_password_unknown_user(test_engine: Engine) -> None:
     assert audit_rows(test_engine) == []
 
 
+def test_deactivate_user_revokes_sessions_and_blocks_login(
+    test_engine: Engine, make_client: Callable[[], TestClient]
+) -> None:
+    """ADM-01: CLI 비활성화는 세션을 끊고 로그인을 막으며 감사 로그를 남긴다."""
+    create_user(test_engine, "temp-admin", role="admin")
+    session = make_client()
+    login_ok(session, "temp-admin")
+
+    code, _ = _run(test_engine, ["deactivate-user", "--login-id", "Temp-Admin"])
+
+    assert code == 0
+    assert session.get("/auth/me").status_code == 401
+    [row] = audit_rows(test_engine, "cli.user_deactivated")
+    assert row["actor_user_id"] is None
+    with test_engine.connect() as connection:
+        active = connection.execute(
+            text("SELECT is_active FROM users WHERE login_id = 'temp-admin'")
+        ).scalar_one()
+    assert active is False
+
+
+def test_deactivate_user_unknown_or_already_inactive(test_engine: Engine) -> None:
+    """ADM-01 실패 경로: 없는 계정과 이미 비활성인 계정은 오류, 감사 로그를 더 남기지 않는다."""
+    create_user(test_engine, "temp-admin", role="admin")
+    ghost, ghost_out = _run(test_engine, ["deactivate-user", "--login-id", "ghost"])
+    first, _ = _run(test_engine, ["deactivate-user", "--login-id", "temp-admin"])
+    again, again_out = _run(test_engine, ["deactivate-user", "--login-id", "temp-admin"])
+
+    assert (ghost, first, again) == (1, 0, 1)
+    assert "찾을 수 없습니다" in ghost_out
+    assert "이미 비활성화" in again_out
+    assert len(audit_rows(test_engine, "cli.user_deactivated")) == 1
+
+
 # --- NFKC 정규화: CLI ---
 
 HANGUL_PASSWORD = "가나다라마바사아자차카타파하한글"  # 15음절

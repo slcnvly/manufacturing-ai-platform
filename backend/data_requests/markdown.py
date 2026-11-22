@@ -1,4 +1,4 @@
-"""요청 문서(docs/data-requests/*.md)에 넣을 필드 표를 specs.py에서 생성한다.
+"""요청 문서(docs/onetouch/data-requests/*.md)에 넣을 필드 표를 specs.py에서 생성한다.
 
   python -m data_requests.markdown orders   # cad | orders | bom | quotes
 

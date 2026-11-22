@@ -2,7 +2,7 @@
 
 V0.5에서는 수주가 참조하는 품목·거래처만 다룬다(공정·설비·창고 코드는 이후 작업).
 삭제 API는 없다. 사용 중지(is_active=false)로 대신한다.
-출처 등급(data_source)은 현재 데이터 환경(DATA_ENVIRONMENT) 값으로 저장한다.
+출처 등급(data_source)은 현재 데이터 종류(DATA_KIND) 값으로 저장한다.
 """
 
 from datetime import datetime
@@ -155,7 +155,7 @@ def create_item(
         item_code=body.item_code,
         item_name=body.item_name,
         default_unit=body.default_unit,
-        data_source=settings.data_environment,
+        data_source=settings.data_kind,
         created_by=current.user.id,
         updated_by=current.user.id,
     )
@@ -253,7 +253,7 @@ def create_customer(
     customer = Customer(
         customer_code=body.customer_code,
         customer_name=body.customer_name,
-        data_source=settings.data_environment,
+        data_source=settings.data_kind,
         created_by=current.user.id,
         updated_by=current.user.id,
     )

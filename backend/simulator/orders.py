@@ -355,8 +355,8 @@ def seed_master() -> tuple[int, int]:
     from app.db import get_engine
     from app.models import Customer, Item
 
-    if get_settings().data_environment != "synthetic":
-        raise SystemExit("DATA_ENVIRONMENT=synthetic 에서만 가상 기준정보를 등록할 수 있습니다.")
+    if get_settings().data_kind != "synthetic":
+        raise SystemExit("DATA_KIND=synthetic 에서만 가상 기준정보를 등록할 수 있습니다.")
     ctx = AuditContext.for_cli()
     added_items = added_customers = 0
     with Session(get_engine()) as db:

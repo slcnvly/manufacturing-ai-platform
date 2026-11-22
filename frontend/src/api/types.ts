@@ -1,7 +1,7 @@
 // 백엔드 응답 타입(backend/app/auth.py, admin_users.py, admin_audit.py, mst_codes.py, hub_orders.py, agt_agent.py와 같게 유지)
 
 export type PermissionLevel = 'read' | 'write'
-export type DataEnvironment = 'synthetic' | 'reference' | 'onetouch'
+export type DataKind = 'synthetic' | 'real'
 
 export interface Me {
   id: number
@@ -11,9 +11,9 @@ export interface Me {
   role_name: string
   must_change_password: boolean
   permissions: Partial<Record<string, PermissionLevel>>
-  data_environment: DataEnvironment
-  // reference 환경의 자료 출처 이름(서버 설정값). 그 밖의 환경에서는 빈 값
-  data_environment_label: string
+  // 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(서버의 회사 프로필 값)
+  data_kind: DataKind
+  company_name: string
 }
 
 export interface Role {
@@ -68,7 +68,7 @@ export interface ItemRow {
   item_name: string
   default_unit: string
   is_active: boolean
-  data_source: DataEnvironment
+  data_source: DataKind
   created_at: string
   updated_at: string
 }
@@ -78,7 +78,7 @@ export interface CustomerRow {
   customer_code: string
   customer_name: string
   is_active: boolean
-  data_source: DataEnvironment
+  data_source: DataKind
   created_at: string
   updated_at: string
 }
@@ -92,7 +92,7 @@ export interface ImportBatch {
   file_size: number
   file_sha256: string
   sheet_name: string
-  data_source: DataEnvironment
+  data_source: DataKind
   status: ImportStatus
   total_rows: number
   valid_rows: number
@@ -130,7 +130,7 @@ export interface SalesOrderRow {
   quote_no: string | null
   remarks: string | null
   batch_id: number
-  data_source: DataEnvironment
+  data_source: DataKind
 }
 
 // AGT-01, AGT-05
@@ -140,7 +140,7 @@ export interface AgentStatus {
   enabled: boolean
   reason: AgentDisabledReason | null
   model: string | null
-  data_environment: DataEnvironment
+  data_kind: DataKind
 }
 
 export type AgentQuestionStatus = 'running' | 'completed' | 'failed' | 'aborted'
@@ -172,7 +172,7 @@ export interface AgentQuestionSummary {
   needs_evidence_check: boolean
   unverified_numbers: string[]
   model: string
-  data_source: DataEnvironment
+  data_source: DataKind
   duration_ms: number | null
 }
 
@@ -215,7 +215,7 @@ export interface BaselineBatch {
   file_name: string
   file_size: number
   file_sha256: string
-  data_source: DataEnvironment
+  data_source: DataKind
   status: BaselineBatchStatus
   uploaded_by_login_id: string | null
   uploaded_at: string
@@ -230,7 +230,7 @@ export interface BaselineBatch {
 export interface BaselineBatchSummary {
   id: number
   file_name: string
-  data_source: DataEnvironment
+  data_source: DataKind
   status: BaselineBatchStatus
   sheet_count: number
   total_rows: number
@@ -265,7 +265,7 @@ export interface CadFileSummary {
   file_size: number
   file_format: 'dwg' | 'dxf'
   dwg_version: string | null
-  data_source: DataEnvironment
+  data_source: DataKind
   uploaded_by_login_id: string | null
   uploaded_at: string
   job_status: CadJobStatus
@@ -370,7 +370,7 @@ export interface GeneratedBom {
   id: number
   file_id: number
   file_name: string
-  data_source: DataEnvironment
+  data_source: DataKind
   status: BomStatus
   template_code: string | null
   template_version: number | null
@@ -399,7 +399,7 @@ export interface RuleQuoteLine {
 
 export interface RuleQuote {
   bom_id: number
-  data_source: DataEnvironment
+  data_source: DataKind
   status: 'complete' | 'incomplete'
   price_date: string
   subtotal_amount: string | null
@@ -426,7 +426,7 @@ export interface QuoteDocument {
   notes: string[]
   valid_until: string
   remarks: string | null
-  data_source: DataEnvironment
+  data_source: DataKind
   created_by: string
   created_at: string
 }
@@ -440,7 +440,7 @@ export interface DashboardTopEntry {
 }
 
 export interface DashboardData {
-  data_environment: DataEnvironment
+  data_kind: DataKind
   prices_visible: boolean
   orders: {
     line_count: number

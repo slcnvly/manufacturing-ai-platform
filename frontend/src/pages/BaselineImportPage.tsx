@@ -1,5 +1,5 @@
 // HUB-01 데이터통합관리(KD-1): 기초데이터 양식(여러 시트) 업로드 → 시트별 검증 미리보기 → 시트 단위 확정.
-// 오류(확정 불가)와 경고(확정 가능)를 나눈다. 오류 행 제외 확정은 참고 데이터(reference) 환경 업로드에만 쓸 수 있다.
+// 오류(확정 불가)와 경고(확정 가능)를 나눈다. 오류 행 제외 확정은 실제 데이터(real) 환경 업로드에만 쓸 수 있다.
 // 단가·금액·원가 열은 열람 권한이 없으면 서버가 "(권한 없음)"으로 바꿔 보낸다.
 import { UploadOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -103,7 +103,7 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void
             onChange={setDataSource}
             options={[
               { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'reference', label: 'reference (참고 데이터)' },
+              { value: 'real', label: 'real (실제 데이터)' },
             ]}
           />
           <Upload
@@ -129,7 +129,7 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void
             업로드·검증
           </Button>
         </Flex>
-        <Typography.Text type="secondary">현재 데이터 환경: {me.data_environment} (같은 출처 등급만 올릴 수 있습니다)</Typography.Text>
+        <Typography.Text type="secondary">현재 데이터 환경: {me.data_kind} (같은 출처 등급만 올릴 수 있습니다)</Typography.Text>
         {localError && <Alert type="error" showIcon title={localError} />}
         {upload.isError && <Alert type="error" showIcon title={errorMessage(upload.error)} />}
       </Flex>

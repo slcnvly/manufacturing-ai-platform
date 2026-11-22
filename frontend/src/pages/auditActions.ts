@@ -11,6 +11,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.password_reset': '관리자 비밀번호 재설정',
   'cli.admin_created': 'CLI 관리자 생성',
   'cli.password_reset': 'CLI 비밀번호 재설정',
+  'cli.user_deactivated': 'CLI 계정 비활성화',
   'item.created': '품목 등록',
   'item.activated': '품목 사용',
   'item.deactivated': '품목 사용 중지',

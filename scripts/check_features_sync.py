@@ -1,6 +1,6 @@
 """요구사항 동기화 검사.
 
-docs/requirements.md "기능 목록" 표와 frontend/src/features.json이 다음을 만족하는지 검사한다.
+docs/onetouch/requirements.md "기능 목록" 표와 frontend/src/features.json이 다음을 만족하는지 검사한다.
   - 기능 ID 집합이 정확히 같다(45개, 중복 없음)
   - 같은 ID의 상위 메뉴와 기능명이 같다
   - features.json의 경로가 비어 있지 않고 중복되지 않는다
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REQUIREMENTS_PATH = REPO_ROOT / "docs" / "requirements.md"
+REQUIREMENTS_PATH = REPO_ROOT / "docs" / "onetouch" / "requirements.md"
 FEATURES_PATH = REPO_ROOT / "frontend" / "src" / "features.json"
 
 EXPECTED_COUNT = 45

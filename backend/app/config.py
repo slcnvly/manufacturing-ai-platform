@@ -4,13 +4,14 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.cad_table import DEFAULT_TABLE_LABELS
+from app.company import load_profile
 
-# 데이터 출처 등급(CLAUDE.md "데이터 출처")
-DataEnvironment = Literal["synthetic", "reference", "onetouch"]
+# 데이터 종류(CLAUDE.md "데이터 출처"): 가상 / 실제. 회사는 COMPANY가 따로 정한다.
+DataKind = Literal["synthetic", "real"]
 
 
 class Settings(BaseSettings):
@@ -20,12 +21,14 @@ class Settings(BaseSettings):
     # SecretStr: print/repr/로그에 비밀번호가 포함된 URL이 그대로 나오지 않게 한다.
     database_url: SecretStr
 
-    # 현재 데이터 환경. 화면 상단 표시와 /auth/me 응답에 쓴다. 기본값 없음(잘못된 표시 방지).
-    data_environment: DataEnvironment
-    # reference 환경의 화면 상단 표시에 넣을 자료 출처 이름(회사 이름).
-    # 코드에 넣지 않고 .env로만 준다.
-    # 비어 있으면 "참고 데이터"만 표시한다.
-    reference_data_label: str = Field(default="", max_length=100)
+    # 이 실행 환경의 회사. 기본값 없음: 없으면 기동하지 않는다(두 회사 분리, decisions.md).
+    # DB의 회사 표식과 다르면 기동을 거부한다(app/data_environment.py).
+    company: str = Field(min_length=2, max_length=16)
+    # 데이터 종류(가상 / 실제). 회사 × 종류마다 DB가 따로다. 기본값 없음(잘못된 표시 방지).
+    data_kind: DataKind
+    # 양식 공정코드 → 회사 표준 공정 대응표 덮어쓰기(JSON 객체, 값 null = 대응 없음).
+    # 비어 있으면 회사 프로필 기본값만 쓴다.
+    company_process_map: str = Field(default="", max_length=4000)
 
     # 상태 변경 요청의 Origin 헤더가 있으면 이 목록과 정확히 일치해야 한다(쉼표 구분).
     # 기본값 없음: 배포 환경마다 반드시 명시한다.
@@ -132,6 +135,13 @@ class Settings(BaseSettings):
     agent_price_input_per_mtok: Decimal | None = None
     agent_price_cached_input_per_mtok: Decimal | None = None
     agent_price_output_per_mtok: Decimal | None = None
+
+    @field_validator("company")
+    @classmethod
+    def _company_is_installed(cls, value: str) -> str:
+        # 설치되지 않은 회사 코드면 여기서 실패한다(기동 불가). 프로필 내용은 검사만 하고 버린다.
+        load_profile(value)
+        return value
 
     @property
     def allowed_origin_set(self) -> frozenset[str]:

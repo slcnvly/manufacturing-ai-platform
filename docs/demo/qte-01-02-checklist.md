@@ -1,5 +1,7 @@
 # QTE-01·QTE-02 화면 확인 목록
 
+> 2026-11-21: 이 문서의 환경 전환 방법(`DATA_ENVIRONMENT`, `DB_VOLUME=pgdata`/`pgdata_reference`, `REFERENCE_DATA_LABEL`)은 옛 구조다. 지금은 회사 × 데이터 종류 구조이며 전환 방법은 README "데이터 환경 전환"을 따른다(synthetic = `.env` 기본, reference = `deploy/kyungdong/real.env`).
+
 대상: QTE-01(CAD도면분석), QTE-02(객체 인식 결과 관리). 브라우저에서 직접 확인한다.
 reference(실제 경동 도면)와 synthetic(가상 도면) 두 환경에서 확인한다. **reference DB에 synthetic 파일을 올리지 않는다.**
 

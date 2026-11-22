@@ -1,9 +1,9 @@
 """문서-정의 일치 검사.
 
-docs/data-requests/*.md 의 필드 표가 specs.py에서 생성한 표와 같은지 확인한다.
+요청 문서 폴더(--docs)의 *.md 필드 표가 specs.py에서 생성한 표와 같은지 확인한다.
 
-  python -m data_requests.check_docs --docs ../docs/data-requests  # 검사(다르면 종료 코드 1)
-  python -m data_requests.check_docs --docs ../docs/data-requests --write  # 표를 다시 생성
+  python -m data_requests.check_docs --docs <요청 문서 폴더>           # 검사(다르면 종료 코드 1)
+  python -m data_requests.check_docs --docs <요청 문서 폴더> --write   # 표를 다시 생성
 
 문서의 필드 표는 FIELDS_BEGIN / FIELDS_END 표식 사이에 둔다. 표식 사이는 직접 고치지 않는다.
 CI(backend 작업)는 저장소 전체를 체크아웃한 러너에서 이 검사를 실행한다.
@@ -27,6 +27,19 @@ DOC_FILES = {
     "bom": "bom.md",
     "quotes": "quotes.md",
     "processes": "processes.md",
+    # 역공학 요청 템플릿(2026-11-21)
+    "rates": "rates.md",
+    "actual_costs": "actual-costs.md",
+    "part_blocks": "part-blocks.md",
+    "table_labels": "table-labels.md",
+    "inventory": "inventory.md",
+    "inbound": "inbound.md",
+    "shipments": "shipments.md",
+    "inspections": "inspections.md",
+    "claims": "claims.md",
+    "lead_times": "lead-times.md",
+    "agent_documents": "agent-documents.md",
+    "labeled_drawings": "labeled-drawings.md",
 }
 
 
@@ -85,7 +98,7 @@ def check(docs_dir: Path, *, write: bool = False) -> list[str]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m data_requests.check_docs")
-    parser.add_argument("--docs", type=Path, required=True, help="docs/data-requests 경로")
+    parser.add_argument("--docs", type=Path, required=True, help="요청 문서 폴더 경로")
     parser.add_argument("--write", action="store_true", help="다른 표를 specs.py 기준으로 덮어씀")
     args = parser.parse_args(argv)
     problems = check(args.docs, write=args.write)

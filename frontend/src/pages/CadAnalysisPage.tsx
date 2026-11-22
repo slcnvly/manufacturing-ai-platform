@@ -25,7 +25,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
   const me = useMe()
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
-  const [dataSource, setDataSource] = useState<string | undefined>(me.data_environment)
+  const [dataSource, setDataSource] = useState<string | undefined>(me.data_kind)
   const [localError, setLocalError] = useState<string | null>(null)
   const upload = useMutation({
     mutationFn: () => {
@@ -55,7 +55,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
             onChange={setDataSource}
             options={[
               { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'reference', label: 'reference (참고 데이터)' },
+              { value: 'real', label: 'real (실제 데이터)' },
             ]}
           />
           <Upload

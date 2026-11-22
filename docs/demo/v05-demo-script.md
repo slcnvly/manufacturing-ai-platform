@@ -62,7 +62,7 @@ ls "$DEST"
 | 8-2 | 통합 AI질의 | "10월과 9월 수주 수량 비교해줘" | "비교는 끝난 달끼리 합니다. 가상 데이터는 10월부터 있어 9월은 '없음'으로 나옵니다." |
 | 8-3 | 사용자 질문이력 (admin → viewer) | admin은 "전체 사용자" 보기, viewer 창에서는 본인 질문만 | "질문 이력은 본인 것만 보이고, 관리자가 다른 사람 이력을 보면 감사 로그에 남습니다." |
 
-Agent 질문은 **끝난 달끼리 비교하는 질문**을 쓴다. 이유: "이번 달 vs 지난달"은 진행 중인 이번 달과 지난달 전체를 비교해 감소로 보이기 쉽고, 비교 방식은 PM 확인 전이다(docs/requirements.md 확인 필요 목록).
+Agent 질문은 **끝난 달끼리 비교하는 질문**을 쓴다. 이유: "이번 달 vs 지난달"은 진행 중인 이번 달과 지난달 전체를 비교해 감소로 보이기 쉽고, 비교 방식은 PM 확인 전이다(docs/onetouch/requirements.md 확인 필요 목록).
 - Agent 시연에는 `.env`의 `AGENT_ENABLED=true`, `OPENAI_MODEL`, `OPENAI_API_KEY`가 필요하다. 질문마다 실제 OpenAI 비용이 든다(질문당 약 $0.0001~0.0002).
 - 같은 질문도 답 문장이 매번 조금씩 다를 수 있다. 리허설에서 8~8-2 질문을 미리 한 번씩 확인한다(평가 결과: docs/agent-design.md 8.14·8.15).
 - 8-2는 평가 문항에 없는 질문이므로 리허설에서 답과 근거를 반드시 확인한다.
@@ -71,7 +71,7 @@ Agent 질문은 **끝난 달끼리 비교하는 질문**을 쓴다. 이유: "이
 
 ### 질문이 나오면 보여줄 것(선택)
 - 대용량: `13_max_rows.xlsx`(20,000행) 업로드에 약 20초가 걸립니다. V1에서 백그라운드 작업으로 바꿀 예정입니다. 바탕화면 복사 목록에는 없으므로 `backend/.synthetic/demo/`에서 선택합니다.
-- 데이터 요청: `docs/data-requests/pm-summary.md`, 템플릿 생성 `docker compose exec backend python -m data_requests.templates --out .data-requests`
+- 데이터 요청: `docs/onetouch/data-requests/pm-summary.md`, 템플릿 생성 `docker compose exec backend python -m data_requests.templates --out .data-requests`
 
 ## 3. 보여줄 수 있는 것 / 아직 보여줄 수 없는 것
 

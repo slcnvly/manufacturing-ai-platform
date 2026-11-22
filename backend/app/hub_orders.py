@@ -77,10 +77,10 @@ REVALIDATION_FAILED_DETAIL = (
     "오류 행을 확인한 뒤 취소하고 다시 업로드해 주세요."
 )
 CONFLICT_DETAIL = "다른 확정과 충돌했습니다. 다시 시도해 주세요."
-SYNTHETIC_ONLY_DETAIL = "가상 데이터 환경에서는 원터치 실데이터(onetouch)를 올릴 수 없습니다."
+SYNTHETIC_ONLY_DETAIL = "가상 데이터 환경에서는 실제 데이터(real)를 올릴 수 없습니다."
 ENV_MISMATCH_DETAIL = "현재 데이터 환경과 다른 출처 등급의 파일은 올릴 수 없습니다."
 
-UploadDataSource = Literal["synthetic", "onetouch"]
+UploadDataSource = Literal["synthetic", "real"]
 
 Reader = Annotated[CurrentUser, Depends(require_permission("HUB", "read"))]
 Writer = Annotated[CurrentUser, Depends(require_permission("HUB", "write"))]
@@ -254,11 +254,11 @@ def _too_large(settings: Settings) -> HTTPException:
 
 def _check_data_source(data_source: str, settings: Settings) -> None:
     # 출처 등급은 현재 데이터 환경과 같아야 한다(등급이 다른 데이터를 섞지 않는다) [가정].
-    if data_source == settings.data_environment:
+    if data_source == settings.data_kind:
         return
     detail = (
         SYNTHETIC_ONLY_DETAIL
-        if settings.data_environment == "synthetic" and data_source == "onetouch"
+        if settings.data_kind == "synthetic" and data_source == "real"
         else ENV_MISMATCH_DETAIL
     )
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)

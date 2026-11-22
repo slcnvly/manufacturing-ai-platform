@@ -81,7 +81,7 @@ def test_me_returns_permissions_of_role(client: TestClient, test_engine: Engine)
 
     assert body["permissions"] == PERMISSIONS["viewer"]
     assert "ADM" not in body["permissions"]
-    assert body["data_environment"] == get_settings().data_environment
+    assert body["data_kind"] == get_settings().data_kind
 
 
 def test_role_change_applies_to_existing_session(client: TestClient, test_engine: Engine) -> None:

@@ -1,4 +1,4 @@
-"""원터치 데이터 요청 템플릿 테스트 (HUB-01 수주 템플릿 호환, QTE-01·QTE-03·QTE-04 요청 템플릿).
+"""데이터 요청 템플릿 테스트 (HUB-01 수주 템플릿 호환, QTE-01·QTE-03·QTE-04 요청 템플릿).
 
 예시·채움 데이터는 모두 synthetic(가상)이다.
 """
@@ -13,6 +13,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 from sqlalchemy import Engine
 
+from app.company import load_profile
+from app.config import get_settings
 from app.order_excel import (
     HEADERS,
     PREFERRED_SHEET_NAME,
@@ -25,10 +27,12 @@ from data_requests.specs import (
     BOM,
     CAD,
     DATASETS,
+    LEAD_TIMES,
     ORDER_NOTES,
     ORDERS,
     PROCESSES,
     QUOTES,
+    REVERSE_DATASETS,
     DatasetSpec,
 )
 from data_requests.templates import (
@@ -165,7 +169,7 @@ def test_hub01_filled_order_template_uploads_without_errors(
     """HUB-01: 템플릿에 synthetic 행을 채운 파일은 업로드 검증을 오류 없이 통과한다."""
     seed_master(test_engine)
     admin = admin_client(make_client, test_engine)
-    batch = upload_ok(admin, _filled_order_template(normal_rows()), file_name="원터치_수주.xlsx")
+    batch = upload_ok(admin, _filled_order_template(normal_rows()), file_name="가상_수주.xlsx")
     assert batch["sheet_name"] == "수주"
     assert (batch["total_rows"], batch["error_rows"]) == (30, 0)
 
@@ -182,7 +186,11 @@ def test_hub01_empty_order_template_is_no_data(
 
 def test_templates_cli_writes_one_file_per_dataset(tmp_path: Path) -> None:
     assert main(["--out", str(tmp_path)]) == 0
-    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(d.file_name for d in DATASETS)
+    company_name = load_profile(get_settings().company).display_name
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        f"{company_name}_{d.file_name}" for d in DATASETS
+    )
+    assert all(company_name not in d.file_name for d in DATASETS)
 
 
 @pytest.mark.parametrize("dataset", DATASETS, ids=lambda s: s.key)
@@ -265,3 +273,45 @@ def test_process_template_has_outsourcing_on_process_row() -> None:
     sheet = _open(build_template(PROCESSES))[PROCESSES.input_sheet]
     row = [c.value for c in sheet[1]]
     assert "공정코드 [가정]" in row and "외주 여부 [가정]" in row
+
+
+# ---------------------------------------------------------------- 역공학 요청 템플릿 (2026-11-21)
+
+
+@pytest.mark.parametrize("dataset", REVERSE_DATASETS, ids=lambda s: s.key)
+def test_reverse_template_has_three_full_width_examples(dataset: DatasetSpec) -> None:
+    """INB·SHP·KPI·QTE 요청 템플릿: 예시는 3행이고 열 수가 헤더와 같으며 회사 실제 값이 아니다."""
+    assert len(dataset.examples) == 3
+    assert all(len(row) == len(dataset.fields) for row in dataset.examples)
+    assert all(row[-1] == "가상 데이터" for row in dataset.examples)
+    assert dataset.upload_ready is False
+
+
+def test_lead_time_template_has_the_four_timestamps() -> None:
+    """KPI-01: 제조(작업지시 확정 ~ 포장 완료)·수주출하(수주 확정 ~ 출하 완료) 리드타임 시각."""
+    required = {f.header for f in LEAD_TIMES.fields if f.required}
+    assert {
+        "수주 확정 시각",
+        "작업지시 확정 시각",
+        "포장 완료 시각",
+        "출하 완료 시각",
+    } <= required
+
+
+def test_reverse_template_keys_are_unique_and_documented() -> None:
+    """요청 템플릿 key·파일 이름이 겹치지 않고, 문서 목록에 없는 key가 있으면 검사가 실패한다."""
+    keys = [d.key for d in DATASETS]
+    assert len(keys) == len(set(keys))
+    assert len({d.file_name for d in DATASETS}) == len(DATASETS)
+    from data_requests.check_docs import DOC_FILES
+
+    assert set(keys) == set(DOC_FILES)
+
+
+def test_doc_check_fails_when_reverse_doc_missing(tmp_path: Path) -> None:
+    """실패 경로: 역공학 요청 문서가 하나 없으면 문서-정의 검사가 그 파일을 알려 준다."""
+    from data_requests.check_docs import check
+
+    docs = _write_docs(tmp_path)
+    (docs / "lead-times.md").unlink()
+    assert check(docs) == ["lead-times.md: 문서가 없습니다."]

@@ -447,7 +447,7 @@ def test_agt01_tools_only_read_current_data_source(
     execute(
         test_engine,
         "INSERT INTO items (item_code, item_name, default_unit, data_source) "
-        "VALUES ('ITM-REAL', '실데이터 품목', 'EA', 'onetouch')",
+        "VALUES ('ITM-REAL', '실데이터 품목', 'EA', 'real')",
     )
     outcome = _run(test_engine, seeded["admin"], "lookup_master", {"kind": "item", "query": "ITM"})
     assert "ITM-REAL" not in [r["code"] for r in outcome.output["rows"]]

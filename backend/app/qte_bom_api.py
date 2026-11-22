@@ -327,7 +327,7 @@ def update_formulas(
 ) -> TemplateLineOut:
     """시스템용 산식 저장(빈 값 = 산식 없음). 허용 목록 검사를 통과한 산식만 저장한다."""
     line = db.get(BomTemplateLine, line_id, with_for_update=True)
-    if line is None or line.data_source != settings.data_environment:
+    if line is None or line.data_source != settings.data_kind:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=LINE_NOT_FOUND)
     try:
         quantity = validate_formula(settings, body.system_quantity_formula)
@@ -362,7 +362,7 @@ def list_template_lines(
     template_id: int, current: ReadUser, db: Db, settings: AppSettings
 ) -> list[TemplateLineOut]:
     template = db.get(BomTemplate, template_id)
-    if template is None or template.data_source != settings.data_environment:
+    if template is None or template.data_source != settings.data_kind:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=LINE_NOT_FOUND)
     lines = db.scalars(
         select(BomTemplateLine)

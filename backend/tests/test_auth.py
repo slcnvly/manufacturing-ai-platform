@@ -49,7 +49,7 @@ def test_login_success_sets_secure_session_cookie(client: TestClient, test_engin
     body = response.json()
     assert body["login_id"] == "alice"
     assert body["role"] == "estimator"
-    assert body["data_environment"] == get_settings().data_environment
+    assert body["data_kind"] == get_settings().data_kind
     assert "password_hash" not in response.text
     cookie = response.headers["set-cookie"]
     hours = get_settings().session_absolute_timeout_hours

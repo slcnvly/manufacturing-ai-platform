@@ -228,7 +228,7 @@ def test_upload_rejections(make_client: MakeClient, test_engine: Engine) -> None
     assert upload(client, DWG_HEADER, "vessel.dxf").status_code == 400
     assert upload(client, b"hello", "a.dwg").status_code == 400
     assert upload(client, b"", "a.dxf").status_code == 400
-    assert upload(client, content, data_source="reference").status_code == 400
+    assert upload(client, content, data_source="real").status_code == 400
     with override_settings(cad_upload_max_file_bytes=len(content) - 1):
         assert upload(client, content).status_code == 413
     assert upload(client, content).status_code == 201

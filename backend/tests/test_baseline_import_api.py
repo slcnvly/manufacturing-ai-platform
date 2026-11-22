@@ -276,22 +276,22 @@ def test_reference_to_erroneous_row_is_error(make_client: MakeClient, test_engin
 
 
 def test_exclude_error_rows_only_in_reference(make_client: MakeClient, test_engine: Engine) -> None:
-    """KD-1: 오류 행 제외 확정은 reference 환경에서만. 제외 행과 사유를 남긴다."""
+    """KD-1: 오류 행 제외 확정은 실제 데이터(real) 환경에서만. 제외 행과 사유를 남긴다."""
     client = admin_client(make_client, test_engine)
     data = normal_rows()
     data[QUOTES][1]["견적 금액(원)"] = None
     synthetic = upload_ok(client, workbook_bytes(data))
     response = confirm(client, synthetic["id"], [QUOTES], exclude=True)
     assert response.status_code == 400
-    assert "reference" in response.json()["detail"]
+    assert "실제 데이터(real)" in response.json()["detail"]
 
     execute(
         test_engine,
         "TRUNCATE baseline_import_rows, baseline_import_sheets, baseline_import_batches CASCADE",
     )
-    with override_settings(data_environment="reference"):
+    with override_settings(data_kind="real"):
         assert upload(client, workbook_bytes(data)).status_code == 400  # synthetic 등급 거부
-        batch = upload_ok(client, workbook_bytes(data), data_source="reference")
+        batch = upload_ok(client, workbook_bytes(data), data_source="real")
         assert batch["can_exclude_error_rows"] is True
         response = confirm_all(client, batch, exclude=True)
         assert response.status_code == 200, response.text
@@ -302,7 +302,7 @@ def test_exclude_error_rows_only_in_reference(make_client: MakeClient, test_engi
         assert [r["raw_values"]["견적번호"] for r in excluded] == ["VQ-0002"]
         assert issues(excluded[0]) == [("견적 금액(원)", "필수 값이 비어 있습니다.")]
     assert _all(test_engine, "SELECT quote_no, data_source FROM quote_history") == [
-        ("VQ-0001", "reference")
+        ("VQ-0001", "real")
     ]
 
 
@@ -321,7 +321,7 @@ def test_confirm_revalidation_failure_keeps_preview(
     # 미리보기 후 모델이 다른 출처 등급으로 바뀜(참조 불가)
     execute(
         test_engine,
-        "UPDATE product_models SET data_source = 'reference' WHERE model_code = 'VM-T500'",
+        "UPDATE product_models SET data_source = 'real' WHERE model_code = 'VM-T500'",
     )
     response = confirm(client, batch["id"], [PARTNERS, QUOTES])
     assert response.status_code == 409
@@ -404,7 +404,7 @@ def test_file_rejections(make_client: MakeClient, test_engine: Engine) -> None:
     assert "가져올 수 있는 시트가 없습니다" in upload(client, empty).json()["detail"]
     assert upload(client, b"not xlsx", file_name="a.xlsx").status_code == 400
     assert upload(client, workbook_bytes(), file_name="a.xlsm").status_code == 400
-    assert upload(client, workbook_bytes(), data_source="reference").status_code == 400
+    assert upload(client, workbook_bytes(), data_source="real").status_code == 400
 
     content = workbook_bytes()
     first = upload_ok(client, content)

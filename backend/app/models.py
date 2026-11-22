@@ -108,7 +108,7 @@ class AuditLog(Base):
 
 
 # 업무 데이터의 출처 등급(CLAUDE.md "데이터 출처"). 등급이 다른 데이터를 섞지 않는다.
-DATA_SOURCE_CHECK = "data_source IN ('synthetic', 'reference', 'onetouch')"
+DATA_SOURCE_CHECK = "data_source IN ('synthetic', 'real')"
 
 # 업로드 배치 상태: 검증 중 → 미리보기 → 확정 또는 취소
 IMPORT_STATUSES = ("validating", "preview", "confirmed", "cancelled")
@@ -276,18 +276,18 @@ class SalesOrder(Base):
 
 
 class SystemEnvironment(Base):
-    """DB 환경 표식(1행). DATA_ENVIRONMENT와 다르면 기동을 거부한다(app/data_environment.py)."""
+    """DB 표식(1행): 회사와 데이터 종류. 설정(COMPANY, DATA_KIND)과 다르면 기동을 거부한다."""
 
     __tablename__ = "system_environment"
     __table_args__ = (
         CheckConstraint("id = 1", name="single_row"),
-        CheckConstraint(
-            "data_environment IN ('synthetic', 'reference', 'onetouch')", name="data_environment"
-        ),
+        CheckConstraint("data_kind IN ('synthetic', 'real')", name="data_kind"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    data_environment: Mapped[str] = mapped_column(String(16))
+    data_kind: Mapped[str] = mapped_column(String(16))
+    # 이 DB의 회사. 비어 있으면(이전 가상 DB) `claim-company`로 한 번 명시해야 기동된다.
+    company: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -528,7 +528,7 @@ class BomTemplateLine(Base):
     item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("items.id"))
     base_quantity: Mapped[Decimal] = mapped_column(Numeric)
     unit: Mapped[str] = mapped_column(String(20))
-    # 경동 원문 산식(참고 메모, 계산에 쓰지 않음)
+    # 양식 원문 산식(참고 메모, 계산에 쓰지 않음)
     quantity_formula: Mapped[str | None] = mapped_column(String(500))
     # 시스템용 산식(QTE-04, app/qte_formula.py 허용 목록). 비면 기준 수량을 쓴다.
     # 수량 산식 결과 단위 = 이 줄의 unit. 부피 산식 결과 단위 = mm³(중량 = 부피 × 재질별 밀도).

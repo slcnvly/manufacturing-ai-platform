@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
 from app.cad_features import FEATURE_BY_NAME, FEATURES
-from app.config import DataEnvironment, Settings, get_settings
+from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
     AgentModelRequest,
@@ -115,7 +115,7 @@ class AgentSummary(BaseModel):
 
 
 class DashboardOut(BaseModel):
-    data_environment: DataEnvironment
+    data_kind: DataKind
     prices_visible: bool
     orders: OrdersSummary
     cad: CadSummary
@@ -264,10 +264,10 @@ def _agent(db: Session) -> AgentSummary:
     )
 
 
-def build_dashboard(db: Session, *, data_environment: DataEnvironment, role: str) -> DashboardOut:
+def build_dashboard(db: Session, *, data_kind: DataKind, role: str) -> DashboardOut:
     visible = can_view_prices(role)
     return DashboardOut(
-        data_environment=data_environment,
+        data_kind=data_kind,
         prices_visible=visible,
         orders=_orders(db, visible),
         cad=_cad(db),
@@ -279,4 +279,4 @@ def build_dashboard(db: Session, *, data_environment: DataEnvironment, role: str
 @router.get("/dashboard")
 def get_dashboard(current: Reader, db: Db, settings: AppSettings) -> DashboardOut:
     """데이터시각화 집계(HUB-03). 읽기 전용."""
-    return build_dashboard(db, data_environment=settings.data_environment, role=current.user.role)
+    return build_dashboard(db, data_kind=settings.data_kind, role=current.user.role)
