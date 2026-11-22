@@ -149,6 +149,9 @@ class Settings(BaseSettings):
 
     # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어 [가정: 실제 번호 체계 확인 전]
     material_lot_prefix: str = Field(default="RM", pattern=r"^[A-Z0-9]{1,10}$")
+    # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어 [가정: 번호 체계 확인 전]
+    shipment_prefix: str = Field(default="SH", pattern=r"^[A-Z0-9]{1,10}$")
+    product_lot_prefix: str = Field(default="FG", pattern=r"^[A-Z0-9]{1,10}$")
 
     @property
     def iot_prefix(self) -> str:

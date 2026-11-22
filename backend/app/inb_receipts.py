@@ -23,6 +23,7 @@ from app.auth_deps import CurrentUser
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Inspection, MaterialLot, MaterialUsage
+from app.numbering import next_day_number
 from app.permissions import can_view_prices, require_permission
 
 router = APIRouter(prefix="/inb", tags=["inb"])
@@ -174,10 +175,7 @@ def _check_supplier(db: Session, supplier_id: int) -> None:
 
 def next_lot_no(db: Session, prefix: str, received_on: date, attempt: int = 0) -> str:
     """`<접두어>-<YYMMDD>-<순번 3자리>`. 그날 번호 가운데 가장 큰 순번 + 1."""
-    head = f"{prefix}-{received_on:%y%m%d}-"
-    numbers = db.scalars(select(MaterialLot.lot_no).where(MaterialLot.lot_no.like(f"{head}%")))
-    used = [int(tail) for no in numbers if (tail := no[len(head) :]).isdigit()]
-    return f"{head}{max(used, default=0) + 1 + attempt:03d}"
+    return next_day_number(db, MaterialLot.lot_no, prefix, received_on, attempt)
 
 
 @router.get("/suppliers")

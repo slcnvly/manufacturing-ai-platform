@@ -22,6 +22,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
+import { ShipmentsPage } from './pages/ShipmentsPage'
 import { UsersPage } from './pages/UsersPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
@@ -42,6 +43,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'PRC-02': ProcessDataPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
+  'SHP-01': ShipmentsPage,
 }
 
 function FeatureRoute({ feature }: { feature: Feature }) {

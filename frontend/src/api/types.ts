@@ -621,6 +621,41 @@ export interface SupplierOption {
   name: string
 }
 
+// SHP-01 출하관리 (backend/app/shp_shipments.py)
+export interface Shipment {
+  id: number
+  shipment_no: string
+  product_lot_no: string
+  production_order_id: number
+  order_no: string
+  work_order_no: string | null
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  planned_ship_date: string | null
+  shipped_at: string | null
+  // 납기 준수. 출하 전이거나 납기일이 없으면 null
+  on_time: boolean | null
+  claim_count: number
+  remarks: string | null
+  data_source: DataKind
+  created_at: string
+}
+
+export interface ShipmentPage extends Page<Shipment> {
+  data_kind: DataKind
+  required_inspections: { code: string; name: string }[]
+}
+
+export interface ShippableOrder {
+  id: number
+  order_no: string
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  missing_inspections: string[]
+}
+
 export interface ProcessDataPage {
   data_kind: DataKind
   jobs: ProcessJob[]

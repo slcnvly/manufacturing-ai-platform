@@ -29,6 +29,7 @@ from app.prc_process_data import router as prc_process_data_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
+from app.shp_shipments import router as shp_shipments_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(dsh_equipment_router)
     application.include_router(inb_receipts_router)
     application.include_router(inb_lot_history_router)
+    application.include_router(shp_shipments_router)
     application.include_router(prc_process_data_router)
     return application
 

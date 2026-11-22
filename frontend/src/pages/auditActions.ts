@@ -14,6 +14,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cli.user_deactivated': 'CLI 계정 비활성화',
   'material_lot.created': '입고 등록',
   'material_lot.updated': '입고 수정',
+  'shipment.created': '출하 등록',
+  'shipment.updated': '출하 수정',
   'item.created': '품목 등록',
   'item.activated': '품목 사용',
   'item.deactivated': '품목 사용 중지',
