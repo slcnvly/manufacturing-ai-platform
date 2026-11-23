@@ -19,6 +19,8 @@ export default defineConfig({
   outputDir: `${out}/playwright`,
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:5173',
+    // 배포용 이미지를 로컬에서 확인할 때만(자체 서명 인증서, scripts/dev.sh e2e-prod)
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === 'true',
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
     viewport: { width: 1440, height: 900 },

@@ -1,5 +1,8 @@
 # 환경변수 파일 (실제 값은 커밋하지 않는다. 예시는 .env.example)
 .env
+# 배포 값 파일(비밀값 포함, 서버에만 둔다. 예시는 deploy/<회사>/prod.env.example)과 인증서
+deploy/*/prod.env
+deploy/prod/certs/
 
 # Python 가상환경과 캐시
 .venv/
@@ -28,5 +31,7 @@ backend/.synthetic/
 backend/.data-requests/
 # Agent 평가 결과(게이트 3 실행 결과, synthetic 기준)
 backend/.agent-eval/
+# 테스트 결과 파일(산출물 초안을 만들 때 쓴다, scripts/dev.sh deliverables)
+backend/.test-results/
 # 견적 ML 모델 파일(학습 명령으로 다시 만든다, 커밋하지 않음)
 backend/.ml-models/

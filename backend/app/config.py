@@ -48,6 +48,23 @@ class Settings(BaseSettings):
     # /docs, /redoc, /openapi.json 공개 여부. 기본값 false. 로컬 개발에서만 true로 둔다.
     api_docs_enabled: bool = False
 
+    # ---- 로그인 시도 제한(ADM-01). 값은 [가정]: 15분 안에 계정별 5회, 접속 주소별 20회
+    # 실패하면 잠근다. 잠긴 동안에는 맞는 비밀번호도 받지 않고, 응답은 틀렸을 때와 같다.
+    login_max_failures_per_account: int = Field(default=5, gt=0)
+    # 접속 주소 기준은 계정 기준보다 느슨하게 둔다(사무실이 주소 하나를 함께 쓰는 경우) [가정]
+    login_max_failures_per_address: int = Field(default=20, gt=0)
+    login_lock_minutes: int = Field(default=15, gt=0)
+    # 앞단 프록시(웹 서버, 로드 밸런서)의 수. 0이면 X-Forwarded-For를 전혀 보지 않고 직접 붙은
+    # 주소를 쓴다. n이면 X-Forwarded-For의 뒤에서 n번째 값(= 우리 프록시가 붙인 값)만 믿는다.
+    # 클라이언트가 직접 써 보낸 앞쪽 값은 믿지 않는다.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # 배포 환경 표시. production이면 기동할 때 운영 설정을 검사해 안전하지 않으면 뜨지 않는다
+    # (app/production_check.py).
+    app_env: Literal["development", "production"] = "development"
+    # 주기 실행(app/scheduler.py): 알림 점검, 문서 색인 대기 처리. 배포 환경에서만 켠다.
+    scheduler_enabled: bool = False
+    scheduler_interval_seconds: int = Field(default=300, ge=10)
+
     # 수주 엑셀 업로드 상한(HUB-01). 기본값은 V0.5 승인값(docs/decisions.md).
     order_upload_max_file_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     # 압축 해제 총량과 파일(zip 항목)별 압축 비율 상한(zip bomb 방지)

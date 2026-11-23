@@ -1,0 +1,16 @@
+# 배포용 앞단 프록시(HTTPS). docker-compose.prod.yml의 proxy 서비스가 읽는다.
+# - SITE_ADDRESS: 접속 도메인(예: mes.example.com). 이 도메인이 서버의 공인 주소를 가리키면
+#   Caddy가 인증서를 받아 오고 갱신한다. http(80)로 온 요청은 https로 돌린다.
+# - TLS_MODE=internal 이면 자체 서명 인증서를 쓴다(로컬에서 배포용 이미지를 확인할 때만).
+# - 접속 주소는 X-Forwarded-For에 Caddy가 본 주소 하나만 넣는다(클라이언트가 보낸 값은 버린다).
+{
+	admin off
+}
+
+{$SITE_ADDRESS} {
+	tls {$TLS_MODE}
+	encode gzip
+	reverse_proxy frontend:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

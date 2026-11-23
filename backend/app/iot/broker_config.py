@@ -19,6 +19,7 @@ import base64
 import hashlib
 import os
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.iot.contract import check_level
@@ -55,10 +56,33 @@ def acl_text(prefixes: list[str]) -> str:
     return "\n".join(lines)
 
 
-def conf_text(*, port: int, broker_dir: str, data_dir: str | None, max_queued_messages: int) -> str:
+@dataclass(frozen=True)
+class TlsListener:
+    """암호화(TLS) 수신 설정. 공장 쪽 수집기가 인터넷을 거쳐 붙을 때 쓴다.
+
+    인증서와 개인 키는 이 도구가 만들지 않는다(배포할 때 받은 파일의 경로만 적는다).
+    계정·비밀번호·주제 권한은 평문 수신과 똑같이 적용된다.
+    """
+
+    port: int
+    cert_file: str
+    key_file: str
+    # 인증서를 발급한 기관의 파일(중간 인증서가 따로 있을 때)
+    ca_file: str = ""
+
+
+def conf_text(
+    *,
+    port: int,
+    broker_dir: str,
+    data_dir: str | None,
+    max_queued_messages: int,
+    tls: TlsListener | None = None,
+) -> str:
     lines = [
         "# app/iot/broker_config.py가 만든 파일(직접 고치지 않는다)",
         "per_listener_settings false",
+        # 평문 수신: 같은 서버 안의 수집 서비스만 쓴다(밖으로 열지 않는다)
         f"listener {port} 0.0.0.0",
         "allow_anonymous false",
         f"password_file {broker_dir}/passwd",
@@ -74,6 +98,16 @@ def conf_text(*, port: int, broker_dir: str, data_dir: str | None, max_queued_me
         lines += ["persistence true", f"persistence_location {data_dir}/", "autosave_interval 10"]
     else:
         lines += ["persistence false"]
+    if tls is not None:
+        # 암호화 수신: 밖(공장의 수집기)에서 붙는 문. TLS 1.2 이상만 받는다
+        lines += [
+            f"listener {tls.port} 0.0.0.0",
+            f"certfile {tls.cert_file}",
+            f"keyfile {tls.key_file}",
+            "tls_version tlsv1.2",
+        ]
+        if tls.ca_file:
+            lines.append(f"cafile {tls.ca_file}")
     return "\n".join(lines) + "\n"
 
 
@@ -90,6 +124,7 @@ def generate(
     broker_dir: str | None = None,
     data_dir: str | None = "/mosquitto/data",
     max_queued_messages: int = 200_000,
+    tls: TlsListener | None = None,
 ) -> dict[str, Path]:
     """설정 파일을 만든다. 비밀번호 파일은 이미 있으면 그대로 둔다.
 
@@ -125,6 +160,7 @@ def generate(
             broker_dir=broker_dir or str(out_dir),
             data_dir=data_dir,
             max_queued_messages=max_queued_messages,
+            tls=tls,
         ),
         0o644,
     )
@@ -135,9 +171,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m app.iot.broker_config")
     parser.add_argument("--dir", required=True)
     parser.add_argument("--prefix", required=True)
+    # 암호화 수신(선택): 포트와 인증서·개인 키 파일의 경로(브로커 컨테이너 안의 경로)
+    parser.add_argument("--tls-port", type=int)
+    parser.add_argument("--tls-cert")
+    parser.add_argument("--tls-key")
+    parser.add_argument("--tls-ca", default="")
     args = parser.parse_args()
-    generate(Path(args.dir), [args.prefix])
-    print("브로커 설정을 만들었습니다(계정 2개, 주제 권한).")
+    tls = None
+    if args.tls_port or args.tls_cert or args.tls_key:
+        if not (args.tls_port and args.tls_cert and args.tls_key):
+            parser.error("--tls-port, --tls-cert, --tls-key는 함께 줘야 합니다.")
+        tls = TlsListener(args.tls_port, args.tls_cert, args.tls_key, args.tls_ca)
+    generate(Path(args.dir), [args.prefix], tls=tls)
+    print(
+        "브로커 설정을 만들었습니다(계정 2개, 주제 권한"
+        + (f", 암호화 수신 {tls.port}" if tls else "")
+        + ")."
+    )
     return 0
 
 

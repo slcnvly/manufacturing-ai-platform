@@ -1,0 +1,222 @@
+# 배포용 구성(회사 하나 × 데이터 종류 하나 = 서버 하나). 개발용은 docker-compose.yml.
+#
+#   docker compose -f docker-compose.prod.yml --env-file <배포 값 파일> up -d
+#
+# - 값은 --env-file로 준다(예시: deploy/<회사>/prod.env.example). 그 파일은 서버에만 두고 커밋하지 않는다.
+# - 밖으로 여는 포트는 proxy의 80·443뿐이다. DB·backend·frontend는 밖에서 닿지 않는다.
+# - 소스는 이미지 안에 있다(bind mount 없음). 이미지에는 이 회사의 몫만 들어 있다
+#   (검사: scripts/check_prod_image.sh).
+# - 접속 흐름: 브라우저 → proxy(HTTPS) → frontend(nginx, 정적 파일과 /api 전달) → backend.
+#   backend가 믿는 프록시 수(TRUSTED_PROXY_HOPS)는 2다(proxy, frontend).
+#   앞단을 AWS 로드 밸런서로 바꿔도 2다(로드 밸런서, frontend).
+# - 설계와 순서: docs/kyungdong/deploy-aws.md
+
+name: ${COMPOSE_PROJECT:-mes-prod}
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:?}
+  COMPANY: ${COMPANY:?COMPANY is required}
+  DATA_KIND: ${DATA_KIND:?DATA_KIND is required (synthetic/real)}
+  APP_ENV: production
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required (https://<접속 도메인>)}
+  SESSION_COOKIE_SECURE: "true"
+  API_DOCS_ENABLED: "false"
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-2}
+  SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:-30}
+  SESSION_ABSOLUTE_TIMEOUT_HOURS: ${SESSION_ABSOLUTE_TIMEOUT_HOURS:-12}
+  LOGIN_MAX_FAILURES_PER_ACCOUNT: ${LOGIN_MAX_FAILURES_PER_ACCOUNT:-5}
+  LOGIN_MAX_FAILURES_PER_ADDRESS: ${LOGIN_MAX_FAILURES_PER_ADDRESS:-20}
+  LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
+  COMPANY_PROCESS_MAP: ${COMPANY_PROCESS_MAP:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-}
+  AGENT_ENABLED: ${AGENT_ENABLED:-false}
+  AGENT_ALLOWED_DATA_ENVIRONMENTS: ${AGENT_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
+  AGENT_PRICE_INPUT_PER_MTOK: ${AGENT_PRICE_INPUT_PER_MTOK:-0.10}
+  AGENT_PRICE_CACHED_INPUT_PER_MTOK: ${AGENT_PRICE_CACHED_INPUT_PER_MTOK:-0.01}
+  AGENT_PRICE_OUTPUT_PER_MTOK: ${AGENT_PRICE_OUTPUT_PER_MTOK:-0.50}
+  # 빈 값으로 주면 문서 색인·검색을 하지 않는다(":-"가 아니라 "-": 빈 값을 기본값으로 바꾸지 않는다)
+  RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL-text-embedding-3-small}
+  RAG_PRICE_EMBEDDING_PER_MTOK: ${RAG_PRICE_EMBEDDING_PER_MTOK:-0.02}
+  DELIVERY_SOON_DAYS: ${DELIVERY_SOON_DAYS:-7}
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg16-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  backend:
+    image: ${IMAGE_PREFIX:?IMAGE_PREFIX is required}-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+    volumes:
+      # 견적 ML 모델 파일(학습 명령으로 만든다). 이미지에 넣지 않는다
+      - ml_models:/app/.ml-models
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  cad-worker:
+    image: ${IMAGE_PREFIX:?}-worker:${IMAGE_TAG:?}
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      CAD_EXTRACT_MAX_MEMORY_MB: ${CAD_EXTRACT_MAX_MEMORY_MB:-1536}
+      CAD_CONVERT_MAX_MEMORY_MB: ${CAD_CONVERT_MAX_MEMORY_MB:-1024}
+      CAD_VISION_ENABLED: ${CAD_VISION_ENABLED:-false}
+      CAD_VISION_MODEL: ${CAD_VISION_MODEL:-gpt-6-luna}
+      CAD_VISION_ALLOWED_DATA_ENVIRONMENTS: ${CAD_VISION_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
+      CAD_VISION_DAILY_CALL_LIMIT: ${CAD_VISION_DAILY_CALL_LIMIT:-200}
+      CAD_VISION_PRICE_INPUT_PER_MTOK: ${CAD_VISION_PRICE_INPUT_PER_MTOK:-0.10}
+      CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK: ${CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK:-0.01}
+      CAD_VISION_PRICE_OUTPUT_PER_MTOK: ${CAD_VISION_PRICE_OUTPUT_PER_MTOK:-0.50}
+    mem_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
+    memswap_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  scheduler:
+    # 주기 실행: 알림 점검, 문서 색인 대기 처리(app/scheduler.py). 배포 환경에서만 켠다
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      <<: *backend-env
+      SCHEDULER_ENABLED: "true"
+      SCHEDULER_INTERVAL_SECONDS: ${SCHEDULER_INTERVAL_SECONDS:-300}
+    mem_limit: 512m
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend:
+    image: ${IMAGE_PREFIX:?}-frontend:${IMAGE_TAG:?}
+    restart: unless-stopped
+    environment:
+      BACKEND_UPSTREAM: backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  proxy:
+    # HTTPS를 받아 frontend로 넘긴다. 인증서는 Caddy가 받아 온다(도메인이 이 서버를 가리켜야 한다).
+    # AWS 로드 밸런서(ACM 인증서)를 앞에 둘 때는 이 서비스를 빼고 frontend의 8080을 연다(deploy-aws.md).
+    # Caddy 2.11.9(이미지 2026-11-05)
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS is required (the public domain, e.g. mes.example.com)}
+      TLS_MODE: ${TLS_MODE:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/prod/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+  backup:
+    # DB 자동 백업: 하루에 한 번 pg_dump(-Fc)를 백업 볼륨에 쓴다. 오래된 파일은 BACKUP_KEEP_DAYS가 지나면 지운다.
+    # 서버 밖 보관(S3)과 복원 절차는 docs/kyungdong/deploy-aws.md. 복원은 scripts/restore_db.sh
+    image: pgvector/pgvector:0.8.7-pg16-trixie
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:?}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGDATABASE: ${POSTGRES_DB:?}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/prod/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # ---- 설비 수집(선택, --profile iot). 공장의 수집기가 인터넷을 거쳐 브로커의 암호화 포트(8883)로 붙는다.
+  # 평문 포트(1883)는 밖으로 열지 않는다(같은 서버의 수집 서비스만 쓴다).
+  # 인증서·개인 키는 서버의 폴더(IOT_CERT_DIR)에 두고 읽기 전용으로 붙인다(docs/…/deploy-aws.md).
+  iot-init:
+    profiles: ["iot"]
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    restart: "no"
+    user: "0"
+    command:
+      - sh
+      - -c
+      - >-
+        python -m app.iot.broker_config --dir /iot --prefix "${IOT_TOPIC_PREFIX:-${COMPANY}}"
+        --tls-port 8883 --tls-cert /certs/fullchain.pem --tls-key /certs/privkey.pem
+        && chown -R 10001:10001 /iot
+    volumes:
+      - iot_state:/iot
+
+  mqtt:
+    profiles: ["iot"]
+    image: eclipse-mosquitto:2.0.21
+    restart: unless-stopped
+    command: mosquitto -c /iot/broker/mosquitto.conf
+    mem_limit: 128m
+    ports:
+      - "${MQTT_TLS_PORT:-8883}:8883"
+    volumes:
+      - iot_state:/iot:ro
+      - mqtt_data:/mosquitto/data
+      - ${IOT_CERT_DIR:-./deploy/prod/certs}:/certs:ro
+    depends_on:
+      iot-init:
+        condition: service_completed_successfully
+
+  iot-ingest:
+    profiles: ["iot"]
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    command: ["python", "-m", "app.iot.ingest"]
+    mem_limit: 256m
+    environment:
+      <<: *backend-env
+      IOT_TOPIC_PREFIX: ${IOT_TOPIC_PREFIX:-}
+      MQTT_HOST: mqtt
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ${IOT_TOPIC_PREFIX:-${COMPANY}}-ingest
+      MQTT_PASSWORD_FILE: /iot/secrets/ingest.password
+    volumes:
+      - iot_state:/iot:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      iot-init:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  iot_state:
+  mqtt_data:
+  ml_models:
+  caddy_data:
+  caddy_config:
+  backups:
