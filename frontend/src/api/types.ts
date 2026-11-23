@@ -195,6 +195,8 @@ export interface AgentQuestion extends AgentQuestionSummary {
     // 서버 계산 비용(USD, Decimal 문자열). 단가 설정이 없으면 null
     cost_usd: string | null
   }
+  // 문서 검색으로 찾은 부분(문서번호·개정·절). 문서를 찾지 않았으면 빈 목록
+  document_sources: AgentDocumentSource[]
 }
 
 // HUB-01 기초데이터 양식 업로드(KD-1, backend/app/hub_baseline.py)
@@ -265,13 +267,16 @@ export interface BaselineRow {
 
 // QTE-01·QTE-02 도면 분석(backend/app/qte_cad.py)
 export type CadJobStatus = 'queued' | 'running' | 'succeeded' | 'failed'
-export type CadFeatureStatus = 'suggested' | 'missing' | 'edited' | 'confirmed'
+export type CadFeatureStatus = 'suggested' | 'missing' | 'edited' | 'confirmed' | 'not_applicable'
+// 규칙 값과 Vision 값의 대조. Vision 결과가 없으면 null
+export type CadAgreement = 'agree' | 'differ' | 'rule_only' | 'vision_only' | 'none'
+export type CadMethodChoice = 'rule' | 'vision' | 'both' | 'neither'
 
 export interface CadFileSummary {
   id: number
   file_name: string
   file_size: number
-  file_format: 'dwg' | 'dxf'
+  file_format: 'dwg' | 'dxf' | 'pdf'
   dwg_version: string | null
   data_source: DataKind
   uploaded_by_login_id: string | null
@@ -303,6 +308,15 @@ export interface CadFeature {
   status: CadFeatureStatus
   evidence: CadEvidence[]
   candidates: { value: string; count: number }[]
+  // 두 방법이 읽은 값: 규칙(도면 파일 속 글자·표) / Vision(도면을 그림으로 바꿔 모델이 읽음)
+  rule_value: string | null
+  vision_value: string | null
+  vision_where: string | null
+  agreement: CadAgreement | null
+  // 두 값이 달라 사람이 봐야 하는 칸
+  needs_review: boolean
+  // 검토자가 고른 "맞은 방법"(학습 데이터로 쌓인다)
+  method_choice: CadMethodChoice | null
   updated_by_login_id: string | null
   updated_at: string | null
   edit_count: number
@@ -335,6 +349,20 @@ export interface CadFileDetail extends CadFileSummary {
     has_preview: boolean
     preview_bytes: number | null
     preview_note: string | null
+    // Vision이 고른 도면 종류. 종류에서 읽지 않는 항목은 "해당 없음"
+    drawing_kind: string | null
+    drawing_kind_name: string | null
+  } | null
+  // 가장 최근 Vision 호출(도면당 1회, "다시 처리"할 때만 다시 부른다). 없으면 null
+  vision: {
+    status: 'ok' | 'error' | 'skipped'
+    reason: string | null
+    model: string | null
+    image_count: number
+    input_tokens: number | null
+    output_tokens: number | null
+    cost_usd: string | null
+    created_at: string
   } | null
   features: CadFeature[]
   bom_ready: boolean
@@ -1472,4 +1500,53 @@ export interface ProcessDataPage {
   samples: ProcessSample[]
   rejected_total: number
   rejected: RejectedMessage[]
+}
+
+// HUB-01 Agent 문서(문서 검색, backend/app/hub_documents.py). INB-05·SHP-05의 답변 근거로 쓴다.
+export interface AgentDocumentSource {
+  doc_no: string
+  revision: string
+  title: string
+  section: string
+  chunk_seq: number
+  // 답변의 숫자 가운데 이 부분에 적혀 있는 것
+  numbers: string[]
+}
+
+export interface AgentDocument {
+  id: number
+  doc_no: string
+  doc_type: string
+  doc_type_name: string
+  title: string
+  revision: string
+  // 같은 문서번호의 가장 최근 개정만 검색된다
+  is_current: boolean
+  data_source: DataKind
+  file_name: string
+  char_count: number
+  chunk_count: number
+  indexed_chunk_count: number
+  uploaded_by_name: string
+  created_at: string
+}
+
+export interface AgentDocumentChunk {
+  seq: number
+  section: string
+  text: string
+  indexed: boolean
+}
+
+export interface AgentDocumentDetail extends AgentDocument {
+  chunks: AgentDocumentChunk[]
+}
+
+export interface AgentDocumentList {
+  items: AgentDocument[]
+  doc_types: { code: string; name: string }[]
+  // 색인(임베딩)을 지금 할 수 있는지. 못 하면 문서는 저장되고 "색인 대기"로 남는다
+  embedding: { available: boolean; reason: string | null; model: string | null }
+  max_file_bytes: number
+  data_kind: DataKind
 }

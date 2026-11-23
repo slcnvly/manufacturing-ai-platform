@@ -86,7 +86,7 @@ def _keys(value: Any) -> set[str]:
 def test_agt02_new_tool_schemas_are_strict() -> None:
     """2차 도구 7개가 등록되고 strict 스키마 규칙을 지킨다 (AGT-02)."""
     by_name = {t["name"]: t for t in TOOL_DEFINITIONS}
-    assert set(by_name) >= NEW_TOOLS and len(by_name) == len(TOOL_DEFINITIONS) == 12
+    assert set(by_name) >= NEW_TOOLS and len(by_name) == len(TOOL_DEFINITIONS) == 13
     for name in NEW_TOOLS:
         params = by_name[name]["parameters"]
         assert by_name[name]["strict"] is True

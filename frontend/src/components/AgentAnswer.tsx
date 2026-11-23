@@ -11,6 +11,7 @@ const TOOL_LABELS: Record<string, string> = {
   list_import_batches: '업로드 배치 목록',
   get_import_batch_errors: '업로드 오류 요약',
   lookup_master: '기준정보 조회',
+  search_documents: '문서 검색',
 }
 
 const TOOL_STATUS: Record<string, { text: string; color: string }> = {
@@ -28,6 +29,7 @@ const EVIDENCE_KINDS: Record<string, string> = {
   import_row: '오류 행 번호',
   item: '품목 ID',
   customer: '거래처 ID',
+  document: '문서 부분 ID',
 }
 
 const ARG_LABELS: Record<string, string> = {
@@ -111,6 +113,19 @@ export function AgentAnswer({ question }: { question: AgentQuestion }) {
           title="근거 확인 필요"
           description={`답변의 숫자 중 이번 조회 결과에 없는 값이 있습니다: ${question.unverified_numbers.join(', ')}. 아래 근거와 원본 화면(데이터조회)에서 확인해 주세요.`}
         />
+      )}
+      {question.document_sources.length > 0 && (
+        <Flex vertical gap={4}>
+          <Typography.Text strong>근거 문서</Typography.Text>
+          {question.document_sources.map((source) => (
+            <Typography.Text key={`${source.doc_no}-${source.revision}-${source.chunk_seq}`}>
+              {source.doc_no} 개정 {source.revision} · {source.title} › {source.section || '(제목 없는 부분)'}
+              {source.numbers.length > 0 && (
+                <Typography.Text type="secondary"> — 답의 숫자 {source.numbers.join(', ')}이(가) 이 부분에 있습니다</Typography.Text>
+              )}
+            </Typography.Text>
+          ))}
+        </Flex>
       )}
       <Collapse
         size="small"

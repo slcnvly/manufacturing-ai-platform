@@ -34,7 +34,16 @@ ID_REFERENCE_PATTERN = re.compile(r"#\s?(\d+)")
 
 # 식별자 필드: 숫자를 근거로 쓰지 않는다.
 IDENTIFIER_KEYS = frozenset(
-    {"id", "ids", "sales_order_id", "batch_id", "row_number", "line_no", "evidence_sales_order_ids"}
+    {
+        "id",
+        "ids",
+        "sales_order_id",
+        "batch_id",
+        "row_number",
+        "line_no",
+        "evidence_sales_order_ids",
+        "chunk_seq",
+    }
 )
 # 코드·이름·문구 필드: 안의 숫자를 근거로 쓰지 않는다(답변의 같은 문자열은 대조에서 뺀다).
 CODE_KEYS = frozenset(
@@ -88,8 +97,22 @@ CODE_KEYS = frozenset(
         "not_passed_inspections",
         "claim_type",
         "claim_type_name",
+        # 3차 도구(문서 검색)의 문서번호·제목·절 제목·개정
+        "doc_no",
+        "doc_type_name",
+        "title",
+        "section",
     }
 )
+# 절 제목은 "문서 제목 › 1. 절 제목"처럼 이어 붙인 글자라, 답변이 한 토막만 옮겨도 대조에서 빼도록
+# 토막마다 따로 담는다. 개정 번호는 코드가 아니라 값으로 둔다("1" 같은 한 글자를 답변 전체에서
+# 지우면 다른 숫자가 깨진다).
+SECTION_KEY = "section"
+SECTION_SEPARATOR = " › "
+# 문서 본문 필드: 안에 적힌 숫자를 모두 근거 값으로 인정하고, 어느 문서의 어느 부분인지 함께 남긴다
+# (사용자 결정 2026-11-23).
+DOCUMENT_TEXT_KEY = "excerpt"
+DOCUMENT_SOURCE_KEYS = ("doc_no", "revision", "title", "section", "chunk_seq")
 
 
 def normalize_number(token: str) -> str:
@@ -114,6 +137,8 @@ class Evidence:
     values: set[str] = field(default_factory=set)
     identifiers: set[str] = field(default_factory=set)
     code_strings: set[str] = field(default_factory=set)
+    # 문서 검색으로 받은 부분: (문서번호·개정·제목·절·순서, 그 부분에 적힌 숫자)
+    documents: list[tuple[dict[str, Any], set[str]]] = field(default_factory=list)
 
     def add_text(self, text: str) -> None:
         """질문 원문: 안의 숫자를 모두 값으로 본다(현재 시각은 근거가 아니다)."""
@@ -122,6 +147,13 @@ class Evidence:
     def add_tool_output(self, output: Any, key: str | None = None) -> None:
         """도구 결과(JSON 구조)를 필드 이름 기준으로 나눠 담는다."""
         if isinstance(output, dict):
+            excerpt = output.get(DOCUMENT_TEXT_KEY)
+            if isinstance(excerpt, str) and "doc_no" in output:
+                found = numbers_in(excerpt)
+                self.values |= found
+                source = {k: output.get(k) for k in DOCUMENT_SOURCE_KEYS}
+                if all(source != seen for seen, _ in self.documents):
+                    self.documents.append((source, found))
             for k, v in output.items():
                 self.add_tool_output(v, str(k))
         elif isinstance(output, list):
@@ -136,6 +168,12 @@ class Evidence:
         elif key in CODE_KEYS:
             if isinstance(output, str) and NUMBER_PATTERN.search(output):
                 self.code_strings.add(output)
+                if key == SECTION_KEY:
+                    self.code_strings |= {
+                        part
+                        for part in output.split(SECTION_SEPARATOR)
+                        if NUMBER_PATTERN.search(part)
+                    }
         elif isinstance(output, int | float | Decimal) or (
             isinstance(output, str) and NUMBER_PATTERN.fullmatch(output.lstrip("-"))
         ):
@@ -159,3 +197,13 @@ def unverified_numbers(answer: str, evidence: Evidence) -> list[str]:
         if value not in evidence.values and value not in seen:
             seen.append(value)
     return seen
+
+
+def document_sources(answer: str, evidence: Evidence) -> list[dict[str, Any]]:
+    """문서 검색으로 받은 부분마다, 답변의 숫자 가운데 그 부분에 적혀 있는 것을 붙여 돌려준다."""
+    in_answer = [normalize_number(m.group(0)) for m in NUMBER_PATTERN.finditer(answer)]
+    sources: list[dict[str, Any]] = []
+    for source, found in evidence.documents:
+        numbers = [n for n in dict.fromkeys(in_answer) if n in found]
+        sources.append({**source, "numbers": numbers})
+    return sources

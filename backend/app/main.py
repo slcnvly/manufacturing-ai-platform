@@ -24,6 +24,7 @@ from app.dsh_shipping import router as dsh_shipping_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
+from app.hub_documents import router as hub_documents_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
 from app.hub_training_data import router as hub_training_data_router
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hub_orders_router)
     application.include_router(hub_exports_router)
     application.include_router(hub_training_data_router)
+    application.include_router(hub_documents_router)
     application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
     application.include_router(hub_dashboard_router)

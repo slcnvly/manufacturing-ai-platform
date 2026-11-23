@@ -29,7 +29,29 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
+
+# 문서 검색(RAG) 임베딩 벡터의 차원. 열 형식에 들어가므로 바꾸려면 migration이 필요하다.
+EMBEDDING_DIMENSIONS = 1536
+
+
+class Vector(UserDefinedType[str]):
+    """pgvector의 vector(n) 열. 값은 '[0.1,0.2,…]' 글자로 주고받는다(별도 라이브러리 없이)."""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int | str | None = None) -> None:
+        self.dimensions = None if dimensions is None else int(dimensions)
+
+    def get_col_spec(self, **_: Any) -> str:
+        return "vector" if self.dimensions is None else f"vector({self.dimensions})"
+
+
+# DB에서 열 형식을 읽을 때(모델과 migration 비교) vector를 아는 형식으로 다룬다.
+ischema_names["vector"] = Vector
+
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -696,7 +718,7 @@ class CadFile(Base):
     __tablename__ = "cad_files"
     __table_args__ = (
         CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
-        CheckConstraint("file_format IN ('dwg', 'dxf')", name="file_format"),
+        CheckConstraint("file_format IN ('dwg', 'dxf', 'pdf')", name="file_format"),
         Index("ix_cad_files_uploaded_at", "uploaded_at"),
     )
 
@@ -749,6 +771,9 @@ class CadJob(Base):
     convert_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
     extract_ms: Mapped[int | None] = mapped_column(Integer)
     extract_peak_rss_kb: Mapped[int | None] = mapped_column(Integer)
+    # Vision 호출은 도면당 1회: 올릴 때와 "다시 처리"를 누를 때만 true가 되고,
+    # Vision을 시도한 뒤에는 false로 돌린다.
+    vision_requested: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
 
 class CadExtraction(Base):
@@ -769,6 +794,10 @@ class CadExtraction(Base):
     preview_svg: Mapped[str | None] = mapped_column(Text)
     preview_bytes: Mapped[int | None] = mapped_column(Integer)
     preview_note: Mapped[str | None] = mapped_column(String(200))
+    # PDF 도면의 미리보기(첫 쪽 PNG). DWG·DXF는 SVG를 쓰므로 NULL
+    preview_png: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Vision이 고른 도면 종류 코드(설정 cad_drawing_kinds). Vision을 부르지 못했으면 NULL
+    drawing_kind: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -779,10 +808,20 @@ class CadFeature(Base):
     __table_args__ = (
         CheckConstraint(
             "source IN ('dxf_attrib', 'table_cell', 'dimension', 'text_rule', 'filename', "
-            "'mapping', 'manual')",
+            "'mapping', 'manual', 'vision')",
             name="source",
         ),
-        CheckConstraint("status IN ('suggested', 'missing', 'edited', 'confirmed')", name="status"),
+        CheckConstraint(
+            "status IN ('suggested', 'missing', 'edited', 'confirmed', 'not_applicable')",
+            name="status",
+        ),
+        CheckConstraint(
+            "agreement IN ('agree', 'differ', 'rule_only', 'vision_only', 'none')",
+            name="agreement",
+        ),
+        CheckConstraint(
+            "method_choice IN ('rule', 'vision', 'both', 'neither')", name="method_choice"
+        ),
         CheckConstraint("confidence IN ('high', 'medium', 'low', 'none')", name="confidence"),
         UniqueConstraint("file_id", "name"),
     )
@@ -802,6 +841,47 @@ class CadFeature(Base):
     status: Mapped[str] = mapped_column(String(16))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # 두 가지 방법이 읽은 값을 나란히 둔다. 규칙 = 도면 파일 속 글자·표를 프로그램으로 읽은 값,
+    # Vision = 도면을 그림으로 바꿔 모델이 읽은 값. 사람이 확정·수정해도 이 칸들은 그대로 남는다.
+    rule_value_text: Mapped[str | None] = mapped_column(String(500))
+    rule_value_number: Mapped[Decimal | None] = mapped_column(Numeric)
+    rule_confidence: Mapped[str | None] = mapped_column(String(10))
+    vision_value_text: Mapped[str | None] = mapped_column(String(500))
+    vision_value_number: Mapped[Decimal | None] = mapped_column(Numeric)
+    # Vision이 값을 읽었다고 적은 곳(예: 표제란, 설계 데이터 표)
+    vision_where: Mapped[str | None] = mapped_column(String(200))
+    # 두 값의 대조: agree 같음 / differ 다름(확인 필요) / rule_only / vision_only / none 둘 다 없음.
+    # Vision 결과가 없으면 NULL
+    agreement: Mapped[str | None] = mapped_column(String(16))
+    # 검토자가 고른 "맞은 방법"(학습 데이터, HUB-05): rule / vision / both / neither
+    method_choice: Mapped[str | None] = mapped_column(String(8))
+
+
+class CadVisionRun(Base):
+    """도면 Vision 호출 기록. 토큰·비용·결과 종류만 남긴다(그림과 응답 원문은 저장하지 않는다)."""
+
+    __tablename__ = "cad_vision_runs"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok', 'error', 'skipped')", name="status"),
+        Index("ix_cad_vision_runs_file_id", "file_id"),
+        Index("ix_cad_vision_runs_created_at", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    # ok = 값을 받음 / error = 호출·그림 그리기 실패 / skipped = 부르지 않음(꺼짐·한도 등)
+    status: Mapped[str] = mapped_column(String(8))
+    # 실패·건너뜀 사유 코드만(오류 메시지 원문은 저장하지 않는다)
+    reason: Mapped[str | None] = mapped_column(String(64))
+    model: Mapped[str | None] = mapped_column(String(64))
+    image_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    # 설정 단가 × 토큰 / 1,000,000 (USD). 반올림하지 않는다. 단가가 없으면 NULL.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CadFeatureEdit(Base):
@@ -996,6 +1076,9 @@ class AgentQuestion(Base):
     needs_evidence_check: Mapped[bool] = mapped_column(Boolean, server_default="false")
     # 답변에 있으나 이번 질문의 도구 결과·질문에 없는 숫자 목록
     unverified_numbers: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # 문서 검색으로 찾은 부분 [{doc_no, revision, title, section, chunk_seq, numbers}].
+    # numbers = 답변의 숫자 가운데 그 부분에 적혀 있는 것(어느 문서의 어느 부분에서 온 숫자인지)
+    document_sources: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     model: Mapped[str] = mapped_column(String(64))
     data_source: Mapped[str] = mapped_column(String(16))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
@@ -1416,6 +1499,77 @@ class TrainingExport(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     exported_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+# ---------------------------------------------------------------- 문서 검색 (INB-05, SHP-05)
+
+
+class RagDocument(Base):
+    """Agent가 찾아보는 문서(기준서·표준서 등)의 한 개정. 문서와 벡터는 이 회사 DB 안에만 있다.
+
+    같은 문서번호의 가장 최근 개정(is_current)만 검색된다. 지우지 않는다.
+    """
+
+    __tablename__ = "rag_documents"
+    __table_args__ = (
+        UniqueConstraint("doc_no", "revision"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        Index("ix_rag_documents_doc_no", "doc_no"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    doc_no: Mapped[str] = mapped_column(String(50))
+    # 문서 종류 코드(회사 프로필의 document_types)
+    doc_type: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(200))
+    revision: Mapped[str] = mapped_column(String(20))
+    is_current: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    char_count: Mapped[int] = mapped_column(Integer)
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class RagChunk(Base):
+    """문서 본문을 나눈 한 부분과 그 임베딩. embedding이 NULL이면 색인 대기(검색되지 않는다)."""
+
+    __tablename__ = "rag_chunks"
+    __table_args__ = (UniqueConstraint("document_id", "seq"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    document_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("rag_documents.id"))
+    seq: Mapped[int] = mapped_column(Integer)
+    # 이 부분이 속한 절 제목(제목 줄이 없으면 빈 문자열)
+    section: Mapped[str] = mapped_column(String(300))
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[str | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    embedding_model: Mapped[str | None] = mapped_column(String(64))
+
+
+class RagEmbeddingRequest(Base):
+    """임베딩 호출 기록(색인·검색). 토큰과 비용만 남긴다(본문·질문 글은 저장하지 않는다)."""
+
+    __tablename__ = "rag_embedding_requests"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('index', 'query')", name="purpose"),
+        Index("ix_rag_embedding_requests_created_at", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    purpose: Mapped[str] = mapped_column(String(8))
+    model: Mapped[str] = mapped_column(String(64))
+    # ok / error
+    status: Mapped[str] = mapped_column(String(8))
+    # 오류 종류 코드만(메시지 원문은 저장하지 않는다)
+    error_kind: Mapped[str | None] = mapped_column(String(64))
+    input_count: Mapped[int] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    # 설정 단가 × 토큰 / 1,000,000 (USD). 반올림하지 않는다. 단가가 없으면 NULL.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric)
+    document_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("rag_documents.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class NotificationRule(Base):

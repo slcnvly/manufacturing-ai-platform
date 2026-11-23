@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.cad_features import DEFAULT_KIND_FEATURES
 from app.cad_table import DEFAULT_TABLE_LABELS
 from app.company import load_profile
 
@@ -136,6 +137,49 @@ class Settings(BaseSettings):
     agent_price_cached_input_per_mtok: Decimal | None = None
     agent_price_output_per_mtok: Decimal | None = None
 
+    # ---- 도면 Vision (QTE-01, QTE-02). 도면을 그림으로 바꿔 모델이 도면 종류와 값을 읽는다.
+    # 꺼져 있거나 키·모델이 없거나 한도를 넘으면 규칙 결과만으로 동작한다.
+    cad_vision_enabled: bool = False
+    cad_vision_model: str = ""
+    # Vision을 부르는 데이터 환경(쉼표 구분). 실제 도면을 보내려면 real을 더한다(승인 범위 확인).
+    cad_vision_allowed_data_environments: str = "synthetic"
+    # 그림 수 = 전체 1 + 확대 1 + 조각(cols × rows). 기본 4×3 = 14장(실측 "안 B")
+    cad_vision_tile_cols: int = Field(default=4, ge=1, le=6)
+    cad_vision_tile_rows: int = Field(default=3, ge=1, le=6)
+    # 하루(Asia/Seoul 날짜) 호출 상한. 넘으면 그날은 규칙 결과만 쓴다.
+    cad_vision_daily_call_limit: int = Field(default=200, ge=0)
+    cad_vision_timeout_seconds: int = Field(default=180, gt=0)
+    cad_vision_max_output_tokens: int = Field(default=2000, ge=16)
+    # 서버 비용 계산용 단가(USD, 100만 토큰당). 하나라도 비어 있으면 비용을 계산하지 않는다(NULL).
+    cad_vision_price_input_per_mtok: Decimal | None = None
+    cad_vision_price_cached_input_per_mtok: Decimal | None = None
+    cad_vision_price_output_per_mtok: Decimal | None = None
+    # 그림 그리기(자식 프로세스) 제한
+    cad_render_timeout_seconds: int = Field(default=120, gt=0)
+    cad_render_max_memory_mb: int = Field(default=1536, gt=0)
+    # 도면 종류 → 그 종류에서 읽는 항목 [가정: 현업 확인 전]. 목록에 없는 항목은 "해당 없음"이 된다.
+    # 종류 코드: fabrication 제작도 / part 부품도 / layout 배치도·평면도 / nameplate_other 명판·기타
+    cad_drawing_kind_features: dict[str, list[str]] = Field(
+        default_factory=lambda: {k: list(v) for k, v in DEFAULT_KIND_FEATURES.items()}
+    )
+    # PDF 도면(QTE-01): 쪽 수 상한과 쪽을 그림으로 그릴 때의 해상도 배율(1 = 72dpi)
+    cad_pdf_max_pages: int = Field(default=10, gt=0, le=100)
+    cad_pdf_render_scale: float = Field(default=2.0, gt=0, le=6)
+
+    # ---- 문서 검색 (INB-05, SHP-05). Agent가 켜져 있을 때만 동작한다(같은 키·같은 환경 조건).
+    # 임베딩 모델. 비어 있으면 색인·검색을 하지 않는다. 벡터 차원(1536)은 DB 열에 고정돼 있다.
+    rag_embedding_model: str = ""
+    # 서버 비용 계산용 단가(USD, 100만 토큰당). 비어 있으면 비용을 계산하지 않는다(NULL).
+    rag_price_embedding_per_mtok: Decimal | None = None
+    # 문서 파일 크기 상한(바이트)과, 본문을 나누는 한 부분의 최대 길이(문자)
+    rag_upload_max_bytes: int = Field(default=512_000, gt=0)
+    rag_chunk_max_chars: int = Field(default=900, ge=200, le=4000)
+    # 질문 한 번에 Agent에게 주는 부분 수와, 이보다 덜 비슷한 부분은 주지 않는 기준(코사인 유사도)
+    rag_top_k: int = Field(default=4, gt=0, le=10)
+    rag_min_similarity: Decimal = Field(default=Decimal("0.25"), ge=0, le=1)
+    # 하루(Asia/Seoul 날짜) 임베딩 토큰 합계 상한. 넘으면 그날은 색인·검색을 하지 않는다.
+    rag_daily_embedding_token_limit: int = Field(default=500_000, gt=0)
+
     # ---- 설비 수집 (KD-IOT-01, DSH-03, PRC-02)
     # 메시지 주제 접두어(회사별). 비어 있으면 COMPANY 값을 쓴다.
     iot_topic_prefix: str = Field(default="", max_length=64)
@@ -179,6 +223,12 @@ class Settings(BaseSettings):
     @property
     def allowed_origin_set(self) -> frozenset[str]:
         return frozenset(o.strip() for o in self.allowed_origins.split(",") if o.strip())
+
+    @property
+    def cad_vision_allowed_environment_set(self) -> frozenset[str]:
+        return frozenset(
+            e.strip() for e in self.cad_vision_allowed_data_environments.split(",") if e.strip()
+        )
 
     @property
     def agent_allowed_environment_set(self) -> frozenset[str]:

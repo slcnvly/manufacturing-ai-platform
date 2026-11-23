@@ -12,7 +12,13 @@
 
 from decimal import Decimal
 
-from app.company import CompanyProfile, InspectionType, LeadTimeKpi, StandardProcess
+from app.company import (
+    CompanyProfile,
+    InspectionType,
+    LeadTimeKpi,
+    SampleDocument,
+    StandardProcess,
+)
 
 STANDARD_PROCESSES = (
     StandardProcess("001", "소재입고"),
@@ -77,6 +83,24 @@ LEAD_TIME_KPIS = (
     ),
 )
 
+# 가상 문서 묶음(documents/ 폴더). 내용은 모두 지어낸 것이고 실제 기준이 아니다.
+# 가상 데이터 환경에만 넣는다(simulator.rag_docs). 문서번호의 VD = 가상 문서.
+SAMPLE_DOCUMENTS = (
+    SampleDocument(
+        "VD-QS-001", "inspection_standard", "원자재 입고 검사 기준서", "1", "vd-qs-001.md"
+    ),
+    SampleDocument("VD-QS-002", "inspection_standard", "수압 시험 기준서", "1", "vd-qs-002.md"),
+    SampleDocument("VD-QS-003", "shipping_standard", "출하 검사 기준서", "1", "vd-qs-003.md"),
+    SampleDocument("VD-QS-004", "shipping_standard", "포장·출하 기준서", "1", "vd-qs-004.md"),
+    SampleDocument("VD-WS-001", "work_standard", "용접 작업표준서", "1", "vd-ws-001.md"),
+    SampleDocument("VD-WS-002", "work_standard", "표면 연마(버핑) 작업표준서", "1", "vd-ws-002.md"),
+    SampleDocument("VD-QM-001", "claim_procedure", "클레임 대응 절차서", "1", "vd-qm-001.md"),
+    SampleDocument("VD-QM-002", "quality_manual", "부적합품 처리 절차서", "1", "vd-qm-002.md"),
+    SampleDocument(
+        "VD-QM-003", "quality_manual", "원자재 LOT 식별·추적 관리 기준", "1", "vd-qm-003.md"
+    ),
+)
+
 PROFILE = CompanyProfile(
     code="kyungdong",
     display_name="경동글로벌텍",
@@ -87,4 +111,5 @@ PROFILE = CompanyProfile(
     inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
     packing_process_code="010",
+    sample_documents=SAMPLE_DOCUMENTS,
 )

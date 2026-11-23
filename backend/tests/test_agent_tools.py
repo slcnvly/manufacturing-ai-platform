@@ -90,7 +90,7 @@ def test_agt01_tool_schemas_are_strict() -> None:
         "get_import_batch_errors",
         "lookup_master",
     } <= TOOL_NAMES
-    assert len(TOOL_NAMES) == 12
+    assert len(TOOL_NAMES) == 13  # 2026-11-23: 문서 검색(search_documents) 추가
     for tool in TOOL_DEFINITIONS:
         params = tool["parameters"]
         assert tool["strict"] is True

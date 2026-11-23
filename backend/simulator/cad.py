@@ -99,6 +99,96 @@ def vessel_dxf_bytes(spec: VesselSpec | None = None) -> bytes:
     return stream.getvalue().encode("utf-8")
 
 
+def _pdf_document(objects: list[bytes]) -> bytes:
+    """PDF 객체 목록(1번부터) → 파일 바이트. 교차 참조 표를 직접 만든다."""
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("ascii")
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode("ascii")
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n".encode("ascii")
+    out += f"startxref\n{xref}\n%%EOF\n".encode("ascii")
+    return bytes(out)
+
+
+def vessel_pdf_bytes(spec: VesselSpec | None = None, pages: int = 1) -> bytes:
+    """가상 압력용기 도면 PDF(벡터, 글자 층 있음). 글자는 영문·숫자만 쓴다(기본 글꼴).
+
+    A3 가로 한 쪽에 동체 윤곽과 주기·표제란 글자를 넣는다. pages > 1이면 같은 쪽을 반복한다.
+    실제 회사 도면이 아니다.
+    """
+    spec = spec or VesselSpec()
+    d, h, t = spec.inner_diameter_mm, spec.height_mm, spec.thickness_mm
+    width, height = 1191, 842  # A3 가로(pt)
+    scale = 380 / max(d, h)
+    x0, y0 = 620.0, 260.0
+    w, hh = d * scale, h * scale
+    top, mid, right = y0 + hh, x0 + w / 2, x0 + w
+    lines = [
+        f"{x0:.1f} {y0:.1f} {w:.1f} {hh:.1f} re S",  # 동체
+        f"{x0:.1f} {top:.1f} m {mid:.1f} {top + w / 4:.1f} {right:.1f} {top:.1f} v S",
+        f"{x0:.1f} {y0:.1f} m {mid:.1f} {y0 - w / 4:.1f} {right:.1f} {y0:.1f} v S",
+        "820 40 340 90 re S",  # 표제란
+    ]
+    texts: list[tuple[float, float, int, str]] = [
+        (60, 700, 14, f"SHELL : I.D {d:,} x {t}T x H{h:,}"),
+        (60, 676, 14, f"MATERIAL : {spec.material}"),
+        (60, 652, 14, f"CAPACITY : {spec.capacity_l:,}L"),
+        (60, 628, 14, f"DESIGN PRESS : {spec.design_pressure}"),
+        (60, 604, 12, "SYNTHETIC DRAWING - NOT A REAL COMPANY DRAWING"),
+        (830, 100, 12, "DWG NO"),
+        (930, 100, 12, spec.drawing_no),
+        (830, 70, 12, "SCALE 1/20"),
+    ]
+    if spec.jacket:
+        texts.append((x0 + w + 20, y0 + hh / 2, 12, "JACKET"))
+    if spec.agitator:
+        texts.append((x0, y0 + hh + w / 4 + 20, 12, "AGITATOR 5.5kW"))
+    for i in range(spec.nozzles):
+        texts.append((x0 + (i + 1) * w / (spec.nozzles + 1), y0 + hh + w / 4 + 40, 10, f"N{i + 1}"))
+    for x, y, size, text in texts:
+        escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        lines.append(f"BT /F1 {size} Tf {x:.1f} {y:.1f} Td ({escaped}) Tj ET")
+    stream = "\n".join(lines).encode("ascii")
+    content = f"<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream"
+    page_numbers = [3 + 2 * i for i in range(pages)]
+    kids = " ".join(f"{n} 0 R" for n in page_numbers)
+    font_number = 3 + 2 * pages
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode("ascii"),
+    ]
+    for number in page_numbers:
+        objects.append(
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] "
+                f"/Contents {number + 1} 0 R "
+                f"/Resources << /Font << /F1 {font_number} 0 R >> >> >>"
+            ).encode("ascii")
+        )
+        objects.append(content)
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    return _pdf_document(objects)
+
+
+def scanned_pdf_bytes(spec: VesselSpec | None = None) -> bytes:
+    """글자 층이 없는 PDF(스캔본 흉내): 가상 도면 PDF의 첫 쪽을 그림으로 그려 그림만 넣는다."""
+    import pypdfium2 as pdfium  # type: ignore[import-untyped]
+
+    source = pdfium.PdfDocument(vessel_pdf_bytes(spec))
+    try:
+        image = source[0].render(scale=1.5).to_pil().convert("RGB")
+    finally:
+        source.close()
+    stream = io.BytesIO()
+    image.save(stream, format="PDF")
+    return stream.getvalue()
+
+
 DEMO_SPECS = (
     ("VD-0001_vessel_1000L.dxf", VesselSpec()),
     (
@@ -118,13 +208,13 @@ DEMO_SPECS = (
 
 
 def main(argv: list[str] | None = None) -> int:
-    """python -m simulator.cad write --out <폴더>: 시연용 가상 도면 DXF를 만든다."""
+    """python -m simulator.cad write --out <폴더>: 시연용 가상 도면 DXF·PDF를 만든다."""
     import argparse
     from pathlib import Path
 
     parser = argparse.ArgumentParser(prog="python -m simulator.cad")
     sub = parser.add_subparsers(dest="command", required=True)
-    write = sub.add_parser("write", help="가상 압력용기 DXF 파일 생성")
+    write = sub.add_parser("write", help="가상 압력용기 DXF·PDF 파일 생성")
     write.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     out = Path(args.out)
@@ -132,6 +222,16 @@ def main(argv: list[str] | None = None) -> int:
     for name, spec in DEMO_SPECS:
         (out / name).write_bytes(vessel_dxf_bytes(spec))
         print(out / name)
+    # 가상 PDF 도면(벡터, 글자 층 있음)과 글자 층이 없는 PDF(스캔본 흉내)
+    pdf_spec = VesselSpec(
+        inner_diameter_mm=1200, height_mm=1500, capacity_l=1500, drawing_no="VD-0003"
+    )
+    (out / "VD-0003_vessel.pdf").write_bytes(vessel_pdf_bytes(pdf_spec))
+    print(out / "VD-0003_vessel.pdf")
+    (out / "VD-0004_vessel_scan.pdf").write_bytes(
+        scanned_pdf_bytes(VesselSpec(drawing_no="VD-0004"))
+    )
+    print(out / "VD-0004_vessel_scan.pdf")
     return 0
 
 

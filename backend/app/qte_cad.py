@@ -10,7 +10,7 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import PurePosixPath
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -31,7 +31,8 @@ from sqlalchemy.orm import Session, aliased
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.cad_features import FEATURE_BY_NAME, FEATURES
+from app.cad_features import DRAWING_KINDS, FEATURE_BY_NAME, FEATURES
+from app.cad_pdf import pdf_page_count
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -41,6 +42,7 @@ from app.models import (
     CadFile,
     CadFileContent,
     CadJob,
+    CadVisionRun,
     User,
 )
 from app.order_excel import safe_file_name
@@ -53,8 +55,11 @@ MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
 FILE_NOT_FOUND = "도면 파일을 찾을 수 없습니다."
 FEATURE_NOT_FOUND = "Feature를 찾을 수 없습니다."
-EXTENSION_DETAIL = ".dwg 또는 .dxf 파일만 올릴 수 있습니다."
-CONTENT_MISMATCH = "파일 내용이 DWG/DXF 형식이 아니거나 확장자와 다릅니다."
+EXTENSION_DETAIL = ".dwg, .dxf 또는 .pdf 파일만 올릴 수 있습니다."
+PDF_UNREADABLE = "PDF를 열 수 없습니다(손상됐거나 암호가 걸려 있습니다)."
+PDF_MAGIC = b"%PDF-"
+PREVIEW_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+CONTENT_MISMATCH = "파일 내용이 DWG/DXF/PDF 형식이 아니거나 확장자와 다릅니다."
 ENV_MISMATCH_DETAIL = "현재 데이터 환경과 다른 출처 등급의 파일은 올릴 수 없습니다."
 NO_PREVIEW = "미리보기가 없습니다."
 NOT_REPROCESSABLE = "처리 중이거나 대기 중인 도면은 다시 처리할 수 없습니다."
@@ -103,6 +108,14 @@ class FeatureOut(BaseModel):
     status: str
     evidence: list[dict[str, Any]]
     candidates: list[dict[str, Any]]
+    # 두 방법이 읽은 값(나란히 보여 준다). Vision 결과가 없으면 agreement는 null
+    rule_value: str | None
+    vision_value: str | None
+    vision_where: str | None
+    agreement: str | None
+    # 두 값이 달라 사람이 봐야 하는 칸(아직 확정·수정하지 않은 것)
+    needs_review: bool
+    method_choice: str | None
     updated_by_login_id: str | None
     updated_at: datetime | None
     edit_count: int
@@ -120,6 +133,23 @@ class ExtractionOut(BaseModel):
     has_preview: bool
     preview_bytes: int | None
     preview_note: str | None
+    # Vision이 고른 도면 종류(없으면 null). 종류에서 읽지 않는 항목은 "해당 없음"이 된다
+    drawing_kind: str | None
+    drawing_kind_name: str | None
+
+
+class VisionRunOut(BaseModel):
+    """가장 최근 Vision 호출(도면당 1회, 다시 처리할 때만 다시 부른다)."""
+
+    status: str  # ok / error / skipped
+    reason: str | None
+    model: str | None
+    image_count: int
+    input_tokens: int | None
+    output_tokens: int | None
+    # 설정 단가 기준 서버 계산 비용(USD). 단가가 없으면 null
+    cost_usd: Decimal | None
+    created_at: datetime
 
 
 class CadFileSummary(BaseModel):
@@ -142,6 +172,7 @@ class CadFileOut(CadFileSummary):
     file_sha256: str
     job: JobOut
     extraction: ExtractionOut | None
+    vision: VisionRunOut | None
     features: list[FeatureOut]
     # BOM 생성(QTE-04)에 필요한 Feature가 모두 확정됐는지
     bom_ready: bool
@@ -160,6 +191,8 @@ class FeatureUpdate(BaseModel):
     value: str | None = None
     set_value: bool = False
     confirm: bool = False
+    # 두 방법(규칙 / Vision) 가운데 어느 쪽이 맞았는지. 학습 데이터로 쌓인다(HUB-05).
+    method_choice: Literal["rule", "vision", "both", "neither"] | None = None
     comment: str | None = Field(default=None, max_length=500)
 
 
@@ -179,10 +212,18 @@ def _feature_value(feature: CadFeature | None) -> str | None:
     return feature.value_text
 
 
+def _side_value(text: str | None, number: Decimal | None) -> str | None:
+    return f"{number.normalize():f}" if number is not None else text
+
+
 def _detect_format(name: str, content: bytes) -> tuple[str, str | None]:
     suffix = PurePosixPath(name).suffix.lower()
-    if suffix not in (".dwg", ".dxf"):
+    if suffix not in (".dwg", ".dxf", ".pdf"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=EXTENSION_DETAIL)
+    if suffix == ".pdf":
+        if not content.startswith(PDF_MAGIC):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CONTENT_MISMATCH)
+        return "pdf", None
     if suffix == ".dwg":
         if not DWG_MAGIC.match(content[:6]):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CONTENT_MISMATCH)
@@ -264,6 +305,22 @@ def _detail(db: Session, file_id: int) -> CadFileOut:
                 status=feature.status if feature else "missing",
                 evidence=feature.evidence if feature else [],
                 candidates=feature.candidates if feature else [],
+                rule_value=_side_value(
+                    feature.rule_value_text if feature else None,
+                    feature.rule_value_number if feature else None,
+                ),
+                vision_value=_side_value(
+                    feature.vision_value_text if feature else None,
+                    feature.vision_value_number if feature else None,
+                ),
+                vision_where=feature.vision_where if feature else None,
+                agreement=feature.agreement if feature else None,
+                needs_review=bool(
+                    feature
+                    and feature.agreement == "differ"
+                    and feature.status not in ("edited", "confirmed", "not_applicable")
+                ),
+                method_choice=feature.method_choice if feature else None,
                 updated_by_login_id=login,
                 updated_at=feature.updated_at if feature else None,
                 edit_count=int(edit_counts.get(definition.name, 0)),
@@ -284,15 +341,24 @@ def _detail(db: Session, file_id: int) -> CadFileOut:
             layer_count=extraction.layer_count,
             extents=extraction.extents,
             warnings=extraction.warnings,
-            has_preview=extraction.preview_svg is not None,
+            has_preview=extraction.preview_svg is not None or extraction.preview_png is not None,
             preview_bytes=extraction.preview_bytes,
             preview_note=extraction.preview_note,
+            drawing_kind=extraction.drawing_kind,
+            drawing_kind_name=DRAWING_KINDS.get(extraction.drawing_kind or ""),
         )
+    run = db.scalars(
+        select(CadVisionRun)
+        .where(CadVisionRun.file_id == file_id)
+        .order_by(CadVisionRun.id.desc())
+        .limit(1)
+    ).first()
     return CadFileOut(
         **_summary_fields(db, cad_file, uploaded_by, job),
         file_sha256=cad_file.file_sha256,
         job=JobOut.model_validate(job, from_attributes=True),
         extraction=extraction_out,
+        vision=None if run is None else VisionRunOut.model_validate(run, from_attributes=True),
         features=features,
         bom_ready=job.status == "succeeded" and not missing,
         missing_for_bom=missing,
@@ -327,6 +393,16 @@ def upload_cad_file(
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CONTENT_MISMATCH)
     file_format, dwg_version = _detect_format(file_name, content)
+    if file_format == "pdf":
+        # 쪽 수는 자식 프로세스에서 센다(손상된 PDF가 API 프로세스를 죽이지 않게)
+        pages = pdf_page_count(settings, content)
+        if pages is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=PDF_UNREADABLE)
+        if pages > settings.cad_pdf_max_pages:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"PDF 쪽 수({pages})가 상한({settings.cad_pdf_max_pages}쪽)을 넘습니다.",
+            )
     sha256 = hashlib.sha256(content).hexdigest()
     existing = db.scalar(select(CadFile.id).where(CadFile.file_sha256 == sha256))
     if existing is not None:
@@ -402,6 +478,11 @@ def get_cad_preview(file_id: int, _: Reader, db: Db) -> Response:
     """서버가 만든 SVG 미리보기. 화면은 <img>로만 보여준다(스크립트 실행 안 됨)."""
     _load(db, file_id)
     extraction = db.get(CadExtraction, file_id)
+    if extraction is not None and extraction.preview_png is not None:
+        # PDF 도면: 첫 쪽을 그린 PNG
+        return Response(
+            content=extraction.preview_png, media_type="image/png", headers=PREVIEW_HEADERS
+        )
     if extraction is None or extraction.preview_svg is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_PREVIEW)
     return Response(content=extraction.preview_svg, media_type="image/svg+xml", headers=SVG_HEADERS)
@@ -439,6 +520,8 @@ def _snapshot(feature: CadFeature) -> dict[str, Any]:
         "value": _feature_value(feature),
         "status": feature.status,
         "source": feature.source,
+        # 맞은 방법은 고른 뒤에만 이력에 나온다(고르지 않은 칸의 이력 형식은 그대로 둔다)
+        **({"method_choice": feature.method_choice} if feature.method_choice else {}),
     }
 
 
@@ -481,6 +564,13 @@ def update_cad_feature(
             feature.value_text, feature.value_number = value_text, value_number
             feature.source = "manual"
             feature.status = "edited"
+    if body.method_choice is not None:
+        if feature.agreement is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vision 결과가 없는 항목에는 맞은 방법을 고를 수 없습니다.",
+            )
+        feature.method_choice = body.method_choice
     if body.confirm:
         if _feature_value(feature) is None:
             raise HTTPException(
@@ -550,6 +640,8 @@ def reprocess_cad_file(file_id: int, request: Request, current: Writer, db: Db) 
     job.attempts = 0
     job.error_code = None
     job.error_message = None
+    # "다시 처리"는 Vision도 다시 부른다(도면당 1회 원칙의 예외)
+    job.vision_requested = True
     record_audit(
         db,
         AuditContext.from_request(request),

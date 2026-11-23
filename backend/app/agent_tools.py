@@ -288,6 +288,8 @@ class ToolContext:
     remaining_ms: int
     # 회사 프로필·설정값(납기 임박 일수 등)을 쓰는 도구용. None이면 get_settings()
     settings: Settings | None = None
+    # 문서 검색용 임베딩 클라이언트(app.rag.EmbeddingClient). None이면 문서 검색을 쓸 수 없다.
+    embedder: Any = None
 
 
 @contextmanager
@@ -896,4 +898,12 @@ TOOL_DEFINITIONS.extend(_trace.DEFINITIONS)
 TOOL_MENUS.update(_trace.MENUS)
 ARG_MODELS.update(_trace.ARGS)
 EXECUTORS.update(_trace.RUNNERS)
+
+# 3차 도구(문서 검색)도 같은 방식으로 더한다.
+from app import agent_tools_docs as _docs  # noqa: E402
+
+TOOL_DEFINITIONS.extend(_docs.DEFINITIONS)
+TOOL_MENUS.update(_docs.MENUS)
+ARG_MODELS.update(_docs.ARGS)
+EXECUTORS.update(_docs.RUNNERS)
 TOOL_NAMES = frozenset(d["name"] for d in TOOL_DEFINITIONS)

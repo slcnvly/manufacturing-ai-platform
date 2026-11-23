@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -57,6 +57,26 @@ XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_ROWS = 50_000
 HISTORY_LIMIT = 30
 HUMAN_STATUSES = ("confirmed", "edited")
+STATUS_LABELS = {
+    "confirmed": "확정",
+    "edited": "수정",
+    "suggested": "제안(방법만 고름)",
+    "missing": "값 없음(방법만 고름)",
+    "not_applicable": "해당 없음(방법만 고름)",
+}
+AGREEMENT_LABELS = {
+    "agree": "같음",
+    "differ": "다름",
+    "rule_only": "규칙만 찾음",
+    "vision_only": "Vision만 찾음",
+    "none": "둘 다 없음",
+}
+METHOD_LABELS = {
+    "rule": "규칙",
+    "vision": "Vision",
+    "both": "둘 다 맞음",
+    "neither": "둘 다 틀림",
+}
 QUOTE_INPUT_FIELDS = ("drawing_no", "main_material", "total_weight_kg", "main_dimensions")
 UNKNOWN_DETAIL = "없는 학습 데이터 종류입니다."
 NOT_AVAILABLE_DETAIL = "이 종류는 아직 받을 표가 없어 내보낼 수 없습니다."
@@ -103,7 +123,8 @@ def _drawing_stats(db: Session) -> Stats:
             select(CadFeature.status, func.count()).group_by(CadFeature.status)
         ).all()
     }
-    total = sum(by_status.values())
+    # 도면 종류에서 읽지 않는 항목("해당 없음")은 칸으로 세지 않는다
+    total = sum(n for status_, n in by_status.items() if status_ != "not_applicable")
     ready = sum(by_status.get(s, 0) for s in HUMAN_STATUSES)
     return Stats(
         ready_count=ready,
@@ -138,7 +159,7 @@ def _drawing_rows(db: Session) -> tuple[Sequence[str], list[Sequence[Any]]]:
     for feature, file_name, updated in db.execute(
         select(CadFeature, CadFile.file_name, _time(CadFeature.updated_at))
         .join(CadFile, CadFile.id == CadFeature.file_id)
-        .where(CadFeature.status.in_(HUMAN_STATUSES))
+        .where(or_(CadFeature.status.in_(HUMAN_STATUSES), CadFeature.method_choice.is_not(None)))
         .order_by(CadFeature.file_id, CadFeature.name)
     ):
         before = first_before.get(feature.id, {})
@@ -152,12 +173,24 @@ def _drawing_rows(db: Session) -> tuple[Sequence[str], list[Sequence[Any]]]:
                 file_name,
                 feature.name,
                 _text(value),
-                "수정" if feature.status == "edited" else "확정",
+                STATUS_LABELS.get(feature.status, feature.status),
                 _text(original) if feature.id in first_before else None,
                 edit_counts.get(feature.id, 0),
                 feature.source,
                 feature.confidence,
                 updated,
+                _text(
+                    feature.rule_value_text
+                    if feature.rule_value_number is None
+                    else feature.rule_value_number
+                ),
+                _text(
+                    feature.vision_value_text
+                    if feature.vision_value_number is None
+                    else feature.vision_value_number
+                ),
+                AGREEMENT_LABELS.get(feature.agreement or ""),
+                METHOD_LABELS.get(feature.method_choice or ""),
             )
         )
     headers = (
@@ -171,6 +204,10 @@ def _drawing_rows(db: Session) -> tuple[Sequence[str], list[Sequence[Any]]]:
         "출처",
         "추출 신뢰도",
         "확정·수정 시각",
+        "규칙이 읽은 값",
+        "Vision이 읽은 값",
+        "두 값 대조",
+        "사람이 고른 맞은 방법",
     )
     return headers, rows
 

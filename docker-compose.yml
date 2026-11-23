@@ -90,6 +90,9 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       AGENT_ENABLED: ${AGENT_ENABLED:-false}
+      # 문서 검색(INB-05, SHP-05): 임베딩 모델과 단가(USD/100만 토큰). Agent가 켜져 있을 때만 쓴다.
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-text-embedding-3-small}
+      RAG_PRICE_EMBEDDING_PER_MTOK: ${RAG_PRICE_EMBEDDING_PER_MTOK:-0.02}
       # 설비 모니터링(DSH-03): 수신 끊김 경고 기준과 "수신 없음" 간격(초). 선택 값
       IOT_STALE_AFTER_SECONDS: ${IOT_STALE_AFTER_SECONDS:-30}
       IOT_GAP_SECONDS: ${IOT_GAP_SECONDS:-30}
@@ -134,6 +137,18 @@ services:
       # 처리 상한(선택, 비우면 코드 기본값). 노트북 메모리가 부족하면 낮춘다(README).
       CAD_EXTRACT_MAX_MEMORY_MB: ${CAD_EXTRACT_MAX_MEMORY_MB:-1536}
       CAD_CONVERT_MAX_MEMORY_MB: ${CAD_CONVERT_MAX_MEMORY_MB:-1024}
+      # 도면 Vision(QTE-01·02): 도면을 그림 14장으로 바꿔 모델이 종류와 값을 읽는다. 기본은 꺼짐.
+      # 꺼져 있거나 키가 없거나 하루 한도를 넘으면 규칙 결과만으로 처리한다. worker만 OpenAI를 부른다
+      # (backend에는 이 값을 주지 않는다: 가상 견적 흐름·자동 테스트가 Vision을 부르지 않게).
+      # 단가는 USD/100만 토큰(공식 가격표 2026-11-23 확인: 입력 0.10, 캐시 입력 0.01, 출력 0.50).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CAD_VISION_ENABLED: ${CAD_VISION_ENABLED:-false}
+      CAD_VISION_MODEL: ${CAD_VISION_MODEL:-gpt-6-luna}
+      CAD_VISION_ALLOWED_DATA_ENVIRONMENTS: ${CAD_VISION_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
+      CAD_VISION_DAILY_CALL_LIMIT: ${CAD_VISION_DAILY_CALL_LIMIT:-200}
+      CAD_VISION_PRICE_INPUT_PER_MTOK: ${CAD_VISION_PRICE_INPUT_PER_MTOK:-0.10}
+      CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK: ${CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK:-0.01}
+      CAD_VISION_PRICE_OUTPUT_PER_MTOK: ${CAD_VISION_PRICE_OUTPUT_PER_MTOK:-0.50}
     # 컨테이너 전체 메모리 상한(자식 프로세스 상한보다 크게)
     mem_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
     memswap_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
@@ -317,6 +332,10 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
       AGENT_ENABLED: ${AGENT_ENABLED:-false}
+      # 임베딩 모델은 기본으로 비워 둔다(브라우저 자동 테스트가 문서를 올려도 OpenAI를 부르지 않게).
+      # 문서 검색 평가(scripts/dev.sh doc-eval)만 E2E_RAG_EMBEDDING_MODEL로 켠다.
+      RAG_EMBEDDING_MODEL: ${E2E_RAG_EMBEDDING_MODEL:-}
+      RAG_PRICE_EMBEDDING_PER_MTOK: ${RAG_PRICE_EMBEDDING_PER_MTOK:-0.02}
       DELIVERY_SOON_DAYS: ${DELIVERY_SOON_DAYS:-7}
     volumes:
       - ./backend:/app

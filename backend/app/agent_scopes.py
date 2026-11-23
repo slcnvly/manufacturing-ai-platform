@@ -13,7 +13,14 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Claim, MaterialLot, MaterialUsage, ProductionOrder, Shipment
+from app.models import (
+    Claim,
+    MaterialLot,
+    MaterialUsage,
+    ProductionOrder,
+    RagDocument,
+    Shipment,
+)
 
 
 @dataclass(frozen=True)
@@ -32,16 +39,24 @@ SCOPES: dict[str, Scope] = {
         "INB",
         "입고 AI Agent",
         "원자재 LOT의 입고·입고검사와, 그 LOT을 쓴 제작 건·출하·클레임(영향 범위)을 "
-        "조회해 답합니다.",
-        ("trace_material_lot", "lookup_master"),
+        "조회해 답합니다. 입고 검사 기준 같은 문서 내용은 등록된 문서에서 찾아 "
+        "근거와 함께 답합니다.",
+        ("trace_material_lot", "lookup_master", "search_documents"),
     ),
     "SHP-05": Scope(
         "SHP-05",
         "SHP",
         "출하 AI Agent",
         "제품 LOT·출하번호·수주번호 추적, 클레임 이력, 납기 위험이 있는 미출하 건을 "
-        "조회해 답합니다.",
-        ("trace_lot", "search_claims", "summarize_claims", "list_delivery_risks"),
+        "조회해 답합니다. 출하 검사·수압 시험 기준, 클레임 대응 절차 같은 문서 내용은 "
+        "등록된 문서에서 찾아 근거와 함께 답합니다.",
+        (
+            "trace_lot",
+            "search_claims",
+            "summarize_claims",
+            "list_delivery_risks",
+            "search_documents",
+        ),
     ),
     "AGT-02": Scope(
         "AGT-02",
@@ -54,6 +69,17 @@ SCOPES: dict[str, Scope] = {
 }
 
 
+def _document_example(db: Session, doc_types: tuple[str, ...]) -> list[str]:
+    """등록된 문서(최근 개정)가 있으면 그 제목으로 만든 예시 질문 하나. 없으면 빈 목록."""
+    title = db.scalar(
+        select(RagDocument.title)
+        .where(RagDocument.is_current, RagDocument.doc_type.in_(doc_types))
+        .order_by(RagDocument.doc_no)
+        .limit(1)
+    )
+    return [] if title is None else [f"{title}에 적힌 주요 기준을 알려줘"]
+
+
 def examples(db: Session, scope: Scope) -> list[str]:
     """예시 질문. 번호가 필요한 예시는 DB에서 번호를 골라 넣는다(없으면 뺀다)."""
     if scope.feature_id == "INB-05":
@@ -63,11 +89,13 @@ def examples(db: Session, scope: Scope) -> list[str]:
             .order_by(MaterialLot.received_on.desc(), MaterialLot.lot_no.desc())
             .limit(1)
         ) or db.scalar(select(MaterialLot.lot_no).order_by(MaterialLot.lot_no.desc()).limit(1))
+        document = _document_example(db, ("inspection_standard",))
         if lot_no is None:
-            return []
+            return document
         return [
             f"원자재 LOT {lot_no}의 입고검사 결과와 공급처를 알려줘",
             f"원자재 LOT {lot_no}을 쓴 제작 건은 몇 건이고 그 건들에 접수된 클레임은 몇 건이야?",
+            *document,
         ]
     if scope.feature_id == "SHP-05":
         questions = ["납기 위험이 있는 미출하 건이 있어?", "최근 클레임이 들어온 업체는 어디야?"]
@@ -89,7 +117,7 @@ def examples(db: Session, scope: Scope) -> list[str]:
         )
         if order_no is not None:
             questions.append(f"수주 {order_no}는 지금 어느 공정이고 출하됐어?")
-        return questions
+        return questions + _document_example(db, ("shipping_standard", "claim_procedure"))
     return [
         "클레임을 원인 공정별로 나누면 각각 몇 건이야?",
         "클레임이 가장 많은 고객사는 어디고 몇 건이야?",

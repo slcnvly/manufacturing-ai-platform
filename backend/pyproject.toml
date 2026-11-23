@@ -17,6 +17,8 @@ dependencies = [
     "openai==3.40.0",
     "ezdxf==1.4.5",
     "pillow==13.0.0",
+    # PDF 도면: 쪽을 그림으로 그리고 글자 층을 읽는다(QTE-01). 2026-11-09 출시(추가 시점에 2주 경과).
+    "pypdfium2==5.15.2",
     # 설비 수집(KD-IOT-01): OPC-UA(LGPL-3.0-or-later, import만), MQTT 클라이언트(EPL-2.0 OR BSD-3-Clause)
     "asyncua==2.1.0",
     "paho-mqtt==2.2.0",

@@ -504,6 +504,45 @@ test.describe('관리자', () => {
     await expect(page.getByText(ctx.prefixB).first()).toBeVisible()
   })
 
+  test('43 Agent 문서 — 등록·목록·내용 보기, 색인을 못 하면 "색인 대기"', async ({ page, watch }) => {
+    await page.goto('/hub-01')
+    await page.getByRole('tab', { name: 'Agent 문서' }).click()
+    await expect(page.getByRole('heading', { name: 'Agent 문서' })).toBeVisible()
+    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+    // 이 스택은 임베딩 모델을 비워 두었으므로(OpenAI 호출 없음) 색인을 만들 수 없다는 안내가 보인다
+    await expect(page.getByText('지금은 색인을 만들 수 없습니다')).toBeVisible()
+    const card = page.locator('.ant-card').filter({ hasText: '문서 등록' }).first()
+    const docNo = `E2E-${ctx.runId}`
+    const body = '# 자동 테스트 문서\n\n> 가상 문서입니다.\n\n## 1. 기준\n\n시험 압력은 설계 압력의 1.5배로 한다.\n'
+    // 글 문서가 아닌 파일은 화면에서 막는다
+    await card.locator('input[type="file"]').setInputFiles({ name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') })
+    await expect(card.getByText('.txt 또는 .md 파일만 올릴 수 있습니다.')).toBeVisible()
+    await fill(card, '문서번호', docNo)
+    await choose(page, card, '문서 종류', '검사기준서')
+    await fill(card, '제목', '자동 테스트 문서')
+    await fill(card, '개정 번호', '1')
+    const file = { name: 'e2e.md', mimeType: 'text/markdown', buffer: Buffer.from(body, 'utf-8') }
+    await card.locator('input[type="file"]').setInputFiles(file)
+    await card.getByRole('button', { name: '등록' }).click()
+    await expect(toast(page, /등록했습니다.*색인은 대기 중/)).toBeVisible()
+    const line = row(page, docNo)
+    await expect(line).toContainText('최근 개정')
+    await expect(line).toContainText('색인 대기 0/2')
+    // 같은 문서번호·개정 번호를 다시 올리면 거부된다
+    watch.allow(409)
+    await fill(card, '문서번호', docNo)
+    await choose(page, card, '문서 종류', '검사기준서')
+    await fill(card, '제목', '자동 테스트 문서')
+    await fill(card, '개정 번호', '1')
+    await card.locator('input[type="file"]').setInputFiles(file)
+    await card.getByRole('button', { name: '등록' }).click()
+    await expect(card.getByText(/같은 문서번호·개정 번호가 이미 있습니다/)).toBeVisible()
+    await line.getByRole('button', { name: '내용 보기' }).click()
+    const drawer = page.locator('.ant-drawer:visible')
+    await expect(drawer).toContainText('자동 테스트 문서 › 1. 기준')
+    await expect(drawer).toContainText('1.5배')
+  })
+
   test('23 사용자 관리·로그 관리·코드관리 (기존 화면)', async ({ page }) => {
     await page.goto('/adm-01')
     await expect(page.getByText('사용자 관리').first()).toBeVisible()
@@ -539,6 +578,25 @@ test.describe('관리자', () => {
     await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
   })
 
+  test('44 PDF 도면 업로드 — 형식 확인과 목록 표시', async ({ page, watch }) => {
+    await page.goto('/qte-01')
+    const card = page.locator('.ant-card').filter({ hasText: '도면 업로드' }).first()
+    await expect(card).toContainText('.pdf')
+    // 내용이 PDF가 아닌 파일은 거부된다
+    watch.allow(400)
+    await card.locator('.ant-select').first().click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    await card.locator('input[type="file"]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') })
+    await card.getByRole('button', { name: /업로드/ }).last().click()
+    await expect(page.getByText(/형식이 아니거나 확장자와 다릅니다/).first()).toBeVisible()
+    // 가상 PDF 도면은 올라가고 목록에 PDF로 보인다(이 스택에는 도면 처리기가 없어 "대기"로 남는다)
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'cad', 'VD-0003_vessel.pdf'))
+    await card.getByRole('button', { name: /업로드/ }).last().click()
+    const uploaded = row(page, 'VD-0003_vessel.pdf')
+    await expect(uploaded).toBeVisible()
+    await expect(uploaded).toContainText('PDF')
+  })
+
   test('29 도면·견적 흐름 — 도면 목록에서 Feature·BOM·원가·견적서까지', async ({ page }) => {
     await page.goto('/qte-01')
     await expect(page.getByText('도면 목록').first()).toBeVisible()
@@ -548,7 +606,12 @@ test.describe('관리자', () => {
     await expect(page).toHaveURL(/\/qte-02\?file=\d+/)
     const fileId = new URL(page.url()).searchParams.get('file')
     await expect(page.getByText('Feature 검토·수정')).toBeVisible()
-    await expect(page.getByText('미리보기(SVG)')).toBeVisible()
+    await expect(page.getByText('미리보기', { exact: true })).toBeVisible()
+    // 규칙 값과 Vision 값을 나란히 보여 주는 열. 이 스택은 Vision을 부르지 않으므로 규칙 값만 있다
+    await expect(page.getByRole('columnheader', { name: '규칙 값 / Vision 값' })).toBeVisible()
+    await expect(page.getByText('Vision 없음').first()).toBeVisible()
+    await expect(page.getByText('분류 안 됨')).toBeVisible()
+    await expect(page.getByText(/부르지 않음: Vision이 꺼져 있습니다/)).toBeVisible()
     await expect(page.getByText('BOM 필수').first()).toBeVisible()
     await expect(page.locator('.ant-tag').filter({ hasText: /^확정$/ }).first()).toBeVisible()
     await expect(page.getByText(FLOW.drawingNo).first()).toBeVisible()
