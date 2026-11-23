@@ -90,6 +90,21 @@ PERMISSIONS: dict[str, dict[str, Level]] = {
 
 FORBIDDEN_DETAIL = "이 기능을 사용할 권한이 없습니다."
 
+# 메뉴 권한보다 좁은 동작 권한(사용자 결정 2026-11-22): 같은 메뉴 안에서 동작마다 역할이 다르다.
+# 검사 결과 등록은 생산·품질, 출하 등록은 입고·출하. 품질 전용 역할은 없다(역할 체계 확인 항목).
+ACTIONS: dict[str, frozenset[str]] = {
+    "inspection.write": frozenset({"admin", "production"}),
+    "shipment.write": frozenset({"admin", "logistics"}),
+}
+
+
+def has_action(role: str, action: str) -> bool:
+    return role in ACTIONS.get(action, frozenset())
+
+
+def actions_for(role: str) -> list[str]:
+    return sorted(action for action, roles in ACTIONS.items() if role in roles)
+
 
 def has_permission(role: str, menu: str, level: Level) -> bool:
     granted = PERMISSIONS.get(role, {}).get(menu)
@@ -130,6 +145,22 @@ def require_permission(menu: str, level: Level) -> Callable[[CurrentUser], Curre
         current: Annotated[CurrentUser, Depends(require_authenticated)],
     ) -> CurrentUser:
         if not has_permission(current.user.role, menu, level):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_DETAIL)
+        return current
+
+    return dependency
+
+
+def require_action(action: str) -> Callable[[CurrentUser], CurrentUser]:
+    """동작 권한 dependency: ACTIONS에 적힌 역할이 아니면 403."""
+    if action not in ACTIONS:
+        raise ValueError(f"unknown action: {action}")
+
+    @_mark_permission_check
+    def dependency(
+        current: Annotated[CurrentUser, Depends(require_authenticated)],
+    ) -> CurrentUser:
+        if not has_action(current.user.role, action):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FORBIDDEN_DETAIL)
         return current
 

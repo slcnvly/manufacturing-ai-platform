@@ -6,7 +6,7 @@
   시각의 결과로 판단한다(재검사). 그래서 수정·삭제 API가 없다 [가정: 잘못 넣은 값은 다시 등록].
 - "합격 LOT만 출하": 출하에 필요한 검사의 최근 결과가 모두 합격이어야 출하 완료를 넣을 수 있다.
   판단은 출하관리(SHP-01)가 한다. 이 화면은 지금 출하가 막혀 있는 제작 건을 함께 보여준다.
-권한: SHP 읽기 / 쓰기. 금액은 다루지 않는다.
+권한: 조회는 SHP 읽기, 등록은 동작 권한 inspection.write(생산·품질, 관리자). 금액은 다루지 않는다.
 """
 
 from datetime import UTC, date, datetime
@@ -23,7 +23,7 @@ from app.company import CompanyProfile, InspectionType, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Inspection, MaterialLot, ProductionOrder, Shipment
-from app.permissions import require_permission
+from app.permissions import require_action, require_permission
 from app.trace import inspection_gaps
 
 router = APIRouter(prefix="/shp", tags=["shp"])
@@ -32,7 +32,8 @@ MAX_PAGE_SIZE = 200
 BLOCKED_LIMIT = 50
 
 Reader = Annotated[CurrentUser, Depends(require_permission("SHP", "read"))]
-Writer = Annotated[CurrentUser, Depends(require_permission("SHP", "write"))]
+# 검사 결과 등록은 출하 권한과 따로다(생산·품질 역할, 사용자 결정 2026-11-22)
+Writer = Annotated[CurrentUser, Depends(require_action("inspection.write"))]
 Db = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 

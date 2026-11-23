@@ -41,6 +41,7 @@ EXPECTED_TABLES = [
     "inspections",
     "iot_rejected_messages",
     "items",
+    "kpi_targets",
     "locations",
     "material_lots",
     "material_usages",

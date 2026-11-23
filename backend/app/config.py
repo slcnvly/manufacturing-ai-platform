@@ -152,6 +152,10 @@ class Settings(BaseSettings):
     # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어 [가정: 번호 체계 확인 전]
     shipment_prefix: str = Field(default="SH", pattern=r"^[A-Z0-9]{1,10}$")
     product_lot_prefix: str = Field(default="FG", pattern=r"^[A-Z0-9]{1,10}$")
+    # 출하현황(DSH-04)·Agent 납기 위험: 납기까지 며칠 이내를 "가까운 납기"로 볼지 [가정: 7일]
+    delivery_soon_days: int = Field(default=7, ge=0, le=365)
+    # 공정실적관리(PRC-01): 서버가 부여하는 작업지시번호의 접두어 [가정: 번호 체계 확인 전]
+    work_order_prefix: str = Field(default="WO", pattern=r"^[A-Z0-9]{1,10}$")
     # 클레임분석(SHP-04): 서버가 부여하는 클레임 번호의 접두어 [가정: 번호 체계 확인 전]
     claim_prefix: str = Field(default="CL", pattern=r"^[A-Z0-9]{1,10}$")
 

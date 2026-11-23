@@ -16,7 +16,7 @@ from tests.order_helpers import admin_client, count, override_settings, role_cli
 from tests.test_eto_simulator import scenario_company
 from tests.test_inb_receipts import body as lot_body
 from tests.test_inb_receipts import supplier
-from tests.trace_helpers import NOW, make_order, seed_generated
+from tests.trace_helpers import NOW, make_order, scalar, seed_generated
 
 MakeClient = Callable[[], TestClient]
 
@@ -132,7 +132,10 @@ def test_shp03_rejects_invalid_input_without_saving(
 
 
 def test_shp03_permissions(make_client: MakeClient, test_engine: Engine) -> None:
-    """로그인·권한·CSRF: 읽기 전용 역할은 등록 403 (SHP-03)."""
+    """검사 등록은 생산·품질과 관리자만. 출하 담당(입고·출하)·조회·견적 역할은 403 (SHP-03).
+
+    2026-11-22 사용자 결정으로 바뀜: 전에는 출하물류관리 쓰기 권한(입고·출하 역할)이 등록했다.
+    """
     admin = admin_client(make_client, test_engine)
     make_order(test_engine, "VSO-T-0001")
     _lot_type, required = type_codes()
@@ -147,9 +150,19 @@ def test_shp03_permissions(make_client: MakeClient, test_engine: Engine) -> None
         assert viewer.get("/shp/inspections").status_code == 200
         assert viewer.get("/shp/blocked-orders").status_code == 200
         assert viewer.post("/shp/inspections", json=data, headers=CSRF).status_code == 403
-        logistics = role_client(make_client, test_engine, "logi1", "logistics")
-        assert logistics.post("/shp/inspections", json=data, headers=CSRF).status_code == 201
-    assert count(test_engine, "inspections") == 1
+        for login_id, role in (("logi1", "logistics"), ("est1", "estimator")):
+            other = role_client(make_client, test_engine, login_id, role)
+            assert other.post("/shp/inspections", json=data, headers=CSRF).status_code == 403
+        assert count(test_engine, "inspections") == 0
+        production = role_client(make_client, test_engine, "prod1", "production")
+        assert production.post("/shp/inspections", json=data, headers=CSRF).status_code == 201
+        # 검사 등록 권한이 있어도 출하는 등록하지 못한다(권한이 따로다)
+        order_id = scalar(test_engine, "SELECT id FROM production_orders")
+        ship = {"production_order_id": order_id}
+        assert production.post("/shp/shipments", json=ship, headers=CSRF).status_code == 403
+        assert production.get("/auth/me").json()["actions"] == ["inspection.write"]
+        assert other.get("/auth/me").json()["actions"] == []
+    assert count(test_engine, "inspections") == 1 and count(test_engine, "shipments") == 0
 
 
 def test_shp03_generated_inspections_are_listed(

@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { OrderProcesses, OrderProgress, OrderProgressPage, ProcessResultRow, ProductionState, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | ProductionState
@@ -171,6 +172,7 @@ export function ProcessResultsPage() {
             setPage(1)
           }}
         />
+        {canWrite && <RegisterOrderButton />}
       </Flex>
       <Typography.Text type="secondary">
         행을 누르면 공정별 실적이 열립니다. [가정] 마지막 공정의 종료 시각이 있으면 "완료"로 봅니다.
@@ -207,9 +209,10 @@ export function ProcessResultsPage() {
               <StateTag state={detail.data.order.state} />
               <DataSourceTag source={detail.data.order.data_source} />
               <Typography.Text>
-                {detail.data.order.customer_name} · 작업지시 {detail.data.order.work_order_no ?? '없음'} · 납기{' '}
-                {detail.data.order.due_date ?? '없음'}
+                {detail.data.order.customer_name} · 작업지시 {detail.data.order.work_order_no ?? '없음'} (확정{' '}
+                {dateTime(detail.data.order.work_order_confirmed_at)}) · 납기 {detail.data.order.due_date ?? '없음'}
               </Typography.Text>
+              {canWrite && <WorkOrderButton order={detail.data.order} />}
             </Flex>
             <Table<ProcessResultRow>
               rowKey="process_code"

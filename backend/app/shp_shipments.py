@@ -8,7 +8,7 @@
 - 납기 준수 여부는 출하 완료일(업무 시간대 날짜) ≤ 납기일.
   납기일이나 출하 시각이 없으면 판단하지 않는다(null).
 - 금액은 다루지 않는다. 삭제 API는 없다.
-권한: SHP 읽기 / 쓰기.
+권한: 조회는 SHP 읽기, 등록·수정은 동작 권한 shipment.write(입고·출하, 관리자).
 """
 
 from datetime import UTC, date, datetime
@@ -27,7 +27,7 @@ from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Claim, Customer, ProductionOrder, Shipment
 from app.numbering import next_day_number
-from app.permissions import require_permission
+from app.permissions import require_action, require_permission
 from app.trace import inspection_gaps, local_date
 
 router = APIRouter(prefix="/shp", tags=["shp"])
@@ -37,7 +37,8 @@ NUMBER_TRIES = 5
 ORDER_OPTION_LIMIT = 50
 
 Reader = Annotated[CurrentUser, Depends(require_permission("SHP", "read"))]
-Writer = Annotated[CurrentUser, Depends(require_permission("SHP", "write"))]
+# 출하 등록은 검사 등록 권한과 따로다(입고·출하 역할, 사용자 결정 2026-11-22)
+Writer = Annotated[CurrentUser, Depends(require_action("shipment.write"))]
 Db = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 

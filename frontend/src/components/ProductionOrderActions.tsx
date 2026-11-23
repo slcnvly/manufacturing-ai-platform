@@ -1,0 +1,180 @@
+// PRC-01: 확정 수주에서 제작 건 등록, 작업지시 확정(시각 기록). 생산·품질과 관리자만 버튼이 보인다(검사는 서버).
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, App, Button, DatePicker, Form, Input, Modal, Select } from 'antd'
+import dayjs, { type Dayjs } from 'dayjs'
+import { useState } from 'react'
+import { apiFetch, errorMessage } from '../api/client'
+import type { OrderCandidate, OrderProgress, ProductionOrderOut } from '../api/types'
+
+interface RegisterForm {
+  order_no: string
+  order_confirmed_at: Dayjs
+  product_name?: string
+  remarks?: string
+}
+
+function blankToNull(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+export function RegisterOrderButton() {
+  const queryClient = useQueryClient()
+  const { message } = App.useApp()
+  const [open, setOpen] = useState(false)
+  const candidates = useQuery({
+    queryKey: ['prc', 'order-candidates'],
+    queryFn: () => apiFetch<OrderCandidate[]>('/prc/order-candidates'),
+    enabled: open,
+  })
+  const save = useMutation({
+    mutationFn: (values: RegisterForm) =>
+      apiFetch<ProductionOrderOut>('/prc/orders', {
+        method: 'POST',
+        body: {
+          order_no: values.order_no,
+          order_confirmed_at: values.order_confirmed_at.toISOString(),
+          product_name: blankToNull(values.product_name),
+          remarks: blankToNull(values.remarks),
+        },
+      }),
+    onSuccess: (order) => {
+      message.success(`제작 건을 등록했습니다. 수주번호 ${order.order_no}`)
+      setOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['prc'] })
+    },
+  })
+  return (
+    <>
+      <Button type="primary" onClick={() => setOpen(true)}>
+        제작 건 등록
+      </Button>
+      <Modal
+        open={open}
+        title="제작 건 등록 (확정 수주에서)"
+        footer={null}
+        onCancel={() => setOpen(false)}
+        destroyOnHidden
+        afterClose={() => save.reset()}
+      >
+        {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
+        {candidates.isError && (
+          <Alert type="error" showIcon title={errorMessage(candidates.error)} style={{ marginBottom: 16 }} />
+        )}
+        <Form<RegisterForm> layout="vertical" onFinish={(values) => save.mutate(values)}>
+          <Form.Item
+            label="수주번호"
+            name="order_no"
+            rules={[{ required: true, message: '수주를 고르세요.' }]}
+            extra="[가정] 수주 1건에 제작 1건. 아직 제작 건이 없는 확정 수주입니다(최대 50건). 수주는 데이터허브관리에서 엑셀로 올립니다."
+          >
+            <Select
+              showSearch
+              loading={candidates.isLoading}
+              optionFilterProp="label"
+              options={(candidates.data ?? []).map((c) => ({
+                value: c.order_no,
+                label: `${c.order_no} ${c.customer_name} ${c.first_item_name}${c.line_count > 1 ? ` 외 ${c.line_count - 1}건` : ''} (수주일 ${c.order_date}, 납기 ${c.due_date ?? '없음'})`,
+              }))}
+              notFoundContent="제작 건을 만들 확정 수주가 없습니다."
+            />
+          </Form.Item>
+          <Form.Item
+            label="수주 확정 시각"
+            name="order_confirmed_at"
+            rules={[{ required: true, message: '수주 확정 시각을 넣으세요.' }]}
+            extra="수주출하 리드타임의 시작 시각입니다. 수주 자료에는 시각이 없어 직접 넣습니다."
+          >
+            <DatePicker showTime format="YYYY-MM-DD HH:mm" />
+          </Form.Item>
+          <Form.Item label="제품 이름" name="product_name" rules={[{ max: 200 }]} extra="비우면 수주 첫 라인의 품목 이름입니다.">
+            <Input />
+          </Form.Item>
+          <Form.Item label="비고" name="remarks" rules={[{ max: 500 }]}>
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={save.isPending}>
+            등록
+          </Button>
+        </Form>
+      </Modal>
+    </>
+  )
+}
+
+interface WorkOrderForm {
+  confirmed_at: Dayjs
+  work_order_no?: string
+}
+
+export function WorkOrderButton({ order }: { order: OrderProgress }) {
+  const queryClient = useQueryClient()
+  const { message } = App.useApp()
+  const [open, setOpen] = useState(false)
+  const confirmed = order.work_order_confirmed_at !== null
+  const save = useMutation({
+    mutationFn: (values: WorkOrderForm) =>
+      apiFetch<ProductionOrderOut>(`/prc/orders/${order.id}/work-order`, {
+        method: 'POST',
+        body: {
+          confirmed_at: values.confirmed_at.toISOString(),
+          work_order_no: blankToNull(values.work_order_no),
+        },
+      }),
+    onSuccess: (saved) => {
+      message.success(`작업지시를 확정했습니다. ${saved.work_order_no ?? ''}`)
+      setOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['prc'] })
+    },
+  })
+  return (
+    <>
+      <Button size="small" onClick={() => setOpen(true)}>
+        {confirmed ? '작업지시 확정 시각 고치기' : '작업지시 확정'}
+      </Button>
+      <Modal
+        open={open}
+        title={`작업지시 확정 — ${order.order_no}`}
+        footer={null}
+        onCancel={() => setOpen(false)}
+        destroyOnHidden
+        afterClose={() => save.reset()}
+      >
+        {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
+        <Form<WorkOrderForm>
+          layout="vertical"
+          initialValues={{
+            confirmed_at: order.work_order_confirmed_at ? dayjs(order.work_order_confirmed_at) : dayjs(),
+          }}
+          onFinish={(values) => save.mutate(values)}
+        >
+          <Form.Item
+            label="작업지시 확정 시각"
+            name="confirmed_at"
+            rules={[{ required: true }]}
+            extra="제조 리드타임의 시작 시각입니다. 수주 확정 시각보다 앞설 수 없습니다."
+          >
+            <DatePicker showTime format="YYYY-MM-DD HH:mm" />
+          </Form.Item>
+          {order.work_order_no === null ? (
+            <Form.Item
+              label="작업지시번호"
+              name="work_order_no"
+              extra="비워 두면 확정일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+              rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
+            >
+              <Input autoComplete="off" placeholder="자동 부여" />
+            </Form.Item>
+          ) : (
+            <Form.Item label="작업지시번호" extra="번호는 바꿀 수 없습니다.">
+              <Input value={order.work_order_no} disabled />
+            </Form.Item>
+          )}
+          <Button type="primary" htmlType="submit" loading={save.isPending}>
+            저장
+          </Button>
+        </Form>
+      </Modal>
+    </>
+  )
+}

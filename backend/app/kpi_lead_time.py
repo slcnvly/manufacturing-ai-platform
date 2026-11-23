@@ -19,7 +19,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -27,6 +27,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.company import CompanyProfile, LeadTimeKpi, final_process_code
+from app.kpi_targets import effective
 from app.models import ProcessResult, ProductionOrder, Shipment
 from app.trace import local_date
 
@@ -197,5 +198,19 @@ def lead_times(
     date_to: date | None = None,
 ) -> tuple[list[LeadTimeResult], DeliveryResult]:
     times = order_times(db, profile)
-    results = [lead_time(kpi, times, date_from, date_to) for kpi in profile.lead_time_kpis]
+    # 기준값·목표값은 KPI 관리(KPI-03)에서 정한 값이 있으면 그 값, 없으면 회사 프로필의 기본값
+    targets = effective(db, profile)
+    results = [
+        lead_time(
+            replace(
+                kpi,
+                baseline_hours=targets[kpi.code].baseline,
+                target_hours=targets[kpi.code].target,
+            ),
+            times,
+            date_from,
+            date_to,
+        )
+        for kpi in profile.lead_time_kpis
+    ]
     return results, delivery(times, date_from, date_to)

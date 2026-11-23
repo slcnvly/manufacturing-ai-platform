@@ -191,6 +191,17 @@ def test_shp01_permissions(make_client: MakeClient, test_engine: Engine) -> None
         == 403
     )
     assert count(test_engine, "shipments") == 1
+    # 출하 등록 권한이 있어도 검사 결과는 등록하지 못한다(권한이 따로다, 2026-11-22)
+    inspection = {
+        "inspection_type": required_codes()[0],
+        "target_no": "VSO-T-0001",
+        "result": "pass",
+        "inspected_at": (NOW - timedelta(days=1)).isoformat(),
+    }
+    with override_settings(company=scenario_company()):
+        assert logistics.post("/shp/inspections", json=inspection, headers=CSRF).status_code == 403
+    assert logistics.get("/auth/me").json()["actions"] == ["shipment.write"]
+    assert admin.get("/auth/me").json()["actions"] == ["inspection.write", "shipment.write"]
 
 
 def test_shp01_generated_shipments_are_listed(make_client: MakeClient, test_engine: Engine) -> None:

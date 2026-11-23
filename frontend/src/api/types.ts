@@ -11,6 +11,8 @@ export interface Me {
   role_name: string
   must_change_password: boolean
   permissions: Partial<Record<string, PermissionLevel>>
+  // 메뉴 권한보다 좁은 동작 권한(예: 'inspection.write', 'shipment.write'). 버튼 숨김용
+  actions: string[]
   // 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(서버의 회사 프로필 값)
   data_kind: DataKind
   company_name: string
@@ -690,6 +692,225 @@ export interface ShipmentPage extends Page<Shipment> {
   required_inspections: { code: string; name: string }[]
 }
 
+// HUB-04 데이터 다운로드 (backend/app/hub_exports.py)
+export interface ExportInfo {
+  key: string
+  name: string
+  menu_name: string
+  row_count: number
+  has_price_columns: boolean
+  price_included: boolean
+  allowed: boolean
+}
+
+export interface ExportList {
+  data_kind: DataKind
+  max_rows: number
+  items: ExportInfo[]
+}
+
+// PRC-04 공정이력조회 (backend/app/prc_history.py)
+export interface ProcessHistory {
+  data_kind: DataKind
+  matched_by: 'order' | 'work_order' | 'product_lot' | 'shipment' | 'material_lot'
+  truncated: boolean
+  orders: {
+    order: OrderProgress
+    product_lot_no: string | null
+    shipped_at: string | null
+    claim_count: number
+    processes: (ProcessResultRow & { wait_seconds: number | null })[]
+  }[]
+}
+
+// PRC-05 공정데이터 분석 (backend/app/prc_analysis.py)
+export interface ProcessStat {
+  process_code: string
+  process_name: string
+  is_outsourced: boolean
+  measured_count: number
+  average_hours: string | null
+  min_hours: string | null
+  max_hours: string | null
+  share: string | null
+  waited_count: number
+  average_wait_hours: string | null
+  running_count: number
+  missing_time_count: number
+}
+
+export interface ProcessAnalysis {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  processes: ProcessStat[]
+  total_average_hours: string | null
+  longest_process_code: string | null
+  most_running_process_code: string | null
+}
+
+// INB-04 공급처 품질분석 (backend/app/inb_supplier_quality.py)
+export interface SupplierQualityRow {
+  supplier_code: string
+  supplier_name: string
+  lot_count: number
+  inspected_lot_count: number
+  failed_lot_count: number
+  uninspected_lot_count: number
+  fail_rate: string | null
+  total_weight_kg: string
+  first_received_on: string
+  last_received_on: string
+  used_order_count: number
+  linked_claim_count: number
+}
+
+export interface SupplierQualityData {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  lot_count: number
+  inspected_lot_count: number
+  failed_lot_count: number
+  fail_rate: string | null
+  suppliers: SupplierQualityRow[]
+}
+
+// KPI-02 품질 KPI · KPI-03 KPI 관리 (backend/app/kpi_quality.py)
+export interface RateKpi {
+  code: string
+  name: string
+  // 분모가 0이면 null
+  value: string | null
+  numerator: number
+  denominator: number
+  baseline: string | null
+  target: string | null
+  direction: 'lower' | 'higher'
+}
+
+export interface QualityKpis {
+  data_kind: DataKind
+  date_from: string | null
+  date_to: string | null
+  inspections: {
+    code: string
+    name: string
+    required_for_shipment: boolean
+    fail_rate: RateKpi
+    first_pass_rate: RateKpi
+  }[]
+  claim_rate: RateKpi
+  claim_count: number
+  defect_types_available: boolean
+  claims_by_cause: { process_name: string; claim_type_name: string; count: number }[]
+}
+
+export interface KpiTargetItem {
+  code: string
+  name: string
+  group: 'lead_time' | 'quality' | 'delivery'
+  unit: 'hours' | 'percent'
+  direction: 'lower' | 'higher'
+  baseline: string | null
+  target: string | null
+  set_at: string | null
+  set_by: string | null
+  note: string | null
+}
+
+export interface KpiTargets {
+  data_kind: DataKind
+  can_edit: boolean
+  items: KpiTargetItem[]
+}
+
+export interface KpiTargetHistoryRow {
+  baseline: string | null
+  target: string | null
+  note: string | null
+  set_at: string
+  set_by: string | null
+}
+
+// DSH-01 생산현황 (backend/app/dsh_production.py)
+export interface ProductionStatus {
+  data_kind: DataKind
+  today: string
+  order_count: number
+  not_started_count: number
+  in_progress_count: number
+  completed_count: number
+  waiting_count: number
+  overdue_open_count: number
+  no_due_date_open_count: number
+  process_count: number
+  processes: {
+    process_code: string
+    process_name: string
+    is_outsourced: boolean
+    running_count: number
+    done_count: number
+  }[]
+  open_orders: {
+    order_no: string
+    product_name: string
+    customer_name: string
+    due_date: string | null
+    days_to_due: number | null
+    current_process_name: string
+    done_count: number
+  }[]
+}
+
+// DSH-02 품질현황 (backend/app/dsh_quality.py)
+export interface QualityStatus {
+  data_kind: DataKind
+  inspections: {
+    code: string
+    name: string
+    required_for_shipment: boolean
+    inspection_count: number
+    fail_count: number
+    fail_rate: string | null
+    target_count: number
+    first_pass_rate: string | null
+  }[]
+  blocked_order_count: number
+  claim_count: number
+  open_claim_count: number
+  shipped_count: number
+  claim_rate: string | null
+  recent_fails: { inspected_at: string; inspection_name: string; target_no: string; details: string | null }[]
+}
+
+// DSH-04 출하현황 (backend/app/dsh_shipping.py)
+export interface ShippingStatus {
+  data_kind: DataKind
+  today: string
+  soon_days: number
+  shipped_count: number
+  on_time_count: number
+  late_count: number
+  no_due_date_shipped_count: number
+  on_time_rate: string | null
+  planned_count: number
+  unshipped_order_count: number
+  overdue_count: number
+  due_soon_count: number
+  no_due_date_unshipped_count: number
+  monthly: { month: string; shipped_count: number; on_time_count: number; late_count: number }[]
+  pending: {
+    order_no: string
+    product_name: string
+    customer_name: string
+    due_date: string
+    days_to_due: number
+    planned_ship_date: string | null
+    packed: boolean
+  }[]
+}
+
 // SHP-04 클레임분석 (backend/app/shp_claims.py)
 export interface ClaimRecord {
   id: number
@@ -855,6 +1076,24 @@ export interface OrderProgress {
   process_count: number
   current_process_name: string | null
   data_source: DataKind
+}
+
+// 제작 건 등록·작업지시 확정 (backend/app/prc_orders.py)
+export interface OrderCandidate {
+  order_no: string
+  order_date: string
+  customer_name: string
+  line_count: number
+  first_item_name: string
+  due_date: string | null
+  data_source: DataKind
+}
+
+export interface ProductionOrderOut {
+  id: number
+  order_no: string
+  work_order_no: string | null
+  work_order_confirmed_at: string | null
 }
 
 export interface OrderProgressPage extends Page<OrderProgress> {

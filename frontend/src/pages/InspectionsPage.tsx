@@ -33,7 +33,7 @@ function ResultTag({ result }: { result: 'pass' | 'fail' }) {
 
 export function InspectionsPage() {
   const me = useMe()
-  const canWrite = me.permissions.SHP === 'write'
+  const canWrite = me.actions.includes('inspection.write')
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [form] = Form.useForm<InspectionForm>()

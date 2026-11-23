@@ -169,7 +169,7 @@ def _process_out(
     )
 
 
-def _detail(db: Session, order: ProductionOrder, settings: Settings) -> OrderProcesses:
+def order_processes(db: Session, order: ProductionOrder, settings: Settings) -> OrderProcesses:
     profile = profile_for(settings)
     rows = list(
         db.scalars(select(ProcessResult).where(ProcessResult.production_order_id == order.id))
@@ -289,7 +289,7 @@ def get_order(order_id: int, _: Reader, db: Db, settings: AppSettings) -> OrderP
     order = db.get(ProductionOrder, order_id)
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND_DETAIL)
-    return _detail(db, order, settings)
+    return order_processes(db, order, settings)
 
 
 @router.put("/orders/{order_id}/processes/{process_code}")
@@ -346,7 +346,7 @@ def save_process(
     row.remarks = body.remarks or None
     if before is not None and _snapshot(row) == before:
         db.rollback()
-        return _detail(db, order, settings)
+        return order_processes(db, order, settings)
     row.updated_by = current.user.id
     row.updated_at = func.now()
     db.flush()
@@ -362,4 +362,4 @@ def save_process(
         after=_snapshot(row),
     )
     db.commit()
-    return _detail(db, order, settings)
+    return order_processes(db, order, settings)

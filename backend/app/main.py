@@ -17,15 +17,24 @@ from app.auth_deps import (
 )
 from app.config import Settings, get_settings
 from app.dsh_equipment import router as dsh_equipment_router
+from app.dsh_production import router as dsh_production_router
+from app.dsh_quality import router as dsh_quality_router
+from app.dsh_shipping import router as dsh_shipping_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
+from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
 from app.inb_lot_history import router as inb_lot_history_router
 from app.inb_receipts import router as inb_receipts_router
+from app.inb_supplier_quality import router as inb_supplier_quality_router
 from app.kpi_productivity import router as kpi_productivity_router
+from app.kpi_quality import router as kpi_quality_router
 from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
+from app.prc_analysis import router as prc_analysis_router
+from app.prc_history import router as prc_history_router
+from app.prc_orders import router as prc_orders_router
 from app.prc_process_data import router as prc_process_data_router
 from app.prc_results import router as prc_results_router
 from app.qte_bom_api import router as qte_bom_router
@@ -88,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_audit_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
+    application.include_router(hub_exports_router)
     application.include_router(hub_baseline_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)
@@ -97,12 +107,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(dsh_equipment_router)
     application.include_router(inb_receipts_router)
     application.include_router(inb_lot_history_router)
+    application.include_router(inb_supplier_quality_router)
     application.include_router(shp_shipments_router)
     application.include_router(shp_lot_trace_router)
     application.include_router(shp_inspections_router)
     application.include_router(shp_claims_router)
+    application.include_router(dsh_production_router)
+    application.include_router(dsh_quality_router)
+    application.include_router(dsh_shipping_router)
+    # /prc/history·/prc/analysis는 /prc/orders/{id}와 겹치지 않는 고정 경로다
+    application.include_router(prc_history_router)
+    application.include_router(prc_analysis_router)
+    application.include_router(prc_orders_router)
     application.include_router(prc_results_router)
     application.include_router(kpi_productivity_router)
+    application.include_router(kpi_quality_router)
     application.include_router(prc_process_data_router)
     return application
 

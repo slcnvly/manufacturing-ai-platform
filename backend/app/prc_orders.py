@@ -1,0 +1,299 @@
+"""제작 건 등록과 작업지시 확정 API (PRC-01).
+
+- 제작 건은 확정된 수주(엑셀로 올린 sales_orders)에서 만든다. 수주 1건(수주번호) = 제작 1건 [가정].
+  수주번호가 같은 라인이 여러 개면 한 제작 건으로 묶는다(제품 이름은 첫 라인 품목,
+  납기는 가장 이른 납기).
+- 수주 확정 시각은 등록할 때 받는다(수주 자료에는 수주일자만 있고 시각이 없다.
+  추측해서 채우지 않는다).
+- 작업지시 확정 = 작업지시 확정 시각을 기록하는 것. 제조 리드타임의 시작 시각이다.
+  작업지시번호를 비우면 서버가 부여한다(`<접두어>-<확정일 YYMMDD>-<순번>`, 접두어는 설정값).
+  이미 확정한 건을 다시 보내면 시각을 고친다(전·후를 감사 로그에 남긴다). 번호는 바꾸지 않는다.
+- 삭제 API는 없다. 금액은 다루지 않는다.
+권한: PRC 읽기 / 쓰기(생산·품질, 관리자).
+"""
+
+from datetime import UTC, date, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.audit import AuditContext, record_audit
+from app.auth_deps import CurrentUser
+from app.config import Settings, get_settings
+from app.db import get_db
+from app.models import Customer, Item, ProductionOrder, SalesOrder
+from app.numbering import next_day_number
+from app.permissions import require_permission
+from app.trace import local_date
+
+router = APIRouter(prefix="/prc", tags=["prc"])
+
+CANDIDATE_LIMIT = 50
+NUMBER_TRIES = 5
+
+Reader = Annotated[CurrentUser, Depends(require_permission("PRC", "read"))]
+Writer = Annotated[CurrentUser, Depends(require_permission("PRC", "write"))]
+Db = Annotated[Session, Depends(get_db)]
+AppSettings = Annotated[Settings, Depends(get_settings)]
+
+No = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^\s]+$")
+]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+SALES_ORDER_NOT_FOUND_DETAIL = "확정된 수주에 없는 수주번호입니다."
+ALREADY_EXISTS_DETAIL = "이 수주번호의 제작 건이 이미 있습니다."
+ORDER_NOT_FOUND_DETAIL = "제작 건을 찾을 수 없습니다."
+FUTURE_DETAIL = "지금보다 뒤의 시각은 넣을 수 없습니다."
+BEFORE_ORDER_DETAIL = "작업지시 확정 시각은 수주 확정 시각보다 앞설 수 없습니다."
+DUPLICATE_WORK_ORDER_DETAIL = "이미 쓰고 있는 작업지시번호입니다."
+NUMBER_FAILED_DETAIL = "작업지시번호를 부여하지 못했습니다. 다시 시도해 주세요."
+
+
+class OrderCandidate(BaseModel):
+    """아직 제작 건이 없는 수주(수주번호 단위)."""
+
+    order_no: str
+    order_date: date
+    customer_name: str
+    line_count: int
+    # 첫 라인의 품목 이름(제품 이름 기본값)
+    first_item_name: str
+    # 라인들의 납기 가운데 가장 이른 날. 납기가 하나도 없으면 null
+    due_date: date | None
+    data_source: str
+
+
+class OrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_no: No
+    order_confirmed_at: AwareDatetime
+    # 비우면 첫 라인의 품목 이름(라인이 여럿이면 " 외 n건")
+    product_name: Name | None = None
+    remarks: Remarks | None = None
+
+
+class WorkOrderConfirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed_at: AwareDatetime
+    work_order_no: No | None = None
+
+
+class OrderOut(BaseModel):
+    id: int
+    order_no: str
+    customer_name: str
+    product_name: str
+    drawing_no: str | None
+    quote_no: str | None
+    order_confirmed_at: datetime | None
+    due_date: date | None
+    work_order_no: str | None
+    work_order_confirmed_at: datetime | None
+    remarks: str | None
+    data_source: str
+
+
+def _out(db: Session, order: ProductionOrder) -> OrderOut:
+    customer_name = db.scalar(
+        select(Customer.customer_name).where(Customer.id == order.customer_id)
+    )
+    return OrderOut(
+        id=order.id,
+        order_no=order.order_no,
+        customer_name=customer_name or "",
+        product_name=order.product_name,
+        drawing_no=order.drawing_no,
+        quote_no=order.quote_no,
+        order_confirmed_at=order.order_confirmed_at,
+        due_date=order.due_date,
+        work_order_no=order.work_order_no,
+        work_order_confirmed_at=order.work_order_confirmed_at,
+        remarks=order.remarks,
+        data_source=order.data_source,
+    )
+
+
+def _iso(value: datetime | None) -> str | None:
+    return None if value is None else value.astimezone(UTC).isoformat()
+
+
+def _snapshot(order: ProductionOrder) -> dict[str, Any]:
+    return {
+        "id": order.id,
+        "order_no": order.order_no,
+        "customer_id": order.customer_id,
+        "product_name": order.product_name,
+        "order_confirmed_at": _iso(order.order_confirmed_at),
+        "due_date": None if order.due_date is None else order.due_date.isoformat(),
+        "work_order_no": order.work_order_no,
+        "work_order_confirmed_at": _iso(order.work_order_confirmed_at),
+    }
+
+
+@router.get("/order-candidates")
+def list_order_candidates(
+    _: Reader,
+    db: Db,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+) -> list[OrderCandidate]:
+    """제작 건을 만들 수 있는 수주(최근 수주일자 먼저, 최대 50건). q는 수주번호·고객사의 일부."""
+    existing = select(ProductionOrder.order_no)
+    first_line = func.min(SalesOrder.line_no)
+    statement = (
+        select(
+            SalesOrder.order_no,
+            func.min(SalesOrder.order_date).label("order_date"),
+            func.min(Customer.customer_name).label("customer_name"),
+            func.count().label("line_count"),
+            first_line.label("first_line"),
+            func.min(SalesOrder.due_date).label("due_date"),
+            func.min(SalesOrder.data_source).label("data_source"),
+        )
+        .join(Customer, Customer.id == SalesOrder.customer_id)
+        .where(SalesOrder.order_no.not_in(existing))
+        .group_by(SalesOrder.order_no)
+    )
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        statement = statement.where(
+            or_(SalesOrder.order_no.ilike(like), Customer.customer_name.ilike(like))
+        )
+    rows = db.execute(
+        statement.order_by(func.min(SalesOrder.order_date).desc(), SalesOrder.order_no).limit(
+            CANDIDATE_LIMIT
+        )
+    ).all()
+    result = []
+    for row in rows:
+        item_name = db.scalar(
+            select(Item.item_name)
+            .join(SalesOrder, SalesOrder.item_id == Item.id)
+            .where(SalesOrder.order_no == row.order_no, SalesOrder.line_no == row.first_line)
+        )
+        result.append(
+            OrderCandidate(
+                order_no=row.order_no,
+                order_date=row.order_date,
+                customer_name=row.customer_name,
+                line_count=row.line_count,
+                first_item_name=item_name or "",
+                due_date=row.due_date,
+                data_source=row.data_source,
+            )
+        )
+    return result
+
+
+@router.post("/orders", status_code=status.HTTP_201_CREATED)
+def create_order(
+    body: OrderCreate, request: Request, current: Writer, db: Db, settings: AppSettings
+) -> OrderOut:
+    if body.order_confirmed_at > datetime.now(UTC):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FUTURE_DETAIL)
+    lines = db.execute(
+        select(SalesOrder, Item.item_name)
+        .join(Item, Item.id == SalesOrder.item_id)
+        .where(SalesOrder.order_no == body.order_no)
+        .order_by(SalesOrder.line_no)
+    ).all()
+    if not lines:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, SALES_ORDER_NOT_FOUND_DETAIL)
+    first, first_item = lines[0]
+    default_name = first_item if len(lines) == 1 else f"{first_item} 외 {len(lines) - 1}건"
+    due_dates = [line.due_date for line, _name in lines if line.due_date is not None]
+    order = ProductionOrder(
+        order_no=body.order_no,
+        customer_id=first.customer_id,
+        product_name=body.product_name or default_name[:200],
+        drawing_no=next((line.drawing_no for line, _n in lines if line.drawing_no), None),
+        quote_no=next((line.quote_no for line, _n in lines if line.quote_no), None),
+        order_confirmed_at=body.order_confirmed_at,
+        due_date=min(due_dates) if due_dates else None,
+        remarks=body.remarks or None,
+        data_source=settings.data_kind,
+    )
+    try:
+        with db.begin_nested():
+            db.add(order)
+            db.flush()
+    except IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_EXISTS_DETAIL) from None
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="production_order.created",
+        target_type="production_order",
+        target_id=order.id,
+        actor_user_id=current.user.id,
+        after=_snapshot(order),
+    )
+    db.commit()
+    return _out(db, order)
+
+
+@router.post("/orders/{order_id}/work-order")
+def confirm_work_order(
+    order_id: int,
+    body: WorkOrderConfirm,
+    request: Request,
+    current: Writer,
+    db: Db,
+    settings: AppSettings,
+) -> OrderOut:
+    order = db.scalars(
+        select(ProductionOrder).where(ProductionOrder.id == order_id).with_for_update()
+    ).one_or_none()
+    if order is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND_DETAIL)
+    if body.confirmed_at > datetime.now(UTC):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FUTURE_DETAIL)
+    if order.order_confirmed_at is not None and body.confirmed_at < order.order_confirmed_at:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BEFORE_ORDER_DETAIL)
+    before = _snapshot(order)
+    order.work_order_confirmed_at = body.confirmed_at
+    if order.work_order_no is None:
+        day: date = db.scalar(select(local_date(body.confirmed_at)))  # type: ignore[assignment]
+        saved = False
+        for attempt in range(1 if body.work_order_no else NUMBER_TRIES):
+            order.work_order_no = body.work_order_no or next_day_number(
+                db, ProductionOrder.work_order_no, settings.work_order_prefix, day, attempt
+            )
+            try:
+                with db.begin_nested():
+                    db.flush()
+            except IntegrityError:
+                if body.work_order_no:
+                    raise HTTPException(
+                        status.HTTP_409_CONFLICT, DUPLICATE_WORK_ORDER_DETAIL
+                    ) from None
+                continue
+            saved = True
+            break
+        if not saved:
+            raise HTTPException(status.HTTP_409_CONFLICT, NUMBER_FAILED_DETAIL)
+    if _snapshot(order) == before:
+        db.rollback()
+        return _out(db, order)
+    order.updated_at = func.now()
+    db.flush()
+    db.refresh(order)
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="production_order.work_order_confirmed",
+        target_type="production_order",
+        target_id=order.id,
+        actor_user_id=current.user.id,
+        before=before,
+        after=_snapshot(order),
+    )
+    db.commit()
+    return _out(db, order)
