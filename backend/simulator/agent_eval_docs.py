@@ -274,6 +274,73 @@ def overall(rounds: Sequence[dict[str, Any]], case_count: int) -> dict[str, Any]
     }
 
 
+def similarity_report(settings: Settings, key: str, cases: Sequence[DocCase]) -> int:
+    """문항 질문을 그대로 임베딩해, 기준 없이 가까운 부분 8개의 유사도를 출력한다.
+
+    걸러내는 기준값(rag_min_similarity)을 정하는 근거다. 모델은 부르지 않는다.
+    답이 있는 문항은 정답 문서의 부분이 몇 번째에 어떤 유사도로 나오는지도 함께 준다.
+    """
+    from app.db import get_engine
+
+    if not settings.rag_embedding_model.strip():
+        print("임베딩 모델(RAG_EMBEDDING_MODEL) 설정이 필요합니다.", file=sys.stderr)
+        return 2
+    wide = settings.model_copy(
+        update={
+            "agent_enabled": True,
+            "openai_api_key": SecretStr(key),
+            "openai_model": settings.openai_model or "unused",
+            "rag_top_k": 8,
+            "rag_min_similarity": Decimal(0),
+        }
+    )
+    engine = get_engine()
+    embedder = rag.OpenAIEmbeddingClient(key)
+    rows: list[dict[str, Any]] = []
+    with Session(engine) as db:
+        index = seed(db, wide, embedder)
+        if index["chunks"] == 0 or index["indexed_chunks"] != index["chunks"]:
+            print(f"가상 문서 색인이 끝나지 않았습니다: {index}", file=sys.stderr)
+            return 1
+        for case in cases:
+            literal = rag.embed_recorded(db, wide, embedder, [case.question], purpose="query")[0]
+            db.commit()
+            hits = rag.search(db, wide, literal)
+            right = [
+                (rank, hit.similarity)
+                for rank, hit in enumerate(hits, start=1)
+                if hit.doc_no in case.doc_nos
+            ]
+            rows.append(
+                {
+                    "id": case.id,
+                    "expect": case.expect,
+                    "top": [f"{hit.similarity:.3f}" for hit in hits],
+                    "top_docs": [hit.doc_no for hit in hits[:4]],
+                    "answer_rank": right[0][0] if right else None,
+                    "answer_similarity": f"{right[0][1]:.3f}" if right else None,
+                }
+            )
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=False))
+    found = [Decimal(r["answer_similarity"]) for r in rows if r["answer_similarity"]]
+    absent = [Decimal(r["top"][0]) for r in rows if r["expect"] == "not_in_documents"]
+    print(
+        json.dumps(
+            {
+                "answerable_answer_chunk_min": str(min(found)) if found else None,
+                "answerable_top1_min": min(
+                    (r["top"][0] for r in rows if r["expect"] == "answer"), default=None
+                ),
+                "not_in_documents_top1_max": str(max(absent)) if absent else None,
+                "embedding_cost_usd_total": str(embedding_cost(engine)),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m simulator.agent_eval_docs")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -286,8 +353,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--price-input", type=Decimal, required=True, help="USD / 100만 입력 토큰")
     run.add_argument("--price-cached-input", type=Decimal, required=True)
     run.add_argument("--price-output", type=Decimal, required=True)
+    similarity = sub.add_parser(
+        "similarity", help="문항마다 찾은 부분의 유사도 분포(임베딩만 호출, 모델 호출 없음)"
+    )
+    similarity.add_argument("--real", action="store_true", help="실제 OpenAI 임베딩 호출에 동의")
     args = parser.parse_args(argv)
-    if args.command == "run" and not args.real:
+    if args.command in ("run", "similarity") and not args.real:
         print("--real 없이는 실제 모델을 호출하지 않습니다.", file=sys.stderr)
         return 2
 
@@ -317,6 +388,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not key:
         print("OPENAI_API_KEY가 없습니다.", file=sys.stderr)
         return 2
+    if args.command == "similarity":
+        return similarity_report(settings, key, cases)
     if not settings.rag_embedding_model.strip() or settings.rag_price_embedding_per_mtok is None:
         print("임베딩 모델과 단가(RAG_*) 설정이 필요합니다.", file=sys.stderr)
         return 2

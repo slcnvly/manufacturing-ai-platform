@@ -176,7 +176,11 @@ class Settings(BaseSettings):
     rag_chunk_max_chars: int = Field(default=900, ge=200, le=4000)
     # 질문 한 번에 Agent에게 주는 부분 수와, 이보다 덜 비슷한 부분은 주지 않는 기준(코사인 유사도)
     rag_top_k: int = Field(default=4, gt=0, le=10)
-    rag_min_similarity: Decimal = Field(default=Decimal("0.25"), ge=0, le=1)
+    # 기준값 0.48 [가정]: 가상 문서 평가 문항으로 잰 분포(2026-11-23, text-embedding-3-small) —
+    # 답이 있는 질문의 정답 부분은 0.505 이상, 답이 없는 질문의 가장 가까운 부분은 0.457 이하.
+    # 그 사이 값이다. 문항 14개로 정한 값이고 사이가 좁으므로(0.048) 실제 문서가 오면 다시 잰다
+    # (python -m simulator.agent_eval_docs similarity). 기준을 넘는 부분이 없으면 "문서에 없음".
+    rag_min_similarity: Decimal = Field(default=Decimal("0.48"), ge=0, le=1)
     # 하루(Asia/Seoul 날짜) 임베딩 토큰 합계 상한. 넘으면 그날은 색인·검색을 하지 않는다.
     rag_daily_embedding_token_limit: int = Field(default=500_000, gt=0)
 

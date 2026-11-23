@@ -9,6 +9,7 @@
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
+#   scripts/dev.sh e2e-readonly                지금 떠 있는 환경에서 45개 화면을 열어만 보는 점검(실제 환경은 본인 계정)
 #   scripts/dev.sh reset-synthetic <회사>       그 회사의 가상 DB를 백업한 뒤 새로 만들어 생성기로 다시 채우기
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
@@ -236,6 +237,38 @@ agent_eval() {
   docker compose exec -T backend-e2e python -m simulator.agent_eval_trace "$@"
 }
 
+e2e_readonly() {
+  # 읽기 전용 화면 점검: 지금 떠 있는 환경(가상·실제 모두)에서 45개 화면을 열어만 본다.
+  # 자료를 만들지 않고, 조회가 아닌 요청은 브라우저에서 막는다(보내려 하면 실패로 센다).
+  #   가상 환경: 테스트 관리자 계정(e2e_admin)을 잠깐 켰다가 끈다.
+  #   실제 환경: 테스트 계정을 만들지 않는다. 본인의 계정 아이디와 비밀번호를 물어본다
+  #             (비밀번호는 화면에 보이지 않고, 파일·로그에 남기지 않는다).
+  local env_now kind run_id out login password code=0
+  env_now="$(running_env)"
+  kind="$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^DATA_KIND=//p')"
+  [ -n "$kind" ] || { echo "떠 있는 backend가 없습니다. scripts/dev.sh up <회사> <종류> 먼저." >&2; exit 2; }
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/readonly-${kind}-${run_id}"
+  mkdir -p "$out"
+  if [ "$kind" = "synthetic" ]; then
+    login="e2e_admin"
+    password="$(new_test_password)"
+    trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
+    docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+      --login-id e2e_admin --display-name "읽기 전용 점검용" --role admin >/dev/null
+  else
+    echo "실제 데이터 환경입니다. 화면을 열어만 봅니다(조회가 아닌 요청은 막습니다)."
+    read -r -p "로그인 아이디: " login
+    read -r -s -p "비밀번호: " password
+    echo
+  fi
+  E2E_LOGIN_ID="$login" E2E_PASSWORD="$password" E2E_EXPECT_KIND="$kind" E2E_OUT_DIR="$out" \
+    docker compose --profile e2e-readonly run --rm --no-deps -T e2e-readonly \
+    ./node_modules/.bin/playwright test -c playwright.readonly.config.ts "$@" || code=$?
+  echo "결과표: ${out}/index.html (캡처는 같은 폴더)"
+  return "$code"
+}
+
 doc_eval() {
   # 문서 검색 평가. 테스트 전용 스택에서 돈다. 인자는 simulator.agent_eval_docs에 그대로 넘긴다.
   #   scripts/dev.sh doc-eval list                   문항·정답·판정 기준 출력(모델 호출 없음)
@@ -281,6 +314,7 @@ case "${1:-status}" in
   quote-flow) shift; quote_flow "$@" ;;
   agent-eval) shift; agent_eval "$@" ;;
   doc-eval) shift; doc_eval "$@" ;;
+  e2e-readonly) shift; e2e_readonly "$@" ;;
   backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
@@ -288,5 +322,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
 esac

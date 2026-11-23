@@ -313,9 +313,25 @@ def test_shp05_no_matching_document_and_unavailable_search(
     with fake_agent(ask, company=scenario_company(), **strict) as model, fake_embedder():
         _upload(client)
         body = _ask(client, "도장 색상 기준이 뭐야?").json()
-        output = model.outputs_sent(1)[0]
-    assert output["count"] == 0 and output["documents"] == [] and "문서에 없음" in output["note"]
+        # 기준을 넘는 부분이 없으면 모델에 다시 묻지 않고 정해 둔 문구로 끝낸다(모델 요청 1회)
+        assert len(model.requests) == 1
+        # 다른 도구로 받은 자료가 있으면 끝내지 않고 모델이 이어서 답한다
+        mixed = [
+            call("lookup_master", {"kind": "item", "query": "ITM"}, call_id="m1"),
+            call("search_documents", {"query": "도장 색상 기준", "doc_type": None}, call_id="m2"),
+            answer("품목은 없고, 도장 기준은 문서에 없음."),
+        ]
+    assert body["status"] == "completed" and body["needs_evidence_check"] is False
+    assert (
+        body["answer"].startswith("문서에 없음.")
+        and "가상(synthetic) 데이터 기준" in body["answer"]
+    )
     assert body["document_sources"] == [] and body["tool_calls"][0]["result_count"] == 0
+    with fake_agent(mixed, company=scenario_company(), **strict) as model, fake_embedder():
+        body = _ask(client, "품목 목록과 도장 색상 기준을 알려줘", None).json()
+        output = model.outputs_sent(2)[1]
+    assert len(model.requests) == 3 and body["answer"].startswith("품목은 없고")
+    assert output["count"] == 0 and output["documents"] == [] and "문서에 없음" in output["note"]
     # 임베딩 호출 실패: 도구는 오류 결과만 주고 질문은 끝까지 처리된다
     with fake_agent(ask, company=scenario_company(), **RAG) as model, fake_embedder(fail="network"):
         body = _ask(client, "도장 색상 기준이 뭐야?").json()
@@ -362,11 +378,12 @@ def test_shp05_only_latest_revision_and_indexed_chunks_are_searched(
         assert first["id"] != second["id"]
         _ask(client, "시험 압력?")
         found = model.outputs_sent(1)[0]["documents"]
-        _ask(client, "시험 압력?")
-        other_type = model.outputs_sent(3)[0]
+        other_type = _ask(client, "시험 압력?").json()
     assert found and {(d["doc_no"], d["revision"]) for d in found} == {("T-001", "2")}
     assert any("1.3배" in d["excerpt"] for d in found)
-    assert other_type["count"] == 0  # 검사기준서로 올렸으므로 작업표준서로 좁히면 없다
+    # 검사기준서로 올렸으므로 작업표준서로 좁히면 없다 → 모델에 다시 묻지 않고 "문서에 없음"
+    assert other_type["tool_calls"][0]["result_count"] == 0
+    assert other_type["answer"].startswith("문서에 없음.") and len(model.requests) == 3
 
 
 def test_inb05_document_numbers_are_evidence_with_source() -> None:
@@ -467,7 +484,8 @@ def test_inb05_other_company_documents_are_not_loaded_or_searched(
     ]
     with fake_agent(steps, company=other, **RAG) as model, fake_embedder():
         body = _ask(client, f"{sample.title} 내용 알려줘", None).json()
-        assert model.outputs_sent(1)[0]["count"] == 0
+        assert len(model.requests) == 1  # 찾은 부분이 없어 모델에 다시 묻지 않았다
+    assert body["tool_calls"][0]["result_count"] == 0 and body["answer"].startswith("문서에 없음.")
     assert body["document_sources"] == []
     # 문서·벡터 표에는 회사 구분 열이 없다(한 DB = 한 회사)
     columns = scalar(
