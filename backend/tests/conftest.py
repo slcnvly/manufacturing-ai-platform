@@ -93,6 +93,10 @@ def test_engine(test_database_url: str, migrated_test_database: None) -> Iterato
 @pytest.fixture(autouse=True)
 def clean_tables(test_engine: Engine) -> None:
     """각 테스트 전에 이번 작업의 테이블을 비운다(테스트 DB에서만 실행된다)."""
+    truncate_all(test_engine)
+
+
+def truncate_all(test_engine: Engine) -> None:
     from sqlalchemy import text
 
     with test_engine.begin() as connection:

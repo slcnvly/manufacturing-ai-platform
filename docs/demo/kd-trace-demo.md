@@ -405,7 +405,7 @@ migration 0014가 더해졌다. 이 판을 처음 켤 때 `scripts/dev.sh up kyu
 
 ## 24. ML분석 (QTE-05), 영향요인분석 (QTE-06) — 수주견적AI관리, 2026-11-23 추가
 
-준비: `docker compose exec backend python -m simulator.qte_ml train` (가상 견적 이력으로 학습. 모델 파일은 커밋하지 않는다. `scripts/dev.sh e2e`는 테스트 스택에서 이 명령을 먼저 돌린다.)
+준비: `docker compose exec backend python -m simulator.qte_ml train` (가상 도면 값에 시스템의 규칙 원가 계산을 그대로 불러 만든 가상 견적 이력으로 학습. 가상 표준 BOM·단가가 먼저 있어야 하므로 `scripts/dev.sh quote-flow` 뒤에 돌린다. 모델 파일은 커밋하지 않는다. `scripts/dev.sh e2e`는 테스트 스택에서 이 명령을 먼저 돌린다.)
 
 | # | 누를 것 | 보여야 하는 것 |
 |---|---|---|
