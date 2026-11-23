@@ -66,6 +66,7 @@ EXPECTED_TABLES = [
     "shipments",
     "system_environment",
     "system_settings",
+    "training_exports",
     "users",
     "work_conditions",
     "work_standards",

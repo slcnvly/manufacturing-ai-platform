@@ -167,6 +167,8 @@ test_stack_up() {
   ensure_test_accounts "$password" backend-e2e
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
     python -m simulator.quote_flow | sed 's/^/  [가상 견적 흐름] /'
+  # 견적 ML분석 화면용 모델(가상 데이터로 학습, 고정 시드. 모델 파일은 커밋하지 않는다)
+  docker compose exec -T backend-e2e python -m simulator.qte_ml train >/dev/null
   for _ in $(seq 1 60); do
     if docker compose exec -T frontend-e2e node -e \
       "fetch('http://127.0.0.1:5173/').then(()=>process.exit(0)).catch(()=>process.exit(1))" \

@@ -289,6 +289,40 @@ test.describe('관리자', () => {
     }
   })
 
+  test('41 AI학습 데이터관리 — 종류별 현황과 내보내기(버전 기록)', async ({ page }) => {
+    await open(page, '/hub-05', 'AI학습 데이터관리')
+    for (const name of ['사람이 확정한 도면 값', '견적과 실제 원가의 짝', '도면 확인표 정답']) {
+      await expect(row(page, name).first()).toBeVisible()
+    }
+    await expect(row(page, '도면 확인표 정답').first()).toContainText('받을 표 없음')
+    // 가상 도면·견적 흐름이 확정한 도면 값이 있으므로 내보낼 수 있다
+    const drawing = row(page, '사람이 확정한 도면 값').first()
+    await expect(drawing).toContainText('확정·수정한 칸')
+    const download = page.waitForEvent('download')
+    await drawing.getByRole('button', { name: '내보내기' }).click()
+    expect((await download).suggestedFilename()).toMatch(/^training_drawing_values_v1_\d{8}\.xlsx$/)
+    const history = page.locator('.ant-card').filter({ hasText: '내보내기 기록' }).last()
+    await expect(history.locator('tr.ant-table-row').first()).toContainText('v1')
+    await expect(row(page, '사람이 확정한 도면 값').first()).toContainText('v1 ·')
+  })
+
+  test('42 ML분석·영향요인분석 — 가상 학습 표시, 검증 지표, 도면별 예측과 기여 입력', async ({ page }) => {
+    await open(page, '/qte-05', 'ML분석 — 원가 예측')
+    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    await expect(page.getByText('평균 오차율(검증)')).toBeVisible()
+    await expect(page.getByText('±5% 안에 든 비율(검증)')).toBeVisible()
+    const predicted = row(page, `VQD-${YEAR}-0001`).first()
+    await expect(predicted).toBeVisible()
+    await expect(predicted).toContainText('원')
+    await open(page, '/qte-06', '영향요인분석')
+    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    const importance = page.locator('.ant-card').filter({ hasText: '입력별 비중(모델 전체)' }).first()
+    await expect(importance.locator('tr.ant-table-row').first()).toContainText('%')
+    const contributions = page.locator('.ant-card').filter({ hasText: '도면별 상위 기여 입력 5개' }).last()
+    await expect(contributions.getByText('예측 원가(모델)')).toBeVisible()
+    await expect(contributions.locator('tr.ant-table-row')).toHaveCount(5)
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
@@ -550,9 +584,8 @@ test.describe('관리자', () => {
     await expect(card).toContainText(/견적 QT-\d{8}-\d{5} \(시스템에 있음\)/)
   })
 
-  test('27 준비 중 화면과 없는 주소', async ({ page }) => {
-    await page.goto('/qte-06')
-    await expect(page.locator('.ant-layout-content, main').first()).toContainText('영향요인분석')
+  test('27 없는 주소', async ({ page }) => {
+    // 45개 기능 모두 화면이 생겨 "준비 중" 화면은 더 없다. 없는 주소만 확인한다.
     await page.goto('/no-such-page')
     await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
   })

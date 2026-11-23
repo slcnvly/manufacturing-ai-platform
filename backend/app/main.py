@@ -26,6 +26,7 @@ from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
+from app.hub_training_data import router as hub_training_data_router
 from app.inb_data_quality import router as inb_data_quality_router
 from app.inb_lot_history import router as inb_lot_history_router
 from app.inb_receipts import router as inb_receipts_router
@@ -45,6 +46,7 @@ from app.prc_results import router as prc_results_router
 from app.prc_work_conditions import router as prc_work_conditions_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
+from app.qte_ml import router as qte_ml_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
@@ -106,6 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
     application.include_router(hub_exports_router)
+    application.include_router(hub_training_data_router)
+    application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)

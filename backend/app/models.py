@@ -1393,6 +1393,31 @@ class SystemSetting(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
 
 
+class TrainingExport(Base):
+    """학습 데이터 내보내기 기록 (HUB-05). 종류마다 버전 번호가 1씩 늘어난다.
+
+    파일은 보관하지 않는다(행 수와 파일 해시만 남긴다).
+    """
+
+    __tablename__ = "training_exports"
+    __table_args__ = (
+        UniqueConstraint("dataset", "version_no"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(32))
+    version_no: Mapped[int] = mapped_column(Integer)
+    row_count: Mapped[int] = mapped_column(Integer)
+    # 내보낸 파일의 SHA-256(같은 파일인지 확인용)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+    exported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    exported_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
 class NotificationRule(Base):
     """알림 규칙 설정 (ADM-03). 줄이 없으면 규칙의 기본값(켜짐, 기본 역할)을 쓴다."""
 

@@ -778,6 +778,96 @@ export interface QualityStandardList {
   items: QualityStandard[]
 }
 
+// HUB-05 AI학습 데이터관리 (backend/app/hub_training_data.py)
+export interface TrainingKind {
+  key: string
+  name: string
+  description: string
+  available: boolean
+  ready_label: string
+  pending_label: string
+  ready_count: number
+  pending_count: number
+  missing_cells: number
+  cell_count: number
+  missing_percent: string | null
+  missing_definition: string
+  edit_count: number | null
+  last_changed_at: string | null
+  has_price: boolean
+  exportable: boolean
+  blocked_reason: string | null
+  last_export: { version_no: number; exported_at: string; exported_by: string | null; row_count: number } | null
+}
+
+export interface TrainingExportRecord {
+  id: number
+  dataset: string
+  dataset_name: string
+  version_no: number
+  row_count: number
+  content_sha256: string
+  exported_at: string
+  exported_by: string | null
+}
+
+export interface TrainingData {
+  data_kind: DataKind
+  kinds: TrainingKind[]
+  exports: TrainingExportRecord[]
+}
+
+// QTE-05 ML분석, QTE-06 영향요인분석 (backend/app/qte_ml.py)
+export interface MlInputImportance {
+  name: string
+  label: string
+  importance_percent: string
+}
+
+export interface MlModelInfo {
+  data_kind: DataKind
+  available: boolean
+  reason: string | null
+  trained_on: DataKind | null
+  source: string | null
+  trained_at: string | null
+  rows_train: number | null
+  rows_valid: number | null
+  mape_percent: string | null
+  within_5_percent: string | null
+  inputs: MlInputImportance[]
+  notice: string
+}
+
+export interface MlContribution {
+  name: string
+  label: string
+  value: string | null
+  amount: string
+}
+
+export interface MlPrediction {
+  file_id: number
+  file_name: string
+  drawing_no: string | null
+  inputs: { name: string; label: string; value: string | null; unit: string | null; missing: boolean }[]
+  missing_input_count: number
+  predicted_amount: string | null
+  base_amount: string | null
+  rule_amount: string | null
+  difference_percent: string | null
+  top_contributions: MlContribution[]
+}
+
+export interface MlPredictionList {
+  data_kind: DataKind
+  available: boolean
+  reason: string | null
+  prices_hidden: boolean
+  notice: string
+  items: MlPrediction[]
+}
+
 // ADM-03 알림 설정, AGT-04 알림 및 추천 (backend/app/notifications.py)
 export interface NotificationItem {
   id: number

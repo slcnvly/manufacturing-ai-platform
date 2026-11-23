@@ -161,6 +161,9 @@ class Settings(BaseSettings):
     # 작업조건관리(PRC-03): 실제 값이 표준에서 이 비율(%) 넘게 벗어나면 "차이 큼" [가정: 20%]
     # 화면(시스템 설정, ADM-04)에서 바꾸면 그 값이 먼저다.
     work_deviation_percent: Decimal = Field(default=Decimal("20"), gt=0, le=1000)
+    # 견적 ML분석(QTE-05·06): 학습한 모델 파일을 두는 폴더. 그 아래 <회사>/<데이터 종류>/ 로 나뉜다.
+    # 모델 파일은 커밋하지 않는다(학습 명령으로 다시 만든다).
+    ml_model_dir: str = ".ml-models"
 
     @property
     def iot_prefix(self) -> str:

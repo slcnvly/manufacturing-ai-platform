@@ -28,6 +28,8 @@ import { LotHistoryPage } from './pages/LotHistoryPage'
 import { LotTracePage } from './pages/LotTracePage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { QuoteFactorsPage, QuoteMlPage } from './pages/QuoteMlPages'
+import { TrainingDataPage } from './pages/TrainingDataPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
 import { ProcessAnalysisPage, ProcessHistoryPage } from './pages/ProcessHistoryPages'
 import { ProcessResultsPage } from './pages/ProcessResultsPage'
@@ -52,6 +54,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'QTE-02': CadReviewPage,
   'QTE-03': QteCostPage,
   'QTE-04': QteBomPage,
+  'QTE-05': QuoteMlPage,
+  'QTE-06': QuoteFactorsPage,
   'MST-01': QualityStandardsPage,
   'MST-02': WorkStandardsPage,
   'MST-03': CodesPage,
@@ -59,6 +63,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'HUB-02': SalesOrdersPage,
   'HUB-03': DashboardPage,
   'HUB-04': DataDownloadPage,
+  'HUB-05': TrainingDataPage,
   'AGT-01': AgentQueryPage,
   'AGT-02': AnalysisAgentPage,
   'AGT-03': DecisionSupportPage,

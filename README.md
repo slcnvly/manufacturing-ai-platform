@@ -15,6 +15,7 @@ scripts/dev.sh backup kyungdong real      # 실제 환경을 켜기 전에: 그 
 scripts/dev.sh e2e                        # 브라우저 자동 테스트(테스트 전용 스택). 결과표·캡처: ~/kd-e2e/<날짜>/<실행 번호>/index.html
 scripts/dev.sh quote-flow                 # 가상 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 건 6건 만들기(가상 환경만, 있으면 건너뜀)
 scripts/dev.sh agent-eval list            # Agent 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
+docker compose exec backend python -m simulator.qte_ml train   # 견적 ML분석 모델 학습(가상 환경만, 가상 견적 이력. 모델 파일은 커밋하지 않는다)
 scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
 ```
 

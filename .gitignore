@@ -28,3 +28,5 @@ backend/.synthetic/
 backend/.data-requests/
 # Agent 평가 결과(게이트 3 실행 결과, synthetic 기준)
 backend/.agent-eval/
+# 견적 ML 모델 파일(학습 명령으로 다시 만든다, 커밋하지 않음)
+backend/.ml-models/

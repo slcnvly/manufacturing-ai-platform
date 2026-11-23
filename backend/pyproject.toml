@@ -20,6 +20,9 @@ dependencies = [
     # 설비 수집(KD-IOT-01): OPC-UA(LGPL-3.0-or-later, import만), MQTT 클라이언트(EPL-2.0 OR BSD-3-Clause)
     "asyncua==2.1.0",
     "paho-mqtt==2.2.0",
+    # 견적 ML분석·영향요인분석(QTE-05, QTE-06): MIT, 설치 약 10MB. 간접 의존성은 numpy·scipy·narwhals(MIT).
+    # 실행에 libgomp1이 필요하다(Dockerfile.dev). shap·scikit-learn은 쓰지 않는다(사용자 결정 2026-11-23).
+    "lightgbm==4.7.0",
 ]
 
 [dependency-groups]
@@ -35,7 +38,8 @@ dev = [
 [tool.uv]
 package = false
 # openai 3.40.0의 간접 의존성 jiter는 최신(0.19.0)이 출시 2주 미만이라 그 이전 버전으로 제한한다.
-exclude-newer-package = { jiter = "2026-10-27T00:00:00Z" }
+# lightgbm 4.7.0의 간접 의존성 narwhals도 최신(2.29.0, 2026-11-17)이 출시 2주 미만이라 같은 방식으로 제한한다.
+exclude-newer-package = { jiter = "2026-10-27T00:00:00Z", narwhals = "2026-11-09T00:00:00Z" }
 
 [tool.ruff]
 line-length = 100
