@@ -1393,6 +1393,50 @@ class SystemSetting(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
 
 
+class NotificationRule(Base):
+    """알림 규칙 설정 (ADM-03). 줄이 없으면 규칙의 기본값(켜짐, 기본 역할)을 쓴다."""
+
+    __tablename__ = "notification_rules"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    # 받는 역할 코드 목록
+    roles: Mapped[list[Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class Notification(Base):
+    """화면 안 알림 1건 (ADM-03). 같은 일(dedupe_key)은 한 번만 만든다. 금액은 넣지 않는다."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_created_at", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    rule_code: Mapped[str] = mapped_column(String(32))
+    dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(String(500))
+    # 관련 화면 경로(예: /dsh-04)와 그 화면에서 찾을 번호
+    link_path: Mapped[str | None] = mapped_column(String(100))
+    target_ref: Mapped[str | None] = mapped_column(String(100))
+    # 만들 때의 받는 역할(나중에 규칙의 역할을 바꿔도 이미 만든 알림은 그대로다)
+    roles: Mapped[list[Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationRead(Base):
+    """사용자별 읽음 표시 (ADM-03)."""
+
+    __tablename__ = "notification_reads"
+
+    notification_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("notifications.id"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class WorkCondition(Base):
     """공정별 표준 작업 조건 1줄 (PRC-03). 공정 × 제품 모델 × 조건 이름마다 하나.
 

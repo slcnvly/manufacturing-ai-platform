@@ -231,6 +231,64 @@ test.describe('관리자', () => {
     await expect(row(page, name)).toHaveCount(0)
   })
 
+  test('37 알림 설정 — 규칙 켜기·끄기, 내 알림과 모두 읽음', async ({ page }) => {
+    await open(page, '/adm-03', '알림 설정')
+    for (const name of ['납기 위험', '검사 불합격', '설비 수신 끊김', '클레임 등록', '출하가 막힌 건']) {
+      await expect(row(page, name).first()).toBeVisible()
+    }
+    const toggle = page.getByRole('switch', { name: '설비 수신 끊김 사용' })
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toast(page, '저장했습니다. 설비 수신 끊김')).toBeVisible()
+    await expect(toggle).not.toBeChecked()
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    // 가상 데이터에 납기가 지난 건과 클레임이 있으므로 알림이 만들어져 있다
+    const inbox = page.locator('.ant-card').filter({ hasText: '내 알림' }).last()
+    await expect(inbox.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(inbox.getByText('새 알림').first()).toBeVisible()
+    await inbox.getByRole('button', { name: '모두 읽음' }).click()
+    await expect(inbox).toContainText('읽지 않음 0건')
+  })
+
+  test('38 알림 및 추천 — 알림에서 Agent 질문으로 이어진다(보내지는 않는다)', async ({ page }) => {
+    await open(page, '/agt-04', '알림 및 추천')
+    const first = page.locator('tr.ant-table-row').first()
+    await expect(first).toBeVisible()
+    await expect(first.getByRole('link', { name: '관련 화면' })).toBeVisible()
+    await first.getByRole('link', { name: 'Agent에게 설명 요청' }).click()
+    await expect(page.getByRole('heading', { name: '통합 AI질의' })).toBeVisible()
+    await expect(page.locator('textarea').first()).toHaveValue(/다음 알림을 설명해 줘/)
+  })
+
+  test('39 의사결정 지원 — 납기 위험 건과 근거', async ({ page }) => {
+    await open(page, '/agt-03', '의사결정 지원 — 납기 위험')
+    await expect(page.getByText('납기 지남').first()).toBeVisible()
+    const first = page.locator('tr.ant-table-row').first()
+    await expect(first).toBeVisible()
+    await expect(first).toContainText(/지남|일/)
+    await expect(page.getByText('설비 셋업값 추천은 이 화면에 없습니다')).toBeVisible()
+    await page.getByLabel('납기 임박 일수').fill('30')
+    await page.getByLabel('납기 임박 일수').press('Tab')
+    await expect(page.getByText(/지금 30일/)).toBeVisible()
+  })
+
+  test('40 메뉴별 Agent 화면 — 입고·출하·생산/품질(도구 묶음과 예시 질문, OpenAI 호출 없음)', async ({ page }) => {
+    for (const [path, title, tool] of [
+      ['/inb-05', '입고 AI Agent', 'trace_material_lot'],
+      ['/shp-05', '출하 AI Agent', 'trace_lot'],
+      ['/agt-02', '생산/품질 분석', 'get_lead_time_kpis'],
+    ]) {
+      await open(page, path, title)
+      await expect(page.locator('.ant-card').filter({ hasText: '이 화면에서 쓰는 조회 도구' }).first()).toContainText(tool)
+      await expect(page.getByRole('button', { name: '질문하기' })).toBeVisible()
+      // 예시 질문을 누르면 입력 칸에 채워진다(보내지 않는다)
+      const example = page.locator('.ant-card button.ant-btn-sm').first()
+      await example.click()
+      await expect(page.locator('textarea').first()).not.toHaveValue('')
+    }
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {

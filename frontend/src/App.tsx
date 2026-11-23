@@ -7,6 +7,9 @@ import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
 import { AppLayout } from './layout/AppLayout'
 import { AgentHistoryPage } from './pages/AgentHistoryPage'
 import { AgentQueryPage } from './pages/AgentQueryPage'
+import { DecisionSupportPage } from './pages/DecisionSupportPage'
+import { NotificationInboxPage, NotificationSettingsPage } from './pages/NotificationPages'
+import { AnalysisAgentPage, InboundAgentPage, ShippingAgentPage } from './pages/ScopedAgentPages'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
@@ -57,6 +60,12 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'HUB-03': DashboardPage,
   'HUB-04': DataDownloadPage,
   'AGT-01': AgentQueryPage,
+  'AGT-02': AnalysisAgentPage,
+  'AGT-03': DecisionSupportPage,
+  'AGT-04': NotificationInboxPage,
+  'ADM-03': NotificationSettingsPage,
+  'INB-05': InboundAgentPage,
+  'SHP-05': ShippingAgentPage,
   'AGT-05': AgentHistoryPage,
   'DSH-01': ProductionStatusPage,
   'DSH-02': QualityStatusPage,

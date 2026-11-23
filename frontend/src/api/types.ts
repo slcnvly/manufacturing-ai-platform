@@ -778,6 +778,82 @@ export interface QualityStandardList {
   items: QualityStandard[]
 }
 
+// ADM-03 알림 설정, AGT-04 알림 및 추천 (backend/app/notifications.py)
+export interface NotificationItem {
+  id: number
+  rule_code: string
+  rule_name: string
+  title: string
+  body: string
+  link_path: string | null
+  target_ref: string | null
+  created_at: string
+  read: boolean
+}
+
+export interface NotificationPage {
+  data_kind: DataKind
+  unread_count: number
+  total: number
+  items: NotificationItem[]
+}
+
+export interface NotificationRule {
+  code: string
+  name: string
+  description: string
+  enabled: boolean
+  roles: string[]
+  default_roles: string[]
+  customized: boolean
+}
+
+export interface NotificationRuleList {
+  rules: NotificationRule[]
+  role_options: { value: string; label: string }[]
+  external_channel_count: number
+}
+
+// INB-05·SHP-05·AGT-02 메뉴별 Agent 화면 (backend/app/agent_scopes.py)
+export interface AgentScope {
+  feature_id: string
+  title: string
+  description: string
+  tools: { name: string; description: string }[]
+  examples: string[]
+  data_kind: DataKind
+}
+
+// AGT-03 의사결정 지원 (backend/app/agt_agent.py /agt/delivery-risks)
+export interface DeliveryRiskRow {
+  order_no: string
+  product_name: string
+  customer_name: string
+  due_date: string
+  days_to_due: number
+  reason: 'overdue' | 'due_soon_unfinished'
+  reason_text: string
+  packed: boolean
+  current_process_name: string | null
+  remaining_process_count: number | null
+  no_process_records: boolean
+  not_passed_inspections: string[]
+}
+
+export interface DeliveryRisks {
+  data_source: DataKind
+  today: string
+  soon_days: number
+  period_end: string
+  packing_process_name: string | null
+  count: number
+  overdue_count: number
+  due_soon_unfinished_count: number
+  no_due_date_count: number
+  truncated: boolean
+  rows: DeliveryRiskRow[]
+}
+
 // ADM-04 시스템 설정 (backend/app/adm_system.py)
 export interface SystemLimit {
   group: string

@@ -99,7 +99,7 @@ def clean_tables(test_engine: Engine) -> None:
         connection.execute(
             text(
                 "TRUNCATE kpi_targets, quality_standards, work_standards, system_settings, "
-                "work_conditions, "
+                "work_conditions, notification_reads, notifications, notification_rules, "
                 "claims, shipments, inspections, process_results, material_usages, "
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "

@@ -36,6 +36,7 @@ from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.mst_quality_standards import router as mst_quality_standards_router
 from app.mst_work_standards import router as mst_work_standards_router
+from app.notifications import router as notifications_router
 from app.prc_analysis import router as prc_analysis_router
 from app.prc_history import router as prc_history_router
 from app.prc_orders import router as prc_orders_router
@@ -101,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(admin_users_router)
     application.include_router(admin_audit_router)
     application.include_router(adm_system_router)
+    application.include_router(notifications_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
     application.include_router(hub_exports_router)
