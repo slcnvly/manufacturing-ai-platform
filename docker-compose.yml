@@ -274,13 +274,85 @@ services:
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:?FRONTEND_HOST_PORT is required}:5173"
 
+  # ---- 테스트 전용 스택(profile e2e): 브라우저 자동 테스트와 Agent 평가가 쓴다.
+  # 개발용 DB(db)와 완전히 따로다. DB는 tmpfs라 실행할 때마다 비어 있고, scripts/dev.sh가 생성기로 채운다.
+  # 회사마다 DB 이름이 다르다(app_<회사>_e2e). 항상 가상(synthetic) 데이터다. 호스트 포트는 열지 않는다.
+  db-e2e:
+    profiles: ["e2e"]
+    image: pgvector/pgvector:0.8.7-pg16-trixie
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: app_${COMPANY:?COMPANY is required}_e2e
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  backend-e2e:
+    profiles: ["e2e"]
+    build: *backend-build
+    image: manufacturing-ai-platform-backend
+    # 기동 순서는 backend와 같다(사전 검사 → migration → 표식 확인). 파일 변경으로 다시 뜨지 않게 --reload는 뺀다.
+    command: >-
+      sh -c 'python -m app.cli check-data-environment --before-migration || exit 1;
+      alembic upgrade head || exit 1;
+      python -m app.cli check-data-environment || exit 1;
+      exec uvicorn app.main:app --host 0.0.0.0 --port 8000'
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db-e2e:5432/app_${COMPANY}_e2e
+      COMPANY: ${COMPANY:?COMPANY is required}
+      DATA_KIND: synthetic
+      COMPANY_PROCESS_MAP: ${COMPANY_PROCESS_MAP:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:?SESSION_COOKIE_SECURE is required (true/false)}
+      SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:?SESSION_IDLE_TIMEOUT_MINUTES is required}
+      SESSION_ABSOLUTE_TIMEOUT_HOURS: ${SESSION_ABSOLUTE_TIMEOUT_HOURS:?SESSION_ABSOLUTE_TIMEOUT_HOURS is required}
+      API_DOCS_ENABLED: "false"
+      # Agent 평가(scripts/dev.sh agent-eval)만 OpenAI를 부른다. 브라우저 자동 테스트는 부르지 않는다.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      AGENT_ENABLED: ${AGENT_ENABLED:-false}
+      DELIVERY_SOON_DAYS: ${DELIVERY_SOON_DAYS:-7}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db-e2e:
+        condition: service_healthy
+
+  frontend-e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+      args:
+        HOST_UID: ${HOST_UID:?HOST_UID is required (id -u)}
+        HOST_GID: ${HOST_GID:?HOST_GID is required (id -g)}
+    image: manufacturing-ai-platform-frontend
+    # node_modules는 frontend 서비스가 설치한 것을 함께 쓴다(여기서는 npm ci를 하지 않는다).
+    command: ./node_modules/.bin/vite
+    environment:
+      API_PROXY_TARGET: http://backend-e2e:8000
+      USE_POLLING: "false"
+      # 개발 서버(frontend)와 미리 묶기 캐시가 겹치지 않게 한다
+      VITE_CACHE_DIR: /tmp/vite-e2e
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend-e2e
+
   e2e:
     # 브라우저 자동 테스트(Playwright). 기본 기동에 포함하지 않는다. 실행은 `scripts/dev.sh e2e`만 쓴다
-    # (계정 준비·비밀번호 생성·정리를 그 스크립트가 한다). 이미지 버전은 package.json의 @playwright/test와 같게.
+    # (테스트 스택 기동·데이터 채우기·계정 준비·정리를 그 스크립트가 한다).
+    # 이미지 버전은 package.json의 @playwright/test와 같게.
     profiles: ["e2e"]
     image: mcr.microsoft.com/playwright:v1.65.1-noble
-    # frontend 컨테이너와 네트워크를 함께 써서 127.0.0.1:5173(Vite 개발 서버)으로 접속한다
-    network_mode: "service:frontend"
+    # frontend-e2e 컨테이너와 네트워크를 함께 써서 127.0.0.1:5173(Vite 개발 서버)으로 접속한다
+    network_mode: "service:frontend-e2e"
     user: "${HOST_UID:?HOST_UID is required (id -u)}:${HOST_GID:?HOST_GID is required (id -g)}"
     working_dir: /app
     command: ./node_modules/.bin/playwright test

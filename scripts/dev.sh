@@ -5,9 +5,10 @@
 #   scripts/dev.sh up <회사> <synthetic|real>   그 환경으로 켜기(전환 포함)
 #   scripts/dev.sh admin <아이디> <표시이름>     지금 떠 있는 환경에 관리자 만들기
 #   scripts/dev.sh backup <회사> <종류>         그 환경의 DB만 켜서 pg_dump 백업(실제 환경을 켜기 전에)
-#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(가상 환경만, 결과는 ~/kd-e2e/날짜/)
+#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(테스트 전용 스택, 결과는 ~/kd-e2e/날짜/)
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
-#   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(가상 환경만, run은 OpenAI 비용 발생)
+#   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
+#   scripts/dev.sh reset-synthetic <회사>       그 회사의 가상 DB를 백업한 뒤 새로 만들어 생성기로 다시 채우기
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
 # 읽는다. 다른 터미널에서 deploy/<회사>/<종류>.env를 읽고 켠 컨테이너를, 아무것도 읽지 않은 터미널에서
@@ -113,48 +114,89 @@ new_test_password() {
 }
 
 ensure_test_accounts() {
-  local password="$1" entry login role name
+  # $1 = 비밀번호, $2 = 계정을 만들 서비스(기본 backend, 테스트 스택은 backend-e2e)
+  local password="$1" service="${2:-backend}" entry login role name
   for entry in "${TEST_ACCOUNTS[@]}"; do
     IFS=: read -r login role name <<<"$entry"
-    docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+    docker compose exec -T -e E2E_PASSWORD="$password" "$service" python -m app.cli ensure-test-user \
       --login-id "$login" --display-name "$name" --role "$role" >/dev/null
   done
 }
 
-deactivate_test_accounts() {
-  local failed=0 entry
-  for entry in "${TEST_ACCOUNTS[@]}"; do
-    docker compose exec -T backend python -m app.cli deactivate-user \
-      --login-id "${entry%%:*}" >/dev/null 2>&1 || failed=$((failed + 1))
+# ---- 테스트 전용 스택(compose profile e2e): db-e2e(tmpfs) + backend-e2e + frontend-e2e.
+# 개발용 DB를 건드리지 않는다. 띄울 때마다 DB가 비어 있고 생성기로 새로 채운다(고정 시드).
+load_test_env() {
+  # 지금 떠 있는 회사의 가상 환경 값(deploy 파일)으로 compose 변수를 맞춘다.
+  require_synthetic
+  local company
+  company="$(running_env | tr ' ' '\n' | sed -n 's/^COMPANY=//p')"
+  set -a
+  # shellcheck disable=SC1090
+  . "deploy/${company}/synthetic.env"
+  set +a
+}
+
+test_stack_down() {
+  docker compose --profile e2e rm -sf e2e frontend-e2e backend-e2e db-e2e >/dev/null 2>&1 || true
+}
+
+test_stack_up() {
+  # $1 = 테스트 계정 비밀번호. 스택을 새로 띄우고 가상 데이터를 채운다.
+  local password="$1" ready=""
+  test_stack_down
+  echo "테스트 전용 스택을 띄웁니다(DB app_${COMPANY}_e2e, 실행할 때마다 새로 만듭니다)..."
+  docker compose --profile e2e up -d --wait db-e2e >/dev/null 2>&1
+  docker compose --profile e2e up -d backend-e2e frontend-e2e >/dev/null 2>&1
+  for _ in $(seq 1 60); do
+    if docker compose exec -T backend-e2e python -c \
+      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/auth/environment', timeout=2)" \
+      >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 2
   done
-  if [ "$failed" -eq 0 ]; then
-    echo "테스트 계정 ${#TEST_ACCOUNTS[@]}개를 비활성화했습니다."
-  else
-    echo "테스트 계정 ${failed}개를 비활성화하지 못했습니다. 직접 실행: docker compose exec backend python -m app.cli deactivate-user --login-id <아이디>" >&2
+  if [ -z "$ready" ]; then
+    echo "테스트용 backend가 뜨지 않았습니다. 마지막 로그:" >&2
+    docker compose --profile e2e logs --tail 15 backend-e2e >&2
+    return 1
   fi
+  # 수주 → 입고 → 공정 → 검사 → 출하 → 클레임(가상 80건), 품목·거래처, 테스트 계정, 도면 → 견적 흐름
+  docker compose exec -T backend-e2e python -m simulator.eto >/dev/null
+  docker compose exec -T backend-e2e python -m simulator.orders seed-master >/dev/null
+  ensure_test_accounts "$password" backend-e2e
+  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
+    python -m simulator.quote_flow | sed 's/^/  [가상 견적 흐름] /'
+  for _ in $(seq 1 60); do
+    if docker compose exec -T frontend-e2e node -e \
+      "fetch('http://127.0.0.1:5173/').then(()=>process.exit(0)).catch(()=>process.exit(1))" \
+      >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo "테스트용 frontend가 뜨지 않았습니다." >&2
+  docker compose --profile e2e logs --tail 15 frontend-e2e >&2
+  return 1
 }
 
 e2e() {
-  # 브라우저 자동 테스트. 가상 데이터 환경에서만 돈다. 추가 인자는 playwright에 그대로 넘긴다
-  # (예: scripts/dev.sh e2e -g "출하관리").
-  require_synthetic
-  local run_id out fixtures password
+  # 브라우저 자동 테스트. 테스트 전용 스택에서 돈다(개발용 DB에는 아무것도 넣지 않는다).
+  # 추가 인자는 playwright에 그대로 넘긴다(예: scripts/dev.sh e2e -g "출하관리").
+  # KEEP_TEST_STACK=1 이면 끝난 뒤 스택을 내리지 않는다(실패 원인을 볼 때).
+  load_test_env
+  local run_id out fixtures password code=0
   run_id="$(date +%m%d%H%M%S)"
   out="$HOME/kd-e2e/$(date +%Y-%m-%d)/${run_id}"
   fixtures="backend/.synthetic/e2e/${run_id}"
   mkdir -p "$out"
   password="$(new_test_password)"
-  trap deactivate_test_accounts EXIT
-  ensure_test_accounts "$password"
-  # 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 가상 건(이미 있으면 건너뛴다)
-  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
-    python -m simulator.quote_flow 2>/dev/null | sed 's/^/  [가상 견적 흐름] /'
-  docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
-  docker compose exec -T backend python -m simulator.orders write-files \
+  if [ -z "${KEEP_TEST_STACK:-}" ]; then trap test_stack_down EXIT; fi
+  test_stack_up "$password"
+  docker compose exec -T backend-e2e python -m simulator.orders write-files \
     --out ".synthetic/e2e/${run_id}/a" --key-prefix "EA${run_id}-" >/dev/null
-  docker compose exec -T backend python -m simulator.orders write-files \
+  docker compose exec -T backend-e2e python -m simulator.orders write-files \
     --out ".synthetic/e2e/${run_id}/b" --key-prefix "EB${run_id}-" >/dev/null
-  local code=0
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
     docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
   rm -rf "$fixtures"
@@ -167,24 +209,54 @@ quote_flow() {
   require_synthetic
   local password
   password="$(new_test_password)"
-  trap deactivate_test_accounts EXIT
-  ensure_test_accounts "$password"
+  # 생성기가 화면과 같은 API를 부르려면 관리자 로그인이 필요하다. 그 계정 하나만 잠깐 켰다가 끈다.
+  trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
+  docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+    --login-id e2e_admin --display-name "가상 데이터 생성용" --role admin >/dev/null
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
     python -m simulator.quote_flow "$@"
 }
 
 agent_eval() {
-  # Agent 2차 도구 평가(가상 환경만). 인자는 simulator.agent_eval_trace에 그대로 넘긴다.
+  # Agent 2차 도구 평가. 테스트 전용 스택에서 돈다(개발용 DB에 질문 기록을 남기지 않는다).
+  # 인자는 simulator.agent_eval_trace에 그대로 넘긴다.
   #   scripts/dev.sh agent-eval list                 문항·정답·판정 기준 출력(모델 호출 없음)
   #   scripts/dev.sh agent-eval run --real ...       실제 모델 호출(비용 발생, 상한 필수)
-  require_synthetic
-  trap deactivate_test_accounts EXIT
-  ensure_test_accounts "$(new_test_password)"
-  docker compose exec -T backend python -m simulator.agent_eval_trace "$@"
+  load_test_env
+  if [ -z "${KEEP_TEST_STACK:-}" ]; then trap test_stack_down EXIT; fi
+  test_stack_up "$(new_test_password)"
+  docker compose exec -T backend-e2e python -m simulator.agent_eval_trace "$@"
+}
+
+reset_synthetic() {
+  # 가상 DB를 새로 만든다: 백업 → DB 지우고 다시 만들기 → 기동(migration·표식) → 생성기로 채우기.
+  # 가상 환경에만 쓴다(실제 데이터 DB는 대상이 아니다). 볼륨은 지우지 않는다(down -v를 쓰지 않는다).
+  # 사용자 계정도 함께 사라지므로 끝난 뒤 scripts/dev.sh admin 으로 관리자를 다시 만든다.
+  local company="${1:?회사 이름이 필요합니다(deploy/ 아래 폴더 이름)}"
+  [ -f "deploy/${company}/synthetic.env" ] || { echo "없는 환경입니다: ${company} synthetic" >&2; exit 2; }
+  echo "${company}의 가상 DB를 백업한 뒤 지우고 새로 만듭니다(사용자 계정 포함, 가상 데이터만 다시 채웁니다)."
+  read -r -p "계속하려면 yes 를 입력: " answer
+  [ "$answer" = "yes" ] || { echo "중단했습니다."; exit 1; }
+  backup "$company" synthetic
+  # backup이 deploy 값을 읽어 두었다(POSTGRES_DB = 이 회사의 가상 DB). backend는 내려가 있다.
+  case "$POSTGRES_DB" in
+    *synthetic*) ;;
+    *) echo "가상 DB가 아닙니다: $POSTGRES_DB" >&2; exit 2 ;;
+  esac
+  docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q \
+    -c "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" \
+    -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""'
+  up "$company" synthetic
+  echo "가상 데이터를 채웁니다..."
+  docker compose exec -T backend python -m simulator.eto
+  docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
+  quote_flow
+  echo "끝났습니다. 관리자 계정을 만드세요: scripts/dev.sh admin <아이디> <표시이름>"
 }
 
 case "${1:-status}" in
   status) status ;;
+  reset-synthetic) shift; reset_synthetic "$@" ;;
   e2e) shift; e2e "$@" ;;
   quote-flow) shift; quote_flow "$@" ;;
   agent-eval) shift; agent_eval "$@" ;;
@@ -195,5 +267,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac

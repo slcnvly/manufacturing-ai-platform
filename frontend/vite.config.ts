@@ -12,6 +12,8 @@ export default defineConfig(({ command }) => {
 
   return {
     plugins: [react()],
+    // 같은 소스로 개발 서버를 둘 띄울 때(테스트 전용 스택) 미리 묶기 캐시가 겹치지 않게 따로 둘 수 있다.
+    ...(process.env.VITE_CACHE_DIR ? { cacheDir: process.env.VITE_CACHE_DIR } : {}),
     server: {
       // 컨테이너 안에서는 0.0.0.0으로 수신해야 Docker 포트 포워딩이 접근할 수 있다.
       host: '0.0.0.0',
