@@ -93,7 +93,7 @@ function EquipmentCard({ status, staleAfter }: { status: EquipmentStatus; staleA
           <Statistic title="현재 작업 생산 수량" value={status.produced_count} suffix="개" />
         </Col>
         <Col xs={12} md={6}>
-          <Statistic title="현재 작업" value={status.job_no ?? '-'} valueStyle={{ fontSize: 16 }} />
+          <Statistic title="현재 작업" value={status.job_no ?? '-'} styles={{ content: { fontSize: 16 } }} />
         </Col>
       </Row>
       <div style={{ marginTop: 16 }}>

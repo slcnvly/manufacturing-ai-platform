@@ -6,6 +6,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -13,12 +14,15 @@ from sqlalchemy.orm import Session
 
 from app.company import InspectionType
 from app.models import (
+    CadFeature,
+    CadFile,
     Claim,
     Customer,
     Inspection,
     MaterialLot,
     MaterialUsage,
     ProductionOrder,
+    QuoteDocument,
     Shipment,
 )
 
@@ -118,6 +122,47 @@ def orders_using_lot(db: Session, lot_id: int) -> list[UsedOrder]:
         .order_by(ProductionOrder.order_no, Shipment.id)
     ).all()
     return [UsedOrder(*row) for row in rows]
+
+
+@dataclass(frozen=True)
+class LinkedDocuments:
+    """제작 건에 적힌 도면번호·견적번호로 찾은 도면 파일과 견적서(없으면 None)."""
+
+    drawing_file_id: int | None
+    drawing_file_name: str | None
+    quote_document_id: int | None
+    quote_cost_status: str | None
+    quote_total_amount: Decimal | None
+
+
+def linked_documents(db: Session, order: ProductionOrder) -> LinkedDocuments:
+    """견적번호가 같은 견적서와 그 도면. 견적서가 없으면 도면번호(Feature 값)가 같은 도면을 찾는다.
+
+    번호가 정확히 같은 것만 잇는다. 금액은 호출한 쪽이 권한을 보고 걸러야 한다.
+    """
+    quote = None
+    if order.quote_no:
+        quote = db.scalars(
+            select(QuoteDocument).where(QuoteDocument.quote_no == order.quote_no)
+        ).one_or_none()
+    file_id = quote.file_id if quote is not None else None
+    if file_id is None and order.drawing_no:
+        file_id = db.scalar(
+            select(CadFeature.file_id)
+            .where(CadFeature.name == "drawing_no", CadFeature.value_text == order.drawing_no)
+            .order_by(CadFeature.file_id.desc())
+            .limit(1)
+        )
+    file_name = None
+    if file_id is not None:
+        file_name = db.scalar(select(CadFile.file_name).where(CadFile.id == file_id))
+    return LinkedDocuments(
+        drawing_file_id=file_id,
+        drawing_file_name=file_name,
+        quote_document_id=quote.id if quote is not None else None,
+        quote_cost_status=quote.cost_status if quote is not None else None,
+        quote_total_amount=quote.total_amount if quote is not None else None,
+    )
 
 
 def lot_history(db: Session, lot_no: str) -> LotHistory | None:

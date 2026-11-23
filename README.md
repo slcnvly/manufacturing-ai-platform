@@ -12,6 +12,9 @@
 scripts/dev.sh up kyungdong synthetic     # 켜기·전환(회사: deploy/ 아래 폴더 이름, 종류: synthetic / real)
 scripts/dev.sh status                     # 지금 떠 있는 환경과 .env가 가리키는 환경
 scripts/dev.sh backup kyungdong real      # 실제 환경을 켜기 전에: 그 DB만 켜서 pg_dump 백업(~/backups/<회사>/)
+scripts/dev.sh e2e                        # 브라우저 자동 테스트(가상 환경만). 결과표·캡처: ~/kd-e2e/<날짜>/<실행 번호>/index.html
+scripts/dev.sh quote-flow                 # 가상 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 건 6건 만들기(가상 환경만, 있으면 건너뜀)
+scripts/dev.sh agent-eval list            # Agent 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
 scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
 ```
 
@@ -247,7 +250,7 @@ docker compose --profile iot stop plc-sim edge-collector mqtt iot-ingest   # 멈
 ## 원터치 데이터 요청 템플릿 만들기
 
 ```bash
-# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 14개(모두 19개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
+# CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 16개(모두 21개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 
@@ -283,6 +286,20 @@ docker compose run --rm --no-deps -v "$PWD/docs:/docs" backend \
 ```
 
 테스트 안전장치: `TEST_DATABASE_URL`이 비어 있거나, DB 이름이 `_test`로 끝나지 않거나, `DATABASE_URL`과 같은 DB(호스트·포트·DB 이름)를 가리키면 pytest는 DB에 접속하기 전에 중단합니다.
+
+## 브라우저 자동 테스트 (Playwright)
+
+```bash
+scripts/dev.sh e2e                 # 전체(약 10분). 가상 데이터 환경에서만 돈다
+scripts/dev.sh e2e -g "출하관리"    # 이름에 그 글자가 든 화면만
+```
+
+- 화면 확인 순서(docs/demo/kd-trace-demo.md)와 기존 화면을 브라우저로 그대로 따라 한다. 화면마다 콘솔 오류와 실패한 API 요청이 있으면 실패로 센다(일부러 낸 거부 응답은 제외).
+- 결과표와 캡처는 저장소 밖 `~/kd-e2e/<날짜>/<실행 번호>/`에 생긴다(`index.html`, `NN.png`).
+- 테스트 계정 4개(`e2e_admin`, `e2e_prod`, `e2e_logi`, `e2e_view`)는 실행할 때 CLI(`ensure-test-user`)로 만들거나 다시 켜고, 끝나면 CLI로 비활성화한다. 비밀번호는 실행마다 무작위로 만들어 환경변수로만 넘긴다(파일·로그에 남기지 않는다).
+- 실행마다 이번 실행 번호가 붙은 가상 자료(수주 60행, 제작 건 3건, 입고·검사·출하·클레임 몇 건)가 가상 DB에 더해진다. 지우지 않는다.
+- Playwright 버전은 `frontend/package.json`의 `@playwright/test`와 `docker-compose.yml`의 `e2e` 이미지 태그가 같아야 한다(지금 1.65.1). 이미지는 약 3.7GB다.
+- CI에는 아직 넣지 않았다.
 
 ## 의존성 변경
 

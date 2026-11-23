@@ -719,6 +719,10 @@ export interface ProcessHistory {
     product_lot_no: string | null
     shipped_at: string | null
     claim_count: number
+    drawing_no: string | null
+    quote_no: string | null
+    drawing_file_id: number | null
+    quote_document_id: number | null
     processes: (ProcessResultRow & { wait_seconds: number | null })[]
   }[]
 }
@@ -747,6 +751,89 @@ export interface ProcessAnalysis {
   total_average_hours: string | null
   longest_process_code: string | null
   most_running_process_code: string | null
+}
+
+// MST-01 품질기준 관리 (backend/app/mst_quality_standards.py)
+export interface QualityStandard {
+  id: number
+  inspection_type: string
+  inspection_name: string
+  target: 'material_lot' | 'production_order' | null
+  // 빈 문자열 = 모든 제품 공통
+  model_code: string
+  item_name: string
+  criterion: string
+  method: string | null
+  lower_limit: string | null
+  upper_limit: string | null
+  unit: string | null
+  data_source: DataKind
+}
+
+export interface QualityStandardList {
+  data_kind: DataKind
+  total: number
+  truncated: boolean
+  inspection_types: { code: string; name: string; target: string; standard_count: number }[]
+  items: QualityStandard[]
+}
+
+// MST-02 작업표준관리 (backend/app/mst_work_standards.py)
+export interface WorkStandard {
+  id: number
+  process_code: string
+  process_name: string
+  process_known: boolean
+  is_outsourced: boolean
+  // 빈 문자열 = 모든 제품 공통
+  model_code: string
+  step_no: number
+  title: string
+  procedure: string
+  caution: string | null
+  data_source: DataKind
+}
+
+export interface WorkStandardList {
+  data_kind: DataKind
+  total: number
+  truncated: boolean
+  processes: { code: string; name: string; is_outsourced: boolean; step_count: number }[]
+  items: WorkStandard[]
+}
+
+// INB-03 입고 데이터관리 (backend/app/inb_data_quality.py)
+export interface InboundCheckLot {
+  lot_id: number
+  lot_no: string
+  received_on: string
+  supplier_name: string
+  material_grade: string
+  spec: string
+  detail: string
+}
+
+export interface InboundCheck {
+  code: string
+  name: string
+  description: string
+  severity: 'error' | 'warning'
+  count: number
+  lots: InboundCheckLot[]
+  truncated: boolean
+}
+
+export interface InboundGradeGroup {
+  normalized: string
+  variants: { text: string; lot_count: number }[]
+}
+
+export interface InboundDataQuality {
+  data_kind: DataKind
+  lot_count: number
+  clean_lot_count: number
+  checks: InboundCheck[]
+  grade_groups: InboundGradeGroup[]
 }
 
 // INB-04 공급처 품질분석 (backend/app/inb_supplier_quality.py)
@@ -1016,6 +1103,13 @@ export interface LotTrace {
     work_order_confirmed_at: string | null
     due_date: string | null
     data_source: DataKind
+    // 번호가 같은 도면 파일·견적서(없으면 null). 금액은 열람 권한이 있을 때만
+    drawing_file_id: number | null
+    drawing_file_name: string | null
+    quote_document_id: number | null
+    quote_cost_status: string | null
+    quote_total_amount: string | null
+    quote_amount_visible: boolean
   }
   shipment: {
     shipment_no: string

@@ -21,6 +21,7 @@ from app.db import get_db
 from app.models import Claim, MaterialLot, MaterialUsage, ProductionOrder, Shipment
 from app.permissions import require_permission
 from app.prc_results import OrderProgress, ProcessOut, order_processes
+from app.trace import linked_documents
 
 router = APIRouter(prefix="/prc", tags=["prc"])
 
@@ -44,6 +45,11 @@ class OrderHistory(BaseModel):
     product_lot_no: str | None
     shipped_at: datetime | None
     claim_count: int
+    # 제작 건에 적힌 도면번호·견적번호와, 번호가 같은 도면 파일·견적서(없으면 null). 금액은 없다
+    drawing_no: str | None
+    quote_no: str | None
+    drawing_file_id: int | None
+    quote_document_id: int | None
     processes: list[HistoryProcess]
 
 
@@ -110,6 +116,7 @@ def get_process_history(
             )
             or 0
         )
+        linked = linked_documents(db, order)
         processes: list[HistoryProcess] = []
         previous_end: datetime | None = None
         for index, row in enumerate(detail.processes):
@@ -124,6 +131,10 @@ def get_process_history(
                 product_lot_no=shipment.product_lot_no if shipment else None,
                 shipped_at=shipment.shipped_at if shipment else None,
                 claim_count=claims,
+                drawing_no=order.drawing_no,
+                quote_no=order.quote_no,
+                drawing_file_id=linked.drawing_file_id,
+                quote_document_id=linked.quote_document_id,
                 processes=processes,
             )
         )

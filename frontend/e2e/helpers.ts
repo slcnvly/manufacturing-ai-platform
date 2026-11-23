@@ -1,0 +1,194 @@
+// 브라우저 자동 테스트 공통 도우미.
+// - 화면마다 콘솔 오류와 실패한 API 요청을 모아, 그 화면에서 일부러 낸 실패(allow)가 아니면 테스트를 실패시킨다.
+// - 화면마다 전체 캡처를 E2E_OUT에 남긴다(파일 이름 = 테스트 번호).
+import { test as base, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export const OUT = process.env.E2E_OUT ?? '/tmp/e2e-out'
+export const STATE_DIR = join(tmpdir(), 'kd-e2e-state')
+export const FIXTURES = process.env.E2E_FIXTURES ?? '/fixtures'
+export type Role = 'admin' | 'production' | 'logistics' | 'viewer'
+export const LOGIN_IDS: Record<Role, string> = {
+  admin: 'e2e_admin',
+  production: 'e2e_prod',
+  logistics: 'e2e_logi',
+  viewer: 'e2e_view',
+}
+
+export function stateOf(role: Role): string {
+  return join(STATE_DIR, `${role}.json`)
+}
+
+// 준비 단계(global-setup)가 API로 만들어 둔 가상 자료의 번호들
+export interface RunContext {
+  runId: string
+  prefixA: string
+  prefixB: string
+  processCodes: string[]
+  processNames: Record<string, string>
+  requiredInspections: { code: string; name: string }[]
+  lotInspection: { code: string; name: string }
+  claimType: { code: string; name: string }
+  supplierName: string
+  // 출하·클레임까지 끝난 제작 건
+  shipped: { id: number; orderNo: string; workOrderNo: string; productLotNo: string; shipmentNo: string; claimNo: string }
+  // 공정 3개까지만 진행한 제작 건(검사·출하 전)
+  open: { id: number; orderNo: string }
+  // 아직 제작 건이 없는 수주번호(화면에서 제작 건 등록에 쓴다)
+  candidateOrderNo: string
+  materialLotNo: string
+}
+
+export function runContext(): RunContext {
+  return JSON.parse(readFileSync(join(STATE_DIR, 'context.json'), 'utf-8')) as RunContext
+}
+
+// 한국 시간 기준 "YYYY-MM-DD HH:mm"(daysAgo일 전). 화면의 날짜 칸에 넣는 값.
+export function kst(daysAgo: number, withTime = true): string {
+  const shifted = new Date(Date.now() - daysAgo * 86_400_000 + 9 * 3_600_000).toISOString()
+  return withTime ? `${shifted.slice(0, 10)} ${shifted.slice(11, 16)}` : shifted.slice(0, 10)
+}
+
+export function iso(daysAgo: number): string {
+  return new Date(Date.now() - daysAgo * 86_400_000).toISOString()
+}
+
+export async function api<T>(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+  path: string,
+  data?: unknown,
+): Promise<T> {
+  const response = await request.fetch(`/api${path}`, {
+    method,
+    data,
+    headers: method === 'GET' ? {} : { 'X-CSRF-Protection': '1' },
+  })
+  if (!response.ok()) {
+    throw new Error(`${method} ${path} → ${response.status()}`)
+  }
+  return (await response.json()) as T
+}
+
+interface Watch {
+  // 이 화면에서 일부러 내는 실패 응답의 상태 코드(예: 거부 확인용 409)
+  allow: (...statuses: number[]) => void
+}
+
+export const test = base.extend<{ watch: Watch }>({
+  watch: [
+    async ({ page }, use, testInfo) => {
+      const consoleErrors: string[] = []
+      const failedRequests: { status: number; text: string }[] = []
+      const allowed = new Set<number>()
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text())
+      })
+      page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`))
+      page.on('response', (response) => {
+        const url = new URL(response.url())
+        if (url.pathname.startsWith('/api/') && response.status() >= 400) {
+          failedRequests.push({
+            status: response.status(),
+            text: `${response.status()} ${response.request().method()} ${url.pathname}`,
+          })
+        }
+      })
+      await use({ allow: (...statuses) => statuses.forEach((s) => allowed.add(s)) })
+      const number = testInfo.title.split(' ')[0]
+      await page.screenshot({ path: join(OUT, `${number}.png`), fullPage: true }).catch(() => undefined)
+      const badRequests = failedRequests.filter((r) => !allowed.has(r.status)).map((r) => r.text)
+      // 브라우저는 실패한 응답마다 "Failed to load resource … status of NNN"을 콘솔 오류로 남긴다
+      const badConsole = consoleErrors.filter((text) => {
+        const match = /status of (\d{3})/.exec(text)
+        return !(match && allowed.has(Number(match[1])))
+      })
+      expect.soft(badRequests, '실패한 API 요청').toEqual([])
+      expect.soft(badConsole, '브라우저 콘솔 오류').toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+export { expect }
+
+export function dialog(page: Page): Locator {
+  // 서랍(Drawer)·달력도 dialog 역할이라, 모달 창만 고른다
+  // 닫힌 모달이 DOM에 남아 있을 수 있어, 보이는 버튼이 든 모달만 고른다
+  return page.locator('.ant-modal').filter({ has: page.locator('button:visible') }).last()
+}
+
+export function field(scope: Locator | Page, label: string): Locator {
+  // 라벨 글자가 정확히 같은 칸(text="…"는 앞뒤 공백을 뺀 전체 일치)
+  // filter의 has는 바깥 칸을 기준으로 찾으므로 화면(page)에서 시작하는 선택자를 줘야 한다
+  const page = 'page' in scope ? scope.page() : scope
+  return scope.locator('.ant-form-item').filter({ has: page.locator(`.ant-form-item-label >> text="${label}"`) })
+}
+
+export async function fill(scope: Locator | Page, label: string, value: string): Promise<void> {
+  await field(scope, label).locator('input, textarea').first().fill(value)
+}
+
+// antd Select: 열고, 글자를 쳐서 걸러 낸 뒤 그 글자가 든 선택지를 누른다.
+export async function choose(page: Page, scope: Locator | Page, label: string, text: string): Promise<void> {
+  const select = field(scope, label).locator('.ant-select')
+  await select.click()
+  // 검색할 수 있는 목록에서만 글자를 친다. 검색이 없는 목록에서는 글자(특히 빈칸)가 단축키로 먹어
+  // 맨 위 항목이 골라지거나 목록이 다시 열린다(이름에 빈칸이 있는 항목에서 가끔 실패하던 원인).
+  const searchable = await select.evaluate((el) => el.classList.contains('ant-select-show-search'))
+  if (searchable) await page.keyboard.type(text)
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: text }).first().click()
+  // 목록이 닫히는 애니메이션이 끝나야 그 아래의 칸·버튼을 누를 수 있다(느린 환경에서 가려진다)
+  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0)
+}
+
+// antd DatePicker: 값을 치고, 시각까지 받는 칸이면 달력의 "확인"을 누르고 날짜만 받는 칸이면 Tab으로 나간다.
+// Enter는 쓰지 않는다(폼이 그대로 제출된다).
+export async function setDate(scope: Locator | Page, label: string, value: string): Promise<void> {
+  const page = 'page' in scope ? scope.page() : scope
+  const input = field(scope, label).locator('input').first()
+  await input.click()
+  await input.fill(value)
+  const ok = page.locator('.ant-picker-dropdown:visible .ant-picker-ok button')
+  if ((await ok.count()) > 0) {
+    await ok.click()
+  } else {
+    await input.press('Tab')
+  }
+  await expect(page.locator('.ant-picker-dropdown:visible')).toHaveCount(0)
+  await expect(input).toHaveValue(value)
+}
+
+export async function clearDate(scope: Locator | Page, label: string): Promise<void> {
+  const item = field(scope, label)
+  await item.locator('.ant-picker').hover()
+  await item.locator('.ant-picker-clear').click()
+}
+
+// 모달의 제출 버튼(저장·등록)을 누른다. 이름으로 찾지 않는다: 저장 중에는 버튼 이름에 "loading"이 붙고,
+// 닫히는 중인 다른 모달이 DOM에 남아 있을 수 있다. 보이는 제출 버튼 가운데 마지막 것을 누른다.
+export async function save(page: Page, name = '저장'): Promise<void> {
+  const button = page.locator('.ant-modal button[type="submit"]:visible').last()
+  await expect(button).toContainText(name)
+  await expect(button).toBeEnabled()
+  await button.click()
+}
+
+export function toast(page: Page, text: string | RegExp): Locator {
+  return page.locator('.ant-message-notice').filter({ hasText: text }).first()
+}
+
+export function row(scope: Locator | Page, text: string): Locator {
+  return scope.locator('tr.ant-table-row').filter({ hasText: text }).first()
+}
+
+// 화면 열기: 제목이 보이고, 가상 데이터 환경이면 "가상 데이터" 안내가 보여야 한다.
+export async function open(page: Page, path: string, title: string, synthetic = true): Promise<void> {
+  await page.goto(path)
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible()
+  if (synthetic) {
+    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+  }
+}

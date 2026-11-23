@@ -31,6 +31,7 @@ from pydantic import (
 from sqlalchemy import Engine, and_, func, literal, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder, User
 from app.permissions import has_permission
 
@@ -130,15 +131,14 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         },
     ),
 ]
-TOOL_NAMES = frozenset(d["name"] for d in TOOL_DEFINITIONS)
 
 # 도구 → 데이터 메뉴(읽기 권한 필요). AGT 읽기는 모든 도구에 공통으로 필요하다.
-TOOL_MENUS: dict[str, str] = {
-    "search_sales_orders": "HUB",
-    "summarize_sales_orders": "HUB",
-    "list_import_batches": "HUB",
-    "get_import_batch_errors": "HUB",
-    "lookup_master": "MST",
+TOOL_MENUS: dict[str, tuple[str, ...]] = {
+    "search_sales_orders": ("HUB",),
+    "summarize_sales_orders": ("HUB",),
+    "list_import_batches": ("HUB",),
+    "get_import_batch_errors": ("HUB",),
+    "lookup_master": ("MST",),
 }
 
 # ---------------------------------------------------------------- 인자 검증(서버)
@@ -286,6 +286,8 @@ class ToolContext:
     max_result_chars: int
     # 남은 시간(밀리초). 조회 statement_timeout으로 쓴다.
     remaining_ms: int
+    # 회사 프로필·설정값(납기 임박 일수 등)을 쓰는 도구용. None이면 get_settings()
+    settings: Settings | None = None
 
 
 @contextmanager
@@ -313,11 +315,14 @@ def fit_rows(payload: dict[str, Any], rows_key: str, max_chars: int) -> bool:
     return cut
 
 
-def _user_can_use(db: Session, user_id: int, menu: str) -> bool:
+def _user_can_use(db: Session, user_id: int, menus: tuple[str, ...]) -> bool:
+    """AGT 읽기 + 도구가 요구하는 메뉴 모두의 읽기 권한."""
     row = db.execute(select(User.role, User.is_active).where(User.id == user_id)).one_or_none()
     if row is None or not row.is_active:
         return False
-    return has_permission(row.role, "AGT", "read") and has_permission(row.role, menu, "read")
+    return has_permission(row.role, "AGT", "read") and all(
+        has_permission(row.role, menu, "read") for menu in menus
+    )
 
 
 def run_tool(name: str, raw_arguments: str, ctx: ToolContext) -> ToolOutcome:
@@ -881,3 +886,14 @@ EXECUTORS: dict[str, Callable[[Session, Any, ToolContext], ToolOutcome]] = {
     "get_import_batch_errors": _get_import_batch_errors,
     "lookup_master": _lookup_master,
 }
+
+# 2차 도구(클레임·LOT 추적·리드타임·견적 설명·납기 위험)를 목록에 더한다.
+# agent_tools_trace가 이 모듈의 이름들을 쓰므로 맨 아래에서 가져온다.
+# 다른 곳에서는 agent_tools_trace를 직접 import하지 않고 이 모듈을 통해서만 쓴다.
+from app import agent_tools_trace as _trace  # noqa: E402
+
+TOOL_DEFINITIONS.extend(_trace.DEFINITIONS)
+TOOL_MENUS.update(_trace.MENUS)
+ARG_MODELS.update(_trace.ARGS)
+EXECUTORS.update(_trace.RUNNERS)
+TOOL_NAMES = frozenset(d["name"] for d in TOOL_DEFINITIONS)

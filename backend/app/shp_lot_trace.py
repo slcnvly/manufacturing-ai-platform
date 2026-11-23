@@ -3,11 +3,14 @@
 제품 LOT 번호(또는 출하번호·수주번호) 하나로 출하 → 제작 건 → 공정 실적 → 검사 → 사용한
 원자재 LOT(공급처·입고검사) → 클레임을 한 번에 보여준다. 원자재 LOT에서 앞으로 가는 조회는
 원자재 이력조회(INB-02)다.
-공정·검사·클레임 유형의 이름은 회사 프로필에서 받는다. 단가·금액은 돌려주지 않는다.
+공정·검사·클레임 유형의 이름은 회사 프로필에서 받는다. 원자재 단가는 돌려주지 않는다.
+제작 건의 도면번호·견적번호와 번호가 같은 도면 파일·견적서가 있으면 함께 알려 준다(견적까지 추적).
+견적 금액은 금액 열람 권한(can_view_prices)이 있는 역할에게만 돌려준다.
 권한: SHP 읽기.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -29,7 +32,8 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
-from app.permissions import require_permission
+from app.permissions import can_view_prices, require_permission
+from app.trace import linked_documents
 
 router = APIRouter(prefix="/shp", tags=["shp"])
 
@@ -52,6 +56,14 @@ class TraceOrder(BaseModel):
     work_order_confirmed_at: datetime | None
     due_date: date | None
     data_source: str
+    # 제작 건의 도면번호·견적번호와 번호가 정확히 같은 도면 파일·견적서(없으면 null)
+    drawing_file_id: int | None
+    drawing_file_name: str | None
+    quote_document_id: int | None
+    quote_cost_status: str | None
+    # 견적 금액은 금액 열람 권한이 있는 역할에게만(아니면 null이고 quote_amount_visible = false)
+    quote_total_amount: Decimal | None
+    quote_amount_visible: bool
 
 
 class TraceShipment(BaseModel):
@@ -137,14 +149,25 @@ def _find(db: Session, key: str) -> tuple[str, ProductionOrder, Shipment | None]
 
 @router.get("/lot-trace")
 def get_lot_trace(
-    _: Reader,
+    current: Reader,
     db: Db,
     settings: AppSettings,
     q: Annotated[str, Query(min_length=1, max_length=50)],
 ) -> LotTraceOut:
-    found = _find(db, q.strip())
-    if found is None:
+    trace = build_lot_trace(db, settings, q.strip(), can_view_prices(current.user.role))
+    if trace is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
+    return trace
+
+
+def build_lot_trace(
+    db: Session, settings: Settings, key: str, amount_visible: bool
+) -> LotTraceOut | None:
+    """번호 하나의 역방향 추적. 화면(SHP-02)과 Agent 도구가 같은 함수를 쓴다. 없으면 None."""
+    found = _find(db, key)
+    if found is None:
+        return None
+    linked = linked_documents(db, found[1])
     matched_by, order, shipment = found
     profile = profile_for(settings)
     process_names = {p.code: p.name for p in profile.standard_processes}
@@ -222,6 +245,12 @@ def get_lot_trace(
             work_order_confirmed_at=order.work_order_confirmed_at,
             due_date=order.due_date,
             data_source=order.data_source,
+            drawing_file_id=linked.drawing_file_id,
+            drawing_file_name=linked.drawing_file_name,
+            quote_document_id=linked.quote_document_id,
+            quote_cost_status=linked.quote_cost_status,
+            quote_total_amount=linked.quote_total_amount if amount_visible else None,
+            quote_amount_visible=amount_visible,
         ),
         shipment=(
             None

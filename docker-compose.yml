@@ -274,6 +274,29 @@ services:
     ports:
       - "127.0.0.1:${FRONTEND_HOST_PORT:?FRONTEND_HOST_PORT is required}:5173"
 
+  e2e:
+    # 브라우저 자동 테스트(Playwright). 기본 기동에 포함하지 않는다. 실행은 `scripts/dev.sh e2e`만 쓴다
+    # (계정 준비·비밀번호 생성·정리를 그 스크립트가 한다). 이미지 버전은 package.json의 @playwright/test와 같게.
+    profiles: ["e2e"]
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    # frontend 컨테이너와 네트워크를 함께 써서 127.0.0.1:5173(Vite 개발 서버)으로 접속한다
+    network_mode: "service:frontend"
+    user: "${HOST_UID:?HOST_UID is required (id -u)}:${HOST_GID:?HOST_GID is required (id -g)}"
+    working_dir: /app
+    command: ./node_modules/.bin/playwright test
+    environment:
+      HOME: /tmp
+      E2E_BASE_URL: http://127.0.0.1:5173
+      E2E_OUT: /out
+      E2E_FIXTURES: /fixtures
+      # 아래 둘은 scripts/dev.sh e2e가 실행할 때 만든다(.env에 두지 않는다)
+      E2E_PASSWORD: ${E2E_PASSWORD:-}
+      E2E_RUN_ID: ${E2E_RUN_ID:-}
+    volumes:
+      - ./frontend:/app
+      - ${E2E_OUT_DIR:-/tmp/kd-e2e}:/out
+      - ${E2E_FIXTURES_DIR:-./backend/.synthetic/e2e}:/fixtures:ro
+
 volumes:
   # 회사 × 데이터 종류마다 볼륨 하나. `docker compose down -v`는 쓰지 않는다(모든 볼륨이 지워진다).
   # 회사 자료를 폐기할 때는 그 회사 볼륨만 지운다.

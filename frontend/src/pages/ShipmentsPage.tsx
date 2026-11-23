@@ -56,10 +56,14 @@ export function ShipmentsPage() {
       }),
     placeholderData: keepPreviousData,
   })
+  // 목록은 서버가 50건까지만 준다. 글자를 치면 서버에서 다시 찾는다(제작 건이 많아도 찾을 수 있게).
+  const [orderKeyword, setOrderKeyword] = useState('')
   const orders = useQuery({
-    queryKey: ['shp', 'shippable-orders'],
-    queryFn: () => apiFetch<ShippableOrder[]>('/shp/shippable-orders'),
+    queryKey: ['shp', 'shippable-orders', orderKeyword],
+    queryFn: () =>
+      apiFetch<ShippableOrder[]>('/shp/shippable-orders', { query: orderKeyword ? { q: orderKeyword } : {} }),
     enabled: editing === 'new',
+    placeholderData: keepPreviousData,
   })
   const required = shipments.data?.required_inspections ?? []
 
@@ -213,12 +217,13 @@ export function ShipmentsPage() {
                 label="제작 건(수주번호)"
                 name="production_order_id"
                 rules={[{ required: true, message: '제작 건을 고르세요.' }]}
-                extra="아직 출하가 없는 제작 건입니다(최대 50건). 검사 미합격 건은 출하 예정만 등록할 수 있습니다."
+                extra="아직 출하가 없는 제작 건을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다."
               >
                 <Select
                   showSearch
-                  loading={orders.isLoading}
-                  optionFilterProp="label"
+                  loading={orders.isFetching}
+                  filterOption={false}
+                  onSearch={(value) => setOrderKeyword(value.trim())}
                   options={(orders.data ?? []).map((o) => ({
                     value: o.id,
                     label:

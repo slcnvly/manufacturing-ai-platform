@@ -62,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   if (query.isPending) {
-    return <Spin fullscreen tip="불러오는 중…" />
+    return <Spin fullscreen description="불러오는 중…" />
   }
   if (query.isError) {
     return (

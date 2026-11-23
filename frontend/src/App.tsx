@@ -28,12 +28,15 @@ import { PlaceholderPage } from './pages/PlaceholderPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
 import { ProcessAnalysisPage, ProcessHistoryPage } from './pages/ProcessHistoryPages'
 import { ProcessResultsPage } from './pages/ProcessResultsPage'
+import { QualityStandardsPage } from './pages/QualityStandardsPage'
 import { ReceiptsPage } from './pages/ReceiptsPage'
 import { SalesOrdersPage } from './pages/SalesOrdersPage'
 import { ShipmentsPage } from './pages/ShipmentsPage'
 import { ProductionStatusPage, QualityStatusPage, ShippingStatusPage } from './pages/StatusPages'
+import { InboundDataQualityPage } from './pages/InboundDataQualityPage'
 import { SupplierQualityPage } from './pages/SupplierQualityPage'
 import { UsersPage } from './pages/UsersPage'
+import { WorkStandardsPage } from './pages/WorkStandardsPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
@@ -43,6 +46,8 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'QTE-02': CadReviewPage,
   'QTE-03': QteCostPage,
   'QTE-04': QteBomPage,
+  'MST-01': QualityStandardsPage,
+  'MST-02': WorkStandardsPage,
   'MST-03': CodesPage,
   'HUB-01': HubIntegrationPage,
   'HUB-02': SalesOrdersPage,
@@ -57,6 +62,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'PRC-02': ProcessDataPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
+  'INB-03': InboundDataQualityPage,
   'INB-04': SupplierQualityPage,
   'SHP-01': ShipmentsPage,
   'SHP-02': LotTracePage,

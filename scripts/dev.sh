@@ -5,6 +5,9 @@
 #   scripts/dev.sh up <회사> <synthetic|real>   그 환경으로 켜기(전환 포함)
 #   scripts/dev.sh admin <아이디> <표시이름>     지금 떠 있는 환경에 관리자 만들기
 #   scripts/dev.sh backup <회사> <종류>         그 환경의 DB만 켜서 pg_dump 백업(실제 환경을 켜기 전에)
+#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(가상 환경만, 결과는 ~/kd-e2e/날짜/)
+#   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
+#   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(가상 환경만, run은 OpenAI 비용 발생)
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
 # 읽는다. 다른 터미널에서 deploy/<회사>/<종류>.env를 읽고 켠 컨테이너를, 아무것도 읽지 않은 터미널에서
@@ -90,8 +93,101 @@ backup() {
   echo "backend는 내려 둔 상태입니다. 이어서: scripts/dev.sh up ${company} ${kind}"
 }
 
+# 자동 테스트·가상 데이터 생성·Agent 평가가 쓰는 테스트 계정(가상 환경에서만 만들 수 있다).
+# 함수 안의 local 배열로 두면 EXIT trap이 돌 때 이미 사라져 비활성화가 건너뛰어지므로 전역에 둔다.
+TEST_ACCOUNTS=("e2e_admin:admin:테스트 관리자" "e2e_prod:production:테스트 생산"
+  "e2e_logi:logistics:테스트 물류" "e2e_view:viewer:테스트 조회")
+
+require_synthetic() {
+  local env_now
+  env_now="$(running_env)"
+  case "$env_now" in
+    *"DATA_KIND=synthetic"*) ;;
+    *) echo "가상 데이터 환경이 아닙니다(지금: ${env_now:-backend 없음}). scripts/dev.sh up <회사> synthetic 먼저." >&2; exit 2 ;;
+  esac
+}
+
+new_test_password() {
+  # 비밀번호는 이 실행에서만 쓰고 파일·로그에 남기지 않는다(환경변수로만 넘긴다)
+  echo "E2e-$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)-x9"
+}
+
+ensure_test_accounts() {
+  local password="$1" entry login role name
+  for entry in "${TEST_ACCOUNTS[@]}"; do
+    IFS=: read -r login role name <<<"$entry"
+    docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+      --login-id "$login" --display-name "$name" --role "$role" >/dev/null
+  done
+}
+
+deactivate_test_accounts() {
+  local failed=0 entry
+  for entry in "${TEST_ACCOUNTS[@]}"; do
+    docker compose exec -T backend python -m app.cli deactivate-user \
+      --login-id "${entry%%:*}" >/dev/null 2>&1 || failed=$((failed + 1))
+  done
+  if [ "$failed" -eq 0 ]; then
+    echo "테스트 계정 ${#TEST_ACCOUNTS[@]}개를 비활성화했습니다."
+  else
+    echo "테스트 계정 ${failed}개를 비활성화하지 못했습니다. 직접 실행: docker compose exec backend python -m app.cli deactivate-user --login-id <아이디>" >&2
+  fi
+}
+
+e2e() {
+  # 브라우저 자동 테스트. 가상 데이터 환경에서만 돈다. 추가 인자는 playwright에 그대로 넘긴다
+  # (예: scripts/dev.sh e2e -g "출하관리").
+  require_synthetic
+  local run_id out fixtures password
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/${run_id}"
+  fixtures="backend/.synthetic/e2e/${run_id}"
+  mkdir -p "$out"
+  password="$(new_test_password)"
+  trap deactivate_test_accounts EXIT
+  ensure_test_accounts "$password"
+  # 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 가상 건(이미 있으면 건너뛴다)
+  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
+    python -m simulator.quote_flow 2>/dev/null | sed 's/^/  [가상 견적 흐름] /'
+  docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
+  docker compose exec -T backend python -m simulator.orders write-files \
+    --out ".synthetic/e2e/${run_id}/a" --key-prefix "EA${run_id}-" >/dev/null
+  docker compose exec -T backend python -m simulator.orders write-files \
+    --out ".synthetic/e2e/${run_id}/b" --key-prefix "EB${run_id}-" >/dev/null
+  local code=0
+  E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
+    docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
+  rm -rf "$fixtures"
+  echo "결과표: ${out}/index.html (캡처는 같은 폴더)"
+  return "$code"
+}
+
+quote_flow() {
+  # 가상 도면 → 견적서 → 수주 → 제작 건 → 출하가 같은 번호로 이어진 건을 만든다(가상 환경만, 화면과 같은 API로).
+  require_synthetic
+  local password
+  password="$(new_test_password)"
+  trap deactivate_test_accounts EXIT
+  ensure_test_accounts "$password"
+  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
+    python -m simulator.quote_flow "$@"
+}
+
+agent_eval() {
+  # Agent 2차 도구 평가(가상 환경만). 인자는 simulator.agent_eval_trace에 그대로 넘긴다.
+  #   scripts/dev.sh agent-eval list                 문항·정답·판정 기준 출력(모델 호출 없음)
+  #   scripts/dev.sh agent-eval run --real ...       실제 모델 호출(비용 발생, 상한 필수)
+  require_synthetic
+  trap deactivate_test_accounts EXIT
+  ensure_test_accounts "$(new_test_password)"
+  docker compose exec -T backend python -m simulator.agent_eval_trace "$@"
+}
+
 case "${1:-status}" in
   status) status ;;
+  e2e) shift; e2e "$@" ;;
+  quote-flow) shift; quote_flow "$@" ;;
+  agent-eval) shift; agent_eval "$@" ;;
   backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
@@ -99,5 +195,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
 esac
