@@ -175,6 +175,62 @@ test.describe('관리자', () => {
     await expect(row(page, title)).toHaveCount(0)
   })
 
+  test('35 시스템 설정 — 환경·한도 조회, 업무 설정 변경·범위 거부·기본값으로', async ({ page, watch }) => {
+    watch.allow(422)
+    await open(page, '/adm-04', '시스템 설정')
+    await expect(page.locator('.ant-card').filter({ hasText: '실행 환경' }).first()).toContainText('가상 데이터')
+    await expect(page.locator('.ant-card').filter({ hasText: '한도와 번호 접두어' }).first()).toContainText('유휴 만료')
+    // 비밀값은 화면에 없다
+    await expect(page.getByText(/api[ _]?key|postgresql:\/\//i)).toHaveCount(0)
+    const setting = row(page, '납기 임박 일수')
+    await expect(setting).toContainText('기본값')
+    await setting.getByRole('button', { name: '바꾸기' }).click()
+    await fill(dialog(page), '값(일)', '999')
+    await save(page)
+    await expect(dialog(page).getByText('0 이상 365 이하로 입력해 주세요.')).toBeVisible()
+    await fill(dialog(page), '값(일)', '9')
+    await save(page)
+    await expect(toast(page, '저장했습니다. 납기 임박 일수 9일')).toBeVisible()
+    await expect(row(page, '납기 임박 일수')).toContainText('화면에서 바꿈')
+    // 다른 화면의 계산에 영향을 주지 않게 기본값으로 되돌린다(값을 비워 저장)
+    await row(page, '납기 임박 일수').getByRole('button', { name: '바꾸기' }).click()
+    await fill(dialog(page), '값(일)', '')
+    await save(page)
+    await expect(dialog(page)).toBeHidden()
+    await expect(row(page, '납기 임박 일수')).toContainText('기본값')
+    await expect(row(page, '납기 임박 일수')).not.toContainText('화면에서 바꿈')
+  })
+
+  test('36 작업조건관리 — 조건 등록·실제 값 비교·중복 거부·삭제', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/prc-03', '작업조건관리')
+    await expect(page.getByText('차이 기준')).toBeVisible()
+    const name = `자동 테스트 표준 시간 ${ctx.runId}`
+    const process = ctx.processNames[ctx.processCodes[4]]
+    const register = async () => {
+      await page.getByRole('button', { name: '조건 등록' }).click()
+      await choose(page, dialog(page), '공정', process)
+      await fill(dialog(page), '조건 이름', name)
+      await fill(dialog(page), '표준값', '1')
+      await save(page)
+    }
+    await register()
+    await expect(toast(page, `저장했습니다. ${process} · ${name}`)).toBeVisible()
+    const created = row(page, name)
+    await expect(created).toContainText('공정 실적의 소요 시간')
+    // 가상 공정 실적이 있으므로 평균과 차이가 나온다(표준 1시간보다 훨씬 길다)
+    await expect(created).toContainText('평균')
+    await expect(created.locator('.ant-tag-red')).toBeVisible()
+    await register()
+    await expect(dialog(page).getByText('같은 이름의 조건이 이미 있습니다')).toBeVisible()
+    await dialog(page).locator('.ant-modal-close').click()
+    await expect(dialog(page)).toBeHidden()
+    await row(page, name).getByRole('button', { name: '삭제' }).click()
+    await page.locator('.ant-popconfirm button').filter({ hasText: '삭제' }).click()
+    await expect(toast(page, `삭제했습니다. ${process} · ${name}`)).toBeVisible()
+    await expect(row(page, name)).toHaveCount(0)
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
@@ -437,8 +493,8 @@ test.describe('관리자', () => {
   })
 
   test('27 준비 중 화면과 없는 주소', async ({ page }) => {
-    await page.goto('/prc-03')
-    await expect(page.locator('.ant-layout-content, main').first()).toContainText('작업조건관리')
+    await page.goto('/qte-06')
+    await expect(page.locator('.ant-layout-content, main').first()).toContainText('영향요인분석')
     await page.goto('/no-such-page')
     await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
   })

@@ -778,6 +778,83 @@ export interface QualityStandardList {
   items: QualityStandard[]
 }
 
+// ADM-04 시스템 설정 (backend/app/adm_system.py)
+export interface SystemLimit {
+  group: string
+  name: string
+  value: string
+  unit: string
+}
+
+export interface EditableSetting {
+  key: string
+  label: string
+  description: string
+  kind: 'int' | 'decimal'
+  minimum: string
+  maximum: string
+  unit: string
+  used_by: string
+  value: string
+  default: string
+  overridden: boolean
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export interface SystemSettings {
+  company_name: string
+  data_kind: DataKind
+  app_version: string
+  db_revision: string | null
+  limits: SystemLimit[]
+  editable: EditableSetting[]
+}
+
+// PRC-03 작업조건관리 (backend/app/prc_work_conditions.py)
+export interface WorkConditionOutlier {
+  reference: string
+  actual: string
+  deviation_percent: string
+  ended_at: string | null
+}
+
+export interface WorkConditionComparison {
+  count: number
+  average: string | null
+  deviation_percent: string | null
+  over_threshold: boolean | null
+  outlier_count: number
+  outliers: WorkConditionOutlier[]
+  excluded_count: number
+}
+
+export interface WorkCondition {
+  id: number
+  process_code: string
+  process_name: string
+  process_known: boolean
+  model_code: string
+  item_name: string
+  basis: string
+  basis_label: string
+  equipment_code: string | null
+  standard_value: string
+  unit: string | null
+  note: string | null
+  data_source: DataKind
+  comparison: WorkConditionComparison | null
+}
+
+export interface WorkConditionList {
+  data_kind: DataKind
+  threshold_percent: string
+  processes: { code: string; name: string; condition_count: number }[]
+  basis_options: { value: string; label: string }[]
+  over_threshold_count: number
+  items: WorkCondition[]
+}
+
 // MST-02 작업표준관리 (backend/app/mst_work_standards.py)
 export interface WorkStandard {
   id: number

@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.adm_system import router as adm_system_router
 from app.admin_audit import router as admin_audit_router
 from app.admin_users import router as admin_users_router
 from app.agt_agent import router as agt_agent_router
@@ -40,6 +41,7 @@ from app.prc_history import router as prc_history_router
 from app.prc_orders import router as prc_orders_router
 from app.prc_process_data import router as prc_process_data_router
 from app.prc_results import router as prc_results_router
+from app.prc_work_conditions import router as prc_work_conditions_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
@@ -98,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth_router)
     application.include_router(admin_users_router)
     application.include_router(admin_audit_router)
+    application.include_router(adm_system_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
     application.include_router(hub_exports_router)
@@ -126,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(prc_analysis_router)
     application.include_router(prc_orders_router)
     application.include_router(prc_results_router)
+    application.include_router(prc_work_conditions_router)
     application.include_router(kpi_productivity_router)
     application.include_router(kpi_quality_router)
     application.include_router(prc_process_data_router)

@@ -1377,3 +1377,57 @@ class WorkStandard(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class SystemSetting(Base):
+    """화면에서 바꾼 업무 설정값 (ADM-04). 줄이 없으면 환경변수의 기본값을 쓴다.
+
+    바꿀 수 있는 키와 범위는 app/business_settings.py의 목록이 정한다. 비밀값은 여기에 두지 않는다.
+    """
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class WorkCondition(Base):
+    """공정별 표준 작업 조건 1줄 (PRC-03). 공정 × 제품 모델 × 조건 이름마다 하나.
+
+    basis = 실제 값을 어디서 가져와 표준과 견주는가:
+      process_hours  공정 실적의 소요 시간(시간)
+      job_seconds    설비 수집의 작업 시간(초, equipment_code 필수)
+      job_count      설비 수집의 작업당 생산 수량(개, equipment_code 필수)
+      none           견줄 실제 값이 없다(출력·속도 같은 가공 조건 칸. 표준만 적어 둔다)
+    """
+
+    __tablename__ = "work_conditions"
+    __table_args__ = (
+        UniqueConstraint("process_code", "model_code", "item_name"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint(
+            "basis IN ('process_hours', 'job_seconds', 'job_count', 'none')", name="basis"
+        ),
+        CheckConstraint("standard_value > 0", name="standard_positive"),
+        CheckConstraint(
+            "basis NOT IN ('job_seconds', 'job_count') OR equipment_code IS NOT NULL",
+            name="equipment_required",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    process_code: Mapped[str] = mapped_column(String(32))
+    model_code: Mapped[str] = mapped_column(String(50), server_default="")
+    item_name: Mapped[str] = mapped_column(String(100))
+    basis: Mapped[str] = mapped_column(String(20))
+    equipment_code: Mapped[str | None] = mapped_column(String(64))
+    standard_value: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(200))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))

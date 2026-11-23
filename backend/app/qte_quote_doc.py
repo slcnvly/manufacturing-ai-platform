@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.config import Settings
 from app.models import GeneratedBom, QuoteDocument, RuleQuote, RuleQuoteLine
 
@@ -76,7 +77,9 @@ def create(
         cost_status="complete" if complete else "incomplete",
         needs_review=needs_review,
         notes=notes,
-        valid_until=today + timedelta(days=settings.qte_quote_valid_days),
+        # 유효 기간은 시스템 설정(ADM-04)에서 바꾼 값이 있으면 그 값
+        valid_until=today
+        + timedelta(days=business_settings.int_value(db, settings, "qte_quote_valid_days")),
         remarks=remarks,
         data_source=bom.data_source,
         created_by=user_id,

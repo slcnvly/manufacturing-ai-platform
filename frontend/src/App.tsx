@@ -36,12 +36,15 @@ import { ProductionStatusPage, QualityStatusPage, ShippingStatusPage } from './p
 import { InboundDataQualityPage } from './pages/InboundDataQualityPage'
 import { SupplierQualityPage } from './pages/SupplierQualityPage'
 import { UsersPage } from './pages/UsersPage'
+import { SystemSettingsPage } from './pages/SystemSettingsPage'
+import { WorkConditionsPage } from './pages/WorkConditionsPage'
 import { WorkStandardsPage } from './pages/WorkStandardsPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
+  'ADM-04': SystemSettingsPage,
   'QTE-01': CadAnalysisPage,
   'QTE-02': CadReviewPage,
   'QTE-03': QteCostPage,
@@ -60,6 +63,7 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'DSH-03': EquipmentStatusPage,
   'DSH-04': ShippingStatusPage,
   'PRC-02': ProcessDataPage,
+  'PRC-03': WorkConditionsPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
   'INB-03': InboundDataQualityPage,

@@ -158,6 +158,9 @@ class Settings(BaseSettings):
     work_order_prefix: str = Field(default="WO", pattern=r"^[A-Z0-9]{1,10}$")
     # 클레임분석(SHP-04): 서버가 부여하는 클레임 번호의 접두어 [가정: 번호 체계 확인 전]
     claim_prefix: str = Field(default="CL", pattern=r"^[A-Z0-9]{1,10}$")
+    # 작업조건관리(PRC-03): 실제 값이 표준에서 이 비율(%) 넘게 벗어나면 "차이 큼" [가정: 20%]
+    # 화면(시스템 설정, ADM-04)에서 바꾸면 그 값이 먼저다.
+    work_deviation_percent: Decimal = Field(default=Decimal("20"), gt=0, le=1000)
 
     @property
     def iot_prefix(self) -> str:
