@@ -22,6 +22,7 @@
 ## 허용 의존성 (이 외의 패키지는 추가 전에 반드시 나에게 묻는다)
 - 백엔드 런타임: fastapi, uvicorn[standard], sqlalchemy, psycopg[binary], alembic, pydantic-settings
 - 백엔드 개발용: pytest, httpx, ruff, mypy
+- (이후 승인받아 추가한 것은 backend/pyproject.toml의 주석과 결정 문서에 적는다. 예: lightgbm 4.7.0 — 사용자 승인 2026-11-23, docs/kyungdong/decisions-for-pm.md 50번)
 - 프런트엔드: react, react-dom, vite, @vitejs/plugin-react, typescript,
   eslint 및 Vite 공식 React TypeScript 템플릿에 포함된 eslint 플러그인
 

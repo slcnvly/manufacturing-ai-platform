@@ -140,8 +140,17 @@ export async function choose(page: Page, scope: Locator | Page, label: string, t
   const searchable = await select.evaluate((el) => el.classList.contains('ant-select-show-search'))
   if (searchable) await page.keyboard.type(text)
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: text }).first().click()
-  // 목록이 닫히는 애니메이션이 끝나야 그 아래의 칸·버튼을 누를 수 있다(느린 환경에서 가려진다)
-  await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0)
+  // 고른 값이 칸에 들어간 것을 먼저 확인한다
+  await expect(select).toContainText(text)
+  // 목록이 닫혀야 그 아래의 칸·버튼을 누를 수 있다. 느린 환경에서는 목록이 열린 채 남는 일이 있어
+  // (닫히는 동작이 끝나지 않음) 잠깐 기다린 뒤에도 열려 있으면 Escape로 닫는다(선택은 이미 끝났다).
+  const open = page.locator('.ant-select-dropdown:visible')
+  try {
+    await expect(open).toHaveCount(0, { timeout: 3_000 })
+  } catch {
+    await select.locator('input').first().press('Escape')
+    await expect(open).toHaveCount(0)
+  }
 }
 
 // antd DatePicker: 값을 치고, 시각까지 받는 칸이면 달력의 "확인"을 누르고 날짜만 받는 칸이면 Tab으로 나간다.

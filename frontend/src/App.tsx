@@ -7,6 +7,9 @@ import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
 import { AppLayout } from './layout/AppLayout'
 import { AgentHistoryPage } from './pages/AgentHistoryPage'
 import { AgentQueryPage } from './pages/AgentQueryPage'
+import { DecisionSupportPage } from './pages/DecisionSupportPage'
+import { NotificationInboxPage, NotificationSettingsPage } from './pages/NotificationPages'
+import { AnalysisAgentPage, InboundAgentPage, ShippingAgentPage } from './pages/ScopedAgentPages'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
@@ -25,6 +28,8 @@ import { LotHistoryPage } from './pages/LotHistoryPage'
 import { LotTracePage } from './pages/LotTracePage'
 import { HubIntegrationPage } from './pages/HubIntegrationPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { QuoteFactorsPage, QuoteMlPage } from './pages/QuoteMlPages'
+import { TrainingDataPage } from './pages/TrainingDataPage'
 import { ProcessDataPage } from './pages/ProcessDataPage'
 import { ProcessAnalysisPage, ProcessHistoryPage } from './pages/ProcessHistoryPages'
 import { ProcessResultsPage } from './pages/ProcessResultsPage'
@@ -36,16 +41,21 @@ import { ProductionStatusPage, QualityStatusPage, ShippingStatusPage } from './p
 import { InboundDataQualityPage } from './pages/InboundDataQualityPage'
 import { SupplierQualityPage } from './pages/SupplierQualityPage'
 import { UsersPage } from './pages/UsersPage'
+import { SystemSettingsPage } from './pages/SystemSettingsPage'
+import { WorkConditionsPage } from './pages/WorkConditionsPage'
 import { WorkStandardsPage } from './pages/WorkStandardsPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
+  'ADM-04': SystemSettingsPage,
   'QTE-01': CadAnalysisPage,
   'QTE-02': CadReviewPage,
   'QTE-03': QteCostPage,
   'QTE-04': QteBomPage,
+  'QTE-05': QuoteMlPage,
+  'QTE-06': QuoteFactorsPage,
   'MST-01': QualityStandardsPage,
   'MST-02': WorkStandardsPage,
   'MST-03': CodesPage,
@@ -53,13 +63,21 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'HUB-02': SalesOrdersPage,
   'HUB-03': DashboardPage,
   'HUB-04': DataDownloadPage,
+  'HUB-05': TrainingDataPage,
   'AGT-01': AgentQueryPage,
+  'AGT-02': AnalysisAgentPage,
+  'AGT-03': DecisionSupportPage,
+  'AGT-04': NotificationInboxPage,
+  'ADM-03': NotificationSettingsPage,
+  'INB-05': InboundAgentPage,
+  'SHP-05': ShippingAgentPage,
   'AGT-05': AgentHistoryPage,
   'DSH-01': ProductionStatusPage,
   'DSH-02': QualityStatusPage,
   'DSH-03': EquipmentStatusPage,
   'DSH-04': ShippingStatusPage,
   'PRC-02': ProcessDataPage,
+  'PRC-03': WorkConditionsPage,
   'INB-01': ReceiptsPage,
   'INB-02': LotHistoryPage,
   'INB-03': InboundDataQualityPage,

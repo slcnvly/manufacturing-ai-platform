@@ -595,9 +595,29 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
 
 def _delivery_risks(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     assert isinstance(args, RiskArgs)
-    settings = _settings(ctx)
+    payload = delivery_risk_payload(db, _settings(ctx), args.soon_days, ctx.data_environment)
+    total = payload["total_count"]
+    fit_rows(payload, "rows", ctx.max_result_chars)
+    return ToolOutcome(
+        status="ok",
+        output=payload,
+        result_count=len(payload["rows"]),
+        total_count=total,
+        truncated=bool(payload["truncated"]),
+        evidence={"kind": "production_order", "ids": [r["order_no"] for r in payload["rows"]]},
+    )
+
+
+def delivery_risk_payload(
+    db: Session,
+    settings: Settings,
+    soon_days: int | None,
+    data_environment: str,
+    row_limit: int = ROW_LIMIT,
+) -> dict[str, Any]:
+    """납기 위험 건과 근거. Agent 도구와 의사결정 지원 화면(AGT-03)이 같은 함수를 쓴다."""
     profile = profile_for(settings)
-    status = shipping_status(db, settings, soon_days=args.soon_days, limit=10_000)
+    status = shipping_status(db, settings, soon_days=soon_days, limit=10_000)
     names = {p.code: p.name for p in profile.standard_processes}
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
     required = [t for t in profile.inspection_types if t.required_for_shipment]
@@ -647,9 +667,9 @@ def _delivery_risks(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
             }
         )
     total = len(risks)
-    payload: dict[str, Any] = {
+    return {
         "tool": "list_delivery_risks",
-        "data_source": ctx.data_environment,
+        "data_source": data_environment,
         "today": status.today.isoformat(),
         "soon_days": status.soon_days,
         # 본 기간의 마지막 날(오늘 + soon_days). 답변이 기간을 날짜로 말할 때 근거가 된다
@@ -665,20 +685,11 @@ def _delivery_risks(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
         "due_soon_unfinished_count": sum(1 for r in risks if r["reason"] == "due_soon_unfinished"),
         # 납기일이 없어 판단하지 않은 미출하 건 수
         "no_due_date_count": status.no_due_date_unshipped_count,
-        "returned_count": min(total, ROW_LIMIT),
-        "truncated": total > ROW_LIMIT,
+        "returned_count": min(total, row_limit),
+        "truncated": total > row_limit,
         "sorted_by": "납기 이른 순",
-        "rows": risks[:ROW_LIMIT],
+        "rows": risks[:row_limit],
     }
-    fit_rows(payload, "rows", ctx.max_result_chars)
-    return ToolOutcome(
-        status="ok",
-        output=payload,
-        result_count=len(payload["rows"]),
-        total_count=total,
-        truncated=bool(payload["truncated"]),
-        evidence={"kind": "production_order", "ids": [r["order_no"] for r in payload["rows"]]},
-    )
 
 
 # ---------------------------------------------------------------- 등록 정보

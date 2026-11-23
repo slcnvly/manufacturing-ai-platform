@@ -27,7 +27,13 @@ from sqlalchemy.orm import Session
 
 from app.agent_model import ModelCallError, ModelClient, ModelRequest, ModelResult
 from app.agent_numbers import Evidence, unverified_numbers
-from app.agent_tools import TOOL_DEFINITIONS, ToolContext, ToolOutcome, run_tool
+from app.agent_tools import (
+    TOOL_DEFINITIONS,
+    UNKNOWN_TOOL_OUTPUT,
+    ToolContext,
+    ToolOutcome,
+    run_tool,
+)
 from app.audit import AuditContext, record_audit
 from app.config import Settings
 from app.models import AgentModelRequest, AgentQuestion, AgentToolCall
@@ -230,6 +236,7 @@ class QuestionRunner:
         ctx: AuditContext,
         *,
         clock: Callable[[], float] | None = None,
+        allowed_tools: frozenset[str] | None = None,
     ) -> None:
         self.db = db
         self.engine = engine
@@ -237,6 +244,8 @@ class QuestionRunner:
         self.settings = settings
         self.ctx = ctx
         self.clock = clock or monotonic
+        # 메뉴별 Agent 화면(INB-05, SHP-05, AGT-02)은 도구 묶음을 좁힌다. None이면 전체.
+        self.allowed_tools = allowed_tools
 
     # ------------------------------------------------------------ 진입점
 
@@ -319,7 +328,11 @@ class QuestionRunner:
             model=self.settings.openai_model.strip(),
             instructions=instructions,
             input_items=list(state.input_items),
-            tools=TOOL_DEFINITIONS,
+            tools=(
+                TOOL_DEFINITIONS
+                if self.allowed_tools is None
+                else [t for t in TOOL_DEFINITIONS if t["name"] in self.allowed_tools]
+            ),
             max_output_tokens=self.settings.agent_max_output_tokens,
             reasoning_effort=self.settings.agent_reasoning_effort,
         )
@@ -407,18 +420,22 @@ class QuestionRunner:
             return "timeout"
         state.tool_calls += 1
         try:
-            outcome = run_tool(
-                name,
-                arguments,
-                ToolContext(
-                    engine=self.engine,
-                    user_id=self._user_id(state),
-                    data_environment=self.settings.data_kind,
-                    max_result_chars=self.settings.agent_tool_result_max_chars,
-                    remaining_ms=int(remaining * 1000),
-                    settings=self.settings,
-                ),
-            )
+            if self.allowed_tools is not None and name not in self.allowed_tools:
+                # 이 화면의 도구 묶음에 없는 도구는 실행하지 않는다(모델이 이름을 지어내도)
+                outcome = ToolOutcome(status="unknown_tool", output=dict(UNKNOWN_TOOL_OUTPUT))
+            else:
+                outcome = run_tool(
+                    name,
+                    arguments,
+                    ToolContext(
+                        engine=self.engine,
+                        user_id=self._user_id(state),
+                        data_environment=self.settings.data_kind,
+                        max_result_chars=self.settings.agent_tool_result_max_chars,
+                        remaining_ms=int(remaining * 1000),
+                        settings=self.settings,
+                    ),
+                )
         except Exception as exc:  # noqa: BLE001 - 도구 실패는 모델에 고정 문구로만 알린다
             logger.warning("agent tool failed: %s", type(exc).__name__)
             outcome = ToolOutcome(

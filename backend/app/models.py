@@ -1377,3 +1377,126 @@ class WorkStandard(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class SystemSetting(Base):
+    """화면에서 바꾼 업무 설정값 (ADM-04). 줄이 없으면 환경변수의 기본값을 쓴다.
+
+    바꿀 수 있는 키와 범위는 app/business_settings.py의 목록이 정한다. 비밀값은 여기에 두지 않는다.
+    """
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class TrainingExport(Base):
+    """학습 데이터 내보내기 기록 (HUB-05). 종류마다 버전 번호가 1씩 늘어난다.
+
+    파일은 보관하지 않는다(행 수와 파일 해시만 남긴다).
+    """
+
+    __tablename__ = "training_exports"
+    __table_args__ = (
+        UniqueConstraint("dataset", "version_no"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(32))
+    version_no: Mapped[int] = mapped_column(Integer)
+    row_count: Mapped[int] = mapped_column(Integer)
+    # 내보낸 파일의 SHA-256(같은 파일인지 확인용)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+    exported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    exported_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class NotificationRule(Base):
+    """알림 규칙 설정 (ADM-03). 줄이 없으면 규칙의 기본값(켜짐, 기본 역할)을 쓴다."""
+
+    __tablename__ = "notification_rules"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    # 받는 역할 코드 목록
+    roles: Mapped[list[Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class Notification(Base):
+    """화면 안 알림 1건 (ADM-03). 같은 일(dedupe_key)은 한 번만 만든다. 금액은 넣지 않는다."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_created_at", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    rule_code: Mapped[str] = mapped_column(String(32))
+    dedupe_key: Mapped[str] = mapped_column(String(200), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(String(500))
+    # 관련 화면 경로(예: /dsh-04)와 그 화면에서 찾을 번호
+    link_path: Mapped[str | None] = mapped_column(String(100))
+    target_ref: Mapped[str | None] = mapped_column(String(100))
+    # 만들 때의 받는 역할(나중에 규칙의 역할을 바꿔도 이미 만든 알림은 그대로다)
+    roles: Mapped[list[Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationRead(Base):
+    """사용자별 읽음 표시 (ADM-03)."""
+
+    __tablename__ = "notification_reads"
+
+    notification_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("notifications.id"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkCondition(Base):
+    """공정별 표준 작업 조건 1줄 (PRC-03). 공정 × 제품 모델 × 조건 이름마다 하나.
+
+    basis = 실제 값을 어디서 가져와 표준과 견주는가:
+      process_hours  공정 실적의 소요 시간(시간)
+      job_seconds    설비 수집의 작업 시간(초, equipment_code 필수)
+      job_count      설비 수집의 작업당 생산 수량(개, equipment_code 필수)
+      none           견줄 실제 값이 없다(출력·속도 같은 가공 조건 칸. 표준만 적어 둔다)
+    """
+
+    __tablename__ = "work_conditions"
+    __table_args__ = (
+        UniqueConstraint("process_code", "model_code", "item_name"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint(
+            "basis IN ('process_hours', 'job_seconds', 'job_count', 'none')", name="basis"
+        ),
+        CheckConstraint("standard_value > 0", name="standard_positive"),
+        CheckConstraint(
+            "basis NOT IN ('job_seconds', 'job_count') OR equipment_code IS NOT NULL",
+            name="equipment_required",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    process_code: Mapped[str] = mapped_column(String(32))
+    model_code: Mapped[str] = mapped_column(String(50), server_default="")
+    item_name: Mapped[str] = mapped_column(String(100))
+    basis: Mapped[str] = mapped_column(String(20))
+    equipment_code: Mapped[str | None] = mapped_column(String(64))
+    standard_value: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(200))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))

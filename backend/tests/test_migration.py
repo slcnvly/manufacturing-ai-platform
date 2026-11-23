@@ -45,6 +45,9 @@ EXPECTED_TABLES = [
     "locations",
     "material_lots",
     "material_usages",
+    "notification_reads",
+    "notification_rules",
+    "notifications",
     "order_import_batches",
     "order_import_files",
     "order_import_rows",
@@ -62,7 +65,10 @@ EXPECTED_TABLES = [
     "sessions",
     "shipments",
     "system_environment",
+    "system_settings",
+    "training_exports",
     "users",
+    "work_conditions",
     "work_standards",
 ]
 

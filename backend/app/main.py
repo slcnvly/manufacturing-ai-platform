@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.adm_system import router as adm_system_router
 from app.admin_audit import router as admin_audit_router
 from app.admin_users import router as admin_users_router
 from app.agt_agent import router as agt_agent_router
@@ -25,6 +26,7 @@ from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
+from app.hub_training_data import router as hub_training_data_router
 from app.inb_data_quality import router as inb_data_quality_router
 from app.inb_lot_history import router as inb_lot_history_router
 from app.inb_receipts import router as inb_receipts_router
@@ -35,13 +37,16 @@ from app.middleware import install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.mst_quality_standards import router as mst_quality_standards_router
 from app.mst_work_standards import router as mst_work_standards_router
+from app.notifications import router as notifications_router
 from app.prc_analysis import router as prc_analysis_router
 from app.prc_history import router as prc_history_router
 from app.prc_orders import router as prc_orders_router
 from app.prc_process_data import router as prc_process_data_router
 from app.prc_results import router as prc_results_router
+from app.prc_work_conditions import router as prc_work_conditions_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
+from app.qte_ml import router as qte_ml_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
@@ -98,9 +103,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth_router)
     application.include_router(admin_users_router)
     application.include_router(admin_audit_router)
+    application.include_router(adm_system_router)
+    application.include_router(notifications_router)
     application.include_router(mst_codes_router)
     application.include_router(hub_orders_router)
     application.include_router(hub_exports_router)
+    application.include_router(hub_training_data_router)
+    application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)
@@ -126,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(prc_analysis_router)
     application.include_router(prc_orders_router)
     application.include_router(prc_results_router)
+    application.include_router(prc_work_conditions_router)
     application.include_router(kpi_productivity_router)
     application.include_router(kpi_quality_router)
     application.include_router(prc_process_data_router)

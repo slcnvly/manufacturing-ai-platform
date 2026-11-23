@@ -44,6 +44,7 @@ DOC_FILES = {
     "process_results": "process-results.md",
     "quality_standards": "quality-standards.md",
     "work_standards": "work-standards.md",
+    "work_conditions": "work-conditions.md",
 }
 
 

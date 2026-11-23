@@ -175,6 +175,154 @@ test.describe('관리자', () => {
     await expect(row(page, title)).toHaveCount(0)
   })
 
+  test('35 시스템 설정 — 환경·한도 조회, 업무 설정 변경·범위 거부·기본값으로', async ({ page, watch }) => {
+    watch.allow(422)
+    await open(page, '/adm-04', '시스템 설정')
+    await expect(page.locator('.ant-card').filter({ hasText: '실행 환경' }).first()).toContainText('가상 데이터')
+    await expect(page.locator('.ant-card').filter({ hasText: '한도와 번호 접두어' }).first()).toContainText('유휴 만료')
+    // 비밀값은 화면에 없다
+    await expect(page.getByText(/api[ _]?key|postgresql:\/\//i)).toHaveCount(0)
+    const setting = row(page, '납기 임박 일수')
+    await expect(setting).toContainText('기본값')
+    await setting.getByRole('button', { name: '바꾸기' }).click()
+    await fill(dialog(page), '값(일)', '999')
+    await save(page)
+    await expect(dialog(page).getByText('0 이상 365 이하로 입력해 주세요.')).toBeVisible()
+    await fill(dialog(page), '값(일)', '9')
+    await save(page)
+    await expect(toast(page, '저장했습니다. 납기 임박 일수 9일')).toBeVisible()
+    await expect(row(page, '납기 임박 일수')).toContainText('화면에서 바꿈')
+    // 다른 화면의 계산에 영향을 주지 않게 기본값으로 되돌린다(값을 비워 저장)
+    await row(page, '납기 임박 일수').getByRole('button', { name: '바꾸기' }).click()
+    await fill(dialog(page), '값(일)', '')
+    await save(page)
+    await expect(dialog(page)).toBeHidden()
+    await expect(row(page, '납기 임박 일수')).toContainText('기본값')
+    await expect(row(page, '납기 임박 일수')).not.toContainText('화면에서 바꿈')
+  })
+
+  test('36 작업조건관리 — 조건 등록·실제 값 비교·중복 거부·삭제', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/prc-03', '작업조건관리')
+    await expect(page.getByText('차이 기준')).toBeVisible()
+    const name = `자동 테스트 표준 시간 ${ctx.runId}`
+    const process = ctx.processNames[ctx.processCodes[4]]
+    const register = async () => {
+      await page.getByRole('button', { name: '조건 등록' }).click()
+      await choose(page, dialog(page), '공정', process)
+      await fill(dialog(page), '조건 이름', name)
+      await fill(dialog(page), '표준값', '1')
+      await save(page)
+    }
+    await register()
+    await expect(toast(page, `저장했습니다. ${process} · ${name}`)).toBeVisible()
+    const created = row(page, name)
+    await expect(created).toContainText('공정 실적의 소요 시간')
+    // 가상 공정 실적이 있으므로 평균과 차이가 나온다(표준 1시간보다 훨씬 길다)
+    await expect(created).toContainText('평균')
+    await expect(created.locator('.ant-tag-red')).toBeVisible()
+    await register()
+    await expect(dialog(page).getByText('같은 이름의 조건이 이미 있습니다')).toBeVisible()
+    await dialog(page).locator('.ant-modal-close').click()
+    await expect(dialog(page)).toBeHidden()
+    await row(page, name).getByRole('button', { name: '삭제' }).click()
+    await page.locator('.ant-popconfirm button').filter({ hasText: '삭제' }).click()
+    await expect(toast(page, `삭제했습니다. ${process} · ${name}`)).toBeVisible()
+    await expect(row(page, name)).toHaveCount(0)
+  })
+
+  test('37 알림 설정 — 규칙 켜기·끄기, 내 알림과 모두 읽음', async ({ page }) => {
+    await open(page, '/adm-03', '알림 설정')
+    for (const name of ['납기 위험', '검사 불합격', '설비 수신 끊김', '클레임 등록', '출하가 막힌 건']) {
+      await expect(row(page, name).first()).toBeVisible()
+    }
+    const toggle = page.getByRole('switch', { name: '설비 수신 끊김 사용' })
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toast(page, '저장했습니다. 설비 수신 끊김')).toBeVisible()
+    await expect(toggle).not.toBeChecked()
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    // 가상 데이터에 납기가 지난 건과 클레임이 있으므로 알림이 만들어져 있다
+    const inbox = page.locator('.ant-card').filter({ hasText: '내 알림' }).last()
+    await expect(inbox.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(inbox.getByText('새 알림').first()).toBeVisible()
+    await inbox.getByRole('button', { name: '모두 읽음' }).click()
+    await expect(inbox).toContainText('읽지 않음 0건')
+  })
+
+  test('38 알림 및 추천 — 알림에서 Agent 질문으로 이어진다(보내지는 않는다)', async ({ page }) => {
+    await open(page, '/agt-04', '알림 및 추천')
+    const first = page.locator('tr.ant-table-row').first()
+    await expect(first).toBeVisible()
+    await expect(first.getByRole('link', { name: '관련 화면' })).toBeVisible()
+    await first.getByRole('link', { name: 'Agent에게 설명 요청' }).click()
+    await expect(page.getByRole('heading', { name: '통합 AI질의' })).toBeVisible()
+    await expect(page.locator('textarea').first()).toHaveValue(/다음 알림을 설명해 줘/)
+  })
+
+  test('39 의사결정 지원 — 납기 위험 건과 근거', async ({ page }) => {
+    await open(page, '/agt-03', '의사결정 지원 — 납기 위험')
+    await expect(page.getByText('납기 지남').first()).toBeVisible()
+    const first = page.locator('tr.ant-table-row').first()
+    await expect(first).toBeVisible()
+    await expect(first).toContainText(/지남|일/)
+    await expect(page.getByText('설비 셋업값 추천은 이 화면에 없습니다')).toBeVisible()
+    await page.getByLabel('납기 임박 일수').fill('30')
+    await page.getByLabel('납기 임박 일수').press('Tab')
+    await expect(page.getByText(/지금 30일/)).toBeVisible()
+  })
+
+  test('40 메뉴별 Agent 화면 — 입고·출하·생산/품질(도구 묶음과 예시 질문, OpenAI 호출 없음)', async ({ page }) => {
+    for (const [path, title, tool] of [
+      ['/inb-05', '입고 AI Agent', 'trace_material_lot'],
+      ['/shp-05', '출하 AI Agent', 'trace_lot'],
+      ['/agt-02', '생산/품질 분석', 'get_lead_time_kpis'],
+    ]) {
+      await open(page, path, title)
+      await expect(page.locator('.ant-card').filter({ hasText: '이 화면에서 쓰는 조회 도구' }).first()).toContainText(tool)
+      await expect(page.getByRole('button', { name: '질문하기' })).toBeVisible()
+      // 예시 질문을 누르면 입력 칸에 채워진다(보내지 않는다)
+      const example = page.locator('.ant-card button.ant-btn-sm').first()
+      await example.click()
+      await expect(page.locator('textarea').first()).not.toHaveValue('')
+    }
+  })
+
+  test('41 AI학습 데이터관리 — 종류별 현황과 내보내기(버전 기록)', async ({ page }) => {
+    await open(page, '/hub-05', 'AI학습 데이터관리')
+    for (const name of ['사람이 확정한 도면 값', '견적과 실제 원가의 짝', '도면 확인표 정답']) {
+      await expect(row(page, name).first()).toBeVisible()
+    }
+    await expect(row(page, '도면 확인표 정답').first()).toContainText('받을 표 없음')
+    // 가상 도면·견적 흐름이 확정한 도면 값이 있으므로 내보낼 수 있다
+    const drawing = row(page, '사람이 확정한 도면 값').first()
+    await expect(drawing).toContainText('확정·수정한 칸')
+    const download = page.waitForEvent('download')
+    await drawing.getByRole('button', { name: '내보내기' }).click()
+    expect((await download).suggestedFilename()).toMatch(/^training_drawing_values_v1_\d{8}\.xlsx$/)
+    const history = page.locator('.ant-card').filter({ hasText: '내보내기 기록' }).last()
+    await expect(history.locator('tr.ant-table-row').first()).toContainText('v1')
+    await expect(row(page, '사람이 확정한 도면 값').first()).toContainText('v1 ·')
+  })
+
+  test('42 ML분석·영향요인분석 — 가상 학습 표시, 검증 지표, 도면별 예측과 기여 입력', async ({ page }) => {
+    await open(page, '/qte-05', 'ML분석 — 원가 예측')
+    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    await expect(page.getByText('평균 오차율(검증)')).toBeVisible()
+    await expect(page.getByText('±5% 안에 든 비율(검증)')).toBeVisible()
+    const predicted = row(page, `VQD-${YEAR}-0001`).first()
+    await expect(predicted).toBeVisible()
+    await expect(predicted).toContainText('원')
+    await open(page, '/qte-06', '영향요인분석')
+    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    const importance = page.locator('.ant-card').filter({ hasText: '입력별 비중(모델 전체)' }).first()
+    await expect(importance.locator('tr.ant-table-row').first()).toContainText('%')
+    const contributions = page.locator('.ant-card').filter({ hasText: '도면별 상위 기여 입력 5개' }).last()
+    await expect(contributions.getByText('예측 원가(모델)')).toBeVisible()
+    await expect(contributions.locator('tr.ant-table-row')).toHaveCount(5)
+  })
+
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
     await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
     for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
@@ -436,9 +584,8 @@ test.describe('관리자', () => {
     await expect(card).toContainText(/견적 QT-\d{8}-\d{5} \(시스템에 있음\)/)
   })
 
-  test('27 준비 중 화면과 없는 주소', async ({ page }) => {
-    await page.goto('/prc-03')
-    await expect(page.locator('.ant-layout-content, main').first()).toContainText('작업조건관리')
+  test('27 없는 주소', async ({ page }) => {
+    // 45개 기능 모두 화면이 생겨 "준비 중" 화면은 더 없다. 없는 주소만 확인한다.
     await page.goto('/no-such-page')
     await expect(page.getByText('페이지를 찾을 수 없습니다.')).toBeVisible()
   })

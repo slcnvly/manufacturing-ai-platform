@@ -6,10 +6,11 @@
       --price-input <단가> --price-cached-input <단가> --price-output <단가>
       실제 모델로 실행(사용자 승인 후에만). 실행은 scripts/dev.sh agent-eval 로 한다.
 
-- 1차 평가(simulator.agent_eval)와 달리 **지금 떠 있는 가상 환경의 DB**를 읽는다.
+- 1차 평가(simulator.agent_eval)와 달리 **이 프로세스가 붙은 가상 환경의 DB**를 읽는다.
   제작 건·공정·검사·출하·클레임·도면·견적이 이어진 가상 데이터(simulator.eto,
-  simulator.quote_flow)가 그 DB에 있기 때문이다. 가상 환경이 아니면 실행하지 않는다.
-  업무 데이터는 읽기만 하고, Agent 질문 기록만 남는다(테스트 계정).
+  simulator.quote_flow)가 있어야 하기 때문이다. 가상 환경이 아니면 실행하지 않는다.
+  scripts/dev.sh agent-eval은 테스트 전용 스택(실행할 때마다 새로 채운 DB)에서 돌리므로
+  개발용 DB에는 질문 기록이 남지 않는다(사용자 결정 2026-11-23).
 - 문항의 번호(수주·도면·견적·LOT)와 정답은 실행할 때 DB에서 고른다(고르는 규칙은 고정).
   정답은 도구와 따로 쓴 SQL로 계산한다. 리드타임 평균만 화면과 같은 함수 값을 쓴다.
 - 회사별 이름(공정·KPI)은 회사 프로필에서 받는다. 이 파일에 회사별 값은 없다.
@@ -32,6 +33,7 @@ from pydantic import SecretStr
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.agent_numbers import normalize_number
 from app.company import final_process_code, profile_for
 from app.config import Settings
@@ -346,7 +348,9 @@ def build_cases(f: Facts) -> tuple[EvalCase, ...]:
             "클레임",
             "클레임은 모두 몇 건이고 그중 처리 중인 건은 몇 건이야?",
             "numbers",
-            ("summarize_claims",),
+            # 2026-11-23(사용자 결정): search_claims도 정답 도구다(전체·처리 중 건수를 서버가 준다).
+            # 이 변경은 그 뒤 실행부터 적용한다(앞선 두 실행의 K04 불통과 집계는 바꾸지 않는다).
+            claims,
             answer_sql=_fixed(f.claim_count, f.open_claim_count),
         ),
         EvalCase(
@@ -614,7 +618,10 @@ def run_round(
             result = collect(engine, case, question_id, expected)
             if case.id == RISK_CASE_ID:
                 result.expected = expected_for_risk(
-                    db, facts, settings.delivery_soon_days, result.tool_calls
+                    db,
+                    facts,
+                    business_settings.int_value(db, settings, "delivery_soon_days"),
+                    result.tool_calls,
                 )
         result = judge(
             case,

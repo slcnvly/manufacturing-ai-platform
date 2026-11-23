@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import DataKind, Settings, get_settings
@@ -84,7 +85,12 @@ def shipping_status(
 ) -> ShippingStatus:
     """출하 현황 집계. 화면(DSH-04)과 Agent의 납기 위험 도구가 같은 함수를 쓴다."""
     profile = profile_for(settings)
-    soon = settings.delivery_soon_days if soon_days is None else soon_days
+    # 기본 일수는 시스템 설정(ADM-04)에서 바꾼 값이 있으면 그 값, 없으면 환경변수의 값
+    soon = (
+        business_settings.int_value(db, settings, "delivery_soon_days")
+        if soon_days is None
+        else soon_days
+    )
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     shipped_rows = db.execute(
         select(local_date(Shipment.shipped_at), ProductionOrder.due_date)

@@ -20,12 +20,16 @@ from sqlalchemy.orm import Session
 from app.agent_model import ModelClient, OpenAIModelClient
 from app.agent_runner import QuestionRejected, QuestionRunner, availability, start_question
 from app.agent_runner import stop_message as stop_message_for
+from app.agent_scopes import SCOPES, Scope
+from app.agent_scopes import examples as scope_examples
+from app.agent_tools import TOOL_DEFINITIONS
+from app.agent_tools_trace import delivery_risk_payload
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db, get_engine
 from app.models import AgentModelRequest, AgentQuestion, AgentToolCall, User
-from app.permissions import ADMIN_ROLE, require_permission
+from app.permissions import ADMIN_ROLE, has_permission, require_permission
 
 router = APIRouter(prefix="/agt", tags=["agt"])
 
@@ -36,6 +40,8 @@ MAX_PAGE_SIZE = 100
 DISABLED_DETAIL = "AI Agent가 비활성 상태입니다. 관리자에게 문의해 주세요."
 QUESTION_NOT_FOUND_DETAIL = "질문을 찾을 수 없습니다."
 EMPTY_QUESTION_DETAIL = "질문을 입력해 주세요."
+SCOPE_NOT_FOUND_DETAIL = "없는 Agent 화면입니다."
+SCOPE_FORBIDDEN_DETAIL = "이 화면의 데이터를 조회할 권한이 없습니다."
 
 ModelClientFactory = Callable[[Settings], ModelClient]
 
@@ -59,6 +65,22 @@ class AgentStatusOut(BaseModel):
 
 class QuestionIn(BaseModel):
     question: str
+    # 메뉴별 Agent 화면(INB-05, SHP-05, AGT-02)에서 물으면 그 화면의 도구 묶음만 쓴다. 없으면 전체
+    scope: str | None = None
+
+
+class ScopeToolOut(BaseModel):
+    name: str
+    description: str
+
+
+class ScopeOut(BaseModel):
+    feature_id: str
+    title: str
+    description: str
+    tools: list[ScopeToolOut]
+    examples: list[str]
+    data_kind: str
 
 
 class ToolCallOut(BaseModel):
@@ -199,6 +221,53 @@ def agent_status(_: Reader, settings: Annotated[Settings, Depends(get_settings)]
     )
 
 
+def _scope_for(code: str | None, role: str) -> Scope | None:
+    """화면 코드 → 도구 묶음. 없는 코드는 404, 그 화면의 메뉴 읽기 권한이 없으면 403."""
+    if code is None:
+        return None
+    scope = SCOPES.get(code)
+    if scope is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, SCOPE_NOT_FOUND_DETAIL)
+    if not has_permission(role, scope.menu, "read"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SCOPE_FORBIDDEN_DETAIL)
+    return scope
+
+
+@router.get("/scopes/{code}")
+def get_scope(
+    code: str, current: Reader, db: Db, settings: Annotated[Settings, Depends(get_settings)]
+) -> ScopeOut:
+    """메뉴별 Agent 화면의 설명, 쓸 수 있는 도구, 예시 질문(번호는 지금 자료에서 고른다)."""
+    scope = _scope_for(code, current.user.role)
+    assert scope is not None
+    descriptions = {t["name"]: t["description"] for t in TOOL_DEFINITIONS}
+    return ScopeOut(
+        feature_id=scope.feature_id,
+        title=scope.title,
+        description=scope.description,
+        tools=[ScopeToolOut(name=name, description=descriptions[name]) for name in scope.tools],
+        examples=scope_examples(db, scope),
+        data_kind=settings.data_kind,
+    )
+
+
+@router.get("/delivery-risks")
+def get_delivery_risks(
+    current: Reader,
+    db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+    soon_days: Annotated[int | None, Query(ge=0, le=365)] = None,
+) -> dict[str, Any]:
+    """의사결정 지원(AGT-03): 납기 위험 건과 근거. Agent의 납기 위험 도구와 같은 계산이다.
+
+    공정관리·출하물류 읽기 권한이 모두 있어야 한다(도구와 같은 조건). 금액은 없다.
+    """
+    role = current.user.role
+    if not (has_permission(role, "PRC", "read") and has_permission(role, "SHP", "read")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SCOPE_FORBIDDEN_DETAIL)
+    return delivery_risk_payload(db, settings, soon_days, settings.data_kind, row_limit=200)
+
+
 @router.post("/questions", responses={503: {}, 429: {}, 409: {}})
 def ask_question(
     body: QuestionIn,
@@ -224,6 +293,7 @@ def ask_question(
             status_code=422,
             detail=f"질문은 {settings.agent_question_max_chars}자 이하로 입력해 주세요.",
         )
+    scope = _scope_for(body.scope, current.user.role)
     ctx = AuditContext.from_request(request)
     try:
         question = start_question(db, current.user.id, question_text, settings, ctx)
@@ -231,7 +301,14 @@ def ask_question(
         return JSONResponse(
             status_code=exc.status_code, content={"detail": exc.detail, "code": exc.code}
         )
-    QuestionRunner(db, engine, factory(settings), settings, ctx).run(question)
+    QuestionRunner(
+        db,
+        engine,
+        factory(settings),
+        settings,
+        ctx,
+        allowed_tools=None if scope is None else frozenset(scope.tools),
+    ).run(question)
     db.expire_all()
     loaded = _load(db, question.id)
     assert loaded is not None

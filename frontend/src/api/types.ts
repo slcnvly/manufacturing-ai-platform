@@ -778,6 +778,249 @@ export interface QualityStandardList {
   items: QualityStandard[]
 }
 
+// HUB-05 AI학습 데이터관리 (backend/app/hub_training_data.py)
+export interface TrainingKind {
+  key: string
+  name: string
+  description: string
+  available: boolean
+  ready_label: string
+  pending_label: string
+  ready_count: number
+  pending_count: number
+  missing_cells: number
+  cell_count: number
+  missing_percent: string | null
+  missing_definition: string
+  edit_count: number | null
+  last_changed_at: string | null
+  has_price: boolean
+  exportable: boolean
+  blocked_reason: string | null
+  last_export: { version_no: number; exported_at: string; exported_by: string | null; row_count: number } | null
+}
+
+export interface TrainingExportRecord {
+  id: number
+  dataset: string
+  dataset_name: string
+  version_no: number
+  row_count: number
+  content_sha256: string
+  exported_at: string
+  exported_by: string | null
+}
+
+export interface TrainingData {
+  data_kind: DataKind
+  kinds: TrainingKind[]
+  exports: TrainingExportRecord[]
+}
+
+// QTE-05 ML분석, QTE-06 영향요인분석 (backend/app/qte_ml.py)
+export interface MlInputImportance {
+  name: string
+  label: string
+  importance_percent: string
+}
+
+export interface MlModelInfo {
+  data_kind: DataKind
+  available: boolean
+  reason: string | null
+  trained_on: DataKind | null
+  source: string | null
+  trained_at: string | null
+  rows_train: number | null
+  rows_valid: number | null
+  mape_percent: string | null
+  within_5_percent: string | null
+  inputs: MlInputImportance[]
+  notice: string
+}
+
+export interface MlContribution {
+  name: string
+  label: string
+  value: string | null
+  amount: string
+}
+
+export interface MlPrediction {
+  file_id: number
+  file_name: string
+  drawing_no: string | null
+  inputs: { name: string; label: string; value: string | null; unit: string | null; missing: boolean }[]
+  missing_input_count: number
+  predicted_amount: string | null
+  base_amount: string | null
+  rule_amount: string | null
+  difference_percent: string | null
+  top_contributions: MlContribution[]
+}
+
+export interface MlPredictionList {
+  data_kind: DataKind
+  available: boolean
+  reason: string | null
+  prices_hidden: boolean
+  notice: string
+  items: MlPrediction[]
+}
+
+// ADM-03 알림 설정, AGT-04 알림 및 추천 (backend/app/notifications.py)
+export interface NotificationItem {
+  id: number
+  rule_code: string
+  rule_name: string
+  title: string
+  body: string
+  link_path: string | null
+  target_ref: string | null
+  created_at: string
+  read: boolean
+}
+
+export interface NotificationPage {
+  data_kind: DataKind
+  unread_count: number
+  total: number
+  items: NotificationItem[]
+}
+
+export interface NotificationRule {
+  code: string
+  name: string
+  description: string
+  enabled: boolean
+  roles: string[]
+  default_roles: string[]
+  customized: boolean
+}
+
+export interface NotificationRuleList {
+  rules: NotificationRule[]
+  role_options: { value: string; label: string }[]
+  external_channel_count: number
+}
+
+// INB-05·SHP-05·AGT-02 메뉴별 Agent 화면 (backend/app/agent_scopes.py)
+export interface AgentScope {
+  feature_id: string
+  title: string
+  description: string
+  tools: { name: string; description: string }[]
+  examples: string[]
+  data_kind: DataKind
+}
+
+// AGT-03 의사결정 지원 (backend/app/agt_agent.py /agt/delivery-risks)
+export interface DeliveryRiskRow {
+  order_no: string
+  product_name: string
+  customer_name: string
+  due_date: string
+  days_to_due: number
+  reason: 'overdue' | 'due_soon_unfinished'
+  reason_text: string
+  packed: boolean
+  current_process_name: string | null
+  remaining_process_count: number | null
+  no_process_records: boolean
+  not_passed_inspections: string[]
+}
+
+export interface DeliveryRisks {
+  data_source: DataKind
+  today: string
+  soon_days: number
+  period_end: string
+  packing_process_name: string | null
+  count: number
+  overdue_count: number
+  due_soon_unfinished_count: number
+  no_due_date_count: number
+  truncated: boolean
+  rows: DeliveryRiskRow[]
+}
+
+// ADM-04 시스템 설정 (backend/app/adm_system.py)
+export interface SystemLimit {
+  group: string
+  name: string
+  value: string
+  unit: string
+}
+
+export interface EditableSetting {
+  key: string
+  label: string
+  description: string
+  kind: 'int' | 'decimal'
+  minimum: string
+  maximum: string
+  unit: string
+  used_by: string
+  value: string
+  default: string
+  overridden: boolean
+  updated_at: string | null
+  updated_by: string | null
+}
+
+export interface SystemSettings {
+  company_name: string
+  data_kind: DataKind
+  app_version: string
+  db_revision: string | null
+  limits: SystemLimit[]
+  editable: EditableSetting[]
+}
+
+// PRC-03 작업조건관리 (backend/app/prc_work_conditions.py)
+export interface WorkConditionOutlier {
+  reference: string
+  actual: string
+  deviation_percent: string
+  ended_at: string | null
+}
+
+export interface WorkConditionComparison {
+  count: number
+  average: string | null
+  deviation_percent: string | null
+  over_threshold: boolean | null
+  outlier_count: number
+  outliers: WorkConditionOutlier[]
+  excluded_count: number
+}
+
+export interface WorkCondition {
+  id: number
+  process_code: string
+  process_name: string
+  process_known: boolean
+  model_code: string
+  item_name: string
+  basis: string
+  basis_label: string
+  equipment_code: string | null
+  standard_value: string
+  unit: string | null
+  note: string | null
+  data_source: DataKind
+  comparison: WorkConditionComparison | null
+}
+
+export interface WorkConditionList {
+  data_kind: DataKind
+  threshold_percent: string
+  processes: { code: string; name: string; condition_count: number }[]
+  basis_options: { value: string; label: string }[]
+  over_threshold_count: number
+  items: WorkCondition[]
+}
+
 // MST-02 작업표준관리 (backend/app/mst_work_standards.py)
 export interface WorkStandard {
   id: number
