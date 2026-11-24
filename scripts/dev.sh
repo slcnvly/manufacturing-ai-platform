@@ -379,14 +379,15 @@ restore_check() {
 deliverables() {
   # 산출물 초안(요구사항 추적표, 기능대비표, 테스트 결과서)을 다시 만든다(docs/<회사>/deliverables/).
   # 1) 백엔드 테스트를 돌려 결과 파일(JUnit XML)을 만든다. 2) 가장 최근의 브라우저 자동 테스트 결과
-  # 폴더(쓰기 포함 묶음, 읽기 전용 점검, 배포용 이미지 묶음)를 찾는다. 3) 표를 만든다.
+  # 폴더(쓰기 포함 묶음, 읽기 전용 점검, 배포용 이미지 묶음, 실제 환경 읽기 전용 점검)를 찾는다. 3) 표를 만든다.
   # 브라우저 자동 테스트는 여기서 돌리지 않는다(먼저 scripts/dev.sh e2e 등을 돌려 둔다).
   require_synthetic
   local company latest args=() dir
   company="$(running_env | tr ' ' '\n' | sed -n 's/^COMPANY=//p')"
   docker compose exec -T backend sh -c \
     'mkdir -p .test-results && pytest -q --junitxml=.test-results/pytest.xml 2>&1 | tail -1'
-  for pattern in '[0-9]*' 'readonly-synthetic-*' 'prod-*'; do
+  # readonly-real-*: 실제 환경에서 사용자가 돌린 읽기 전용 점검. 결과표의 화면 이름·결과만 옮긴다(캡처는 옮기지 않는다)
+  for pattern in '[0-9]*' 'readonly-synthetic-*' 'prod-*' 'readonly-real-*'; do
     latest="$(find "$HOME/kd-e2e" -mindepth 2 -maxdepth 2 -type d -name "$pattern" 2>/dev/null | sort | tail -1)"
     if [ -n "$latest" ] && [ -f "$latest/results.json" ]; then args+=(--e2e "$latest"); fi
   done

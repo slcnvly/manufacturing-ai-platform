@@ -318,9 +318,16 @@ def build(company: str, junit: Path | None, e2e_dirs: list[Path]) -> dict[str, t
             e2e_summary.append(f"- `{directory}`: results.json 없음")
             continue
         data = json.loads(result_file.read_text("utf-8"))
+        real = directory.name.startswith("readonly-real")
         e2e_summary.append(
             f"- `{directory}`: 전체 {len(data['rows'])}개, 통과 {data['passed']}, 실패 {data['failed']}. "
             f"결과표 `{directory}/index.html`, 캡처는 같은 폴더의 `<번호>.png`"
+            + (
+                " — **실제 데이터 환경**에서 화면을 열어만 본 점검이다(자료를 만들거나 고치지 않는다). "
+                "캡처에 실제 자료가 보이므로 보고 자료와 저장소에 넣지 않는다"
+                if real
+                else ""
+            )
         )
         for row in data["rows"]:
             e2e_rows.append([directory.name, row["number"], row["name"], row["status"], row["seconds"],
@@ -331,17 +338,19 @@ def build(company: str, junit: Path | None, e2e_dirs: list[Path]) -> dict[str, t
     total_line = ", ".join(f"{k} {v}" for k, v in totals.items()) if totals else "결과 파일(JUnit XML)이 없다 — `scripts/dev.sh deliverables`로 만든다"
     (out_dir / "테스트결과서.md").write_text(
         f"# 단위·통합 테스트 결과서 (초안, SF-CD1·SF-TI1)\n\n만든 시각: {now} · 만드는 명령: `scripts/dev.sh deliverables` · 손으로 고치지 않는다.\n\n"
-        "가상(synthetic) 데이터와 테스트 전용 DB에서 돌린 결과다. 실제 회사 데이터로 돌린 결과가 아니다.\n\n"
+        "가상(synthetic) 데이터와 테스트 전용 DB에서 돌린 결과다. 실제 회사 데이터로 돌린 것은 2절의 "
+        "`readonly-real` 묶음(화면을 열어만 보는 점검) 하나뿐이다.\n\n"
         "## 1. 단위·통합 테스트 (pytest, 백엔드)\n\n"
         "API를 실제 PostgreSQL(테스트 전용 DB)에 붙여 부르는 테스트가 대부분이라 단위와 통합을 나누지 않고 한 묶음으로 센다.\n\n"
         f"합계: {total_line}\n\n### 테스트 파일별\n\n" + (md_table(file_headers, file_rows) if file_rows else MISSING)
         + "\n\n### 기능별\n\n" + md_table(feature_headers, feature_rows)
         + "\n\n## 2. 브라우저 자동 테스트 (Playwright)\n\n"
-        "캡처와 결과표는 저장소 밖 폴더에 있다(커밋하지 않는다). 묶음: 이름에 `readonly`가 있으면 45개 화면을 열어만 보는 점검, "
+        "캡처와 결과표는 저장소 밖 폴더에 있다(커밋하지 않는다). 묶음: 이름에 `readonly`가 있으면 45개 화면을 열어만 보는 점검"
+        "(`readonly-synthetic`은 가상 환경, `readonly-real`은 실제 데이터 환경), "
         "`prod`가 있으면 배포용 이미지로 띄운 스택에서 돌린 것, 그 밖은 테스트 전용 스택에서 돌린 것이다.\n\n"
         + ("\n".join(e2e_summary) if e2e_summary else "결과 폴더를 주지 않았다.")
         + "\n\n" + (md_table(e2e_headers, e2e_rows) if e2e_rows else "")
-        + "\n\n## 3. 이 문서에 없는 것\n\n- 사용자(인수) 테스트 결과: 사람이 한다.\n- 실제 데이터 환경에서의 결과.\n- 성능·부하 시험.\n",
+        + "\n\n## 3. 이 문서에 없는 것\n\n- 사용자(인수) 테스트 결과: 사람이 한다.\n- 실제 데이터 환경에서 자료를 등록·수정하는 테스트(실제 환경에서는 화면을 열어만 본다).\n- 성능·부하 시험.\n",
         "utf-8",
     )
     (out_dir / "README.md").write_text(

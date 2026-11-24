@@ -1,6 +1,6 @@
 """로그인 시도 제한, 접속 주소 판단, 오류 응답 테스트 (ADM-01, ADM-02)."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -13,7 +13,7 @@ from app.config import get_settings
 from app.login_guard import client_address
 from app.main import app, create_app
 from app.middleware import SERVER_ERROR_DETAIL
-from tests.helpers import TEST_PASSWORD, audit_rows, create_user, login
+from tests.helpers import CSRF, TEST_PASSWORD, audit_rows, create_user, login, login_ok
 from tests.order_helpers import override_settings
 
 WRONG = "Wrong-Passphrase-000"
@@ -124,6 +124,80 @@ def test_adm01_address_lock_uses_only_the_proxy_supplied_address(
             {"ip": attacker},
         ).scalar_one()
     assert kept == 3
+
+
+def _lock(client: TestClient, login_id: str) -> None:
+    for _ in range(get_settings().login_max_failures_per_account):
+        assert login(client, login_id, WRONG).status_code == 401
+    assert login(client, login_id).json() == FAILED  # 맞는 비밀번호도 막힌다
+
+
+def test_adm01_admin_unlocks_locked_account(
+    make_client: Callable[[], TestClient], test_engine: Engine
+) -> None:
+    """관리자가 잠긴 계정을 바로 푼다. 목록에 잠김이 보이고, 풀면 바로 로그인된다 (ADM-01, ADM-02).
+
+    시도 기록은 지우지 않는다. 비밀번호와 세션은 그대로다. 푼 뒤의 실패는 다시 0부터 센다.
+    """
+    create_user(test_engine, "admin1", role="admin")
+    alice_id = create_user(test_engine, "alice")
+    create_user(test_engine, "bob")
+    admin, visitor = make_client(), make_client()
+    login_ok(admin, "admin1")
+    _lock(visitor, "alice")
+
+    listed = {u["login_id"]: u["login_locked"] for u in admin.get("/admin/users").json()}
+    assert listed == {"admin1": False, "alice": True, "bob": False}
+
+    response = admin.post(f"/admin/users/{alice_id}/unlock-login", headers=CSRF)
+    assert response.status_code == 204
+    [row] = audit_rows(test_engine, "user.login_unlocked")
+    assert row["target_id"] == str(alice_id) and row["actor_user_id"] is not None
+    assert row["after"] == {"failures": 5}
+    assert not any(u["login_locked"] for u in admin.get("/admin/users").json())
+    with test_engine.connect() as connection:
+        kept = connection.execute(
+            text("SELECT count(*) FROM login_attempts WHERE NOT succeeded")
+        ).scalar_one()
+    assert kept == 5  # 기록은 남아 있다
+
+    # 푼 뒤의 실패는 0부터 다시 센다: 4회까지는 잠기지 않고, 5회째에 다시 잠긴다
+    for _ in range(4):
+        assert login(visitor, "alice", WRONG).status_code == 401
+    assert login(visitor, "alice").status_code == 200
+    _lock(visitor, "alice")
+
+
+def test_adm01_unlock_rejections(
+    make_client: Callable[[], TestClient], test_engine: Engine, behind_proxy: None
+) -> None:
+    """실패 경로: 잠기지 않은 계정·없는 계정·관리자가 아닌 사용자. 접속 주소 잠금은 풀리지 않는다.
+
+    요구사항 ADM-01.
+    """
+    create_user(test_engine, "admin1", role="admin")
+    alice_id = create_user(test_engine, "alice")
+    create_user(test_engine, "viewer1")
+    admin, viewer, visitor = make_client(), make_client(), make_client()
+    login_ok(admin, "admin1")
+    login_ok(viewer, "viewer1")
+
+    assert admin.post(f"/admin/users/{alice_id}/unlock-login", headers=CSRF).status_code == 409
+    assert admin.post("/admin/users/999999/unlock-login", headers=CSRF).status_code == 404
+    assert viewer.post(f"/admin/users/{alice_id}/unlock-login", headers=CSRF).status_code == 403
+    assert (
+        make_client().post(f"/admin/users/{alice_id}/unlock-login", headers=CSRF).status_code == 401
+    )
+    assert audit_rows(test_engine, "user.login_unlocked") == []
+
+    # 접속 주소가 잠긴 경우: 계정은 잠기지 않았으므로 풀 것이 없고, 그 주소에서는 계속 막힌다
+    attacker = "203.0.113.7"
+    with override_settings(login_max_failures_per_address=3):
+        for n in range(3):
+            login_from(visitor, f"nobody{n}", WRONG, attacker)
+        assert login_from(visitor, "alice", TEST_PASSWORD, attacker).json() == FAILED
+        assert admin.post(f"/admin/users/{alice_id}/unlock-login", headers=CSRF).status_code == 409
+        assert login_from(visitor, "alice", TEST_PASSWORD, attacker).json() == FAILED
 
 
 def _request(headers: list[tuple[bytes, bytes]], peer: str | None = "172.18.0.5") -> Request:

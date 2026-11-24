@@ -18,6 +18,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import login_guard
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
@@ -42,6 +43,7 @@ DUPLICATE_LOGIN_ID_DETAIL = "이미 사용 중인 아이디입니다."
 USER_NOT_FOUND_DETAIL = "사용자를 찾을 수 없습니다."
 SELF_PROTECTION_DETAIL = "자기 자신을 비활성화하거나 관리자 권한을 제거할 수 없습니다."
 LAST_ADMIN_DETAIL = "활성 관리자가 최소 1명 있어야 합니다."
+NOT_LOCKED_DETAIL = "잠겨 있지 않은 계정입니다."
 SELF_RESET_DETAIL = "본인 비밀번호는 비밀번호 변경 화면에서 바꿉니다."
 
 
@@ -57,6 +59,8 @@ class UserOut(BaseModel):
     password_changed_at: datetime
     created_at: datetime
     updated_at: datetime
+    # 로그인 실패가 쌓여 지금 잠겨 있는가(계정 기준. 접속 주소 잠금은 여기에 나오지 않는다)
+    login_locked: bool = False
 
 
 class RoleOut(BaseModel):
@@ -118,9 +122,13 @@ def list_roles(_: Annotated[CurrentUser, Depends(require_admin)]) -> list[RoleOu
 def list_users(
     _: Annotated[CurrentUser, Depends(require_admin)],
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[UserOut]:
     users = db.scalars(select(User).order_by(User.id)).all()
-    return [UserOut.model_validate(u) for u in users]
+    rows = [UserOut.model_validate(u) for u in users]
+    for row in rows:
+        row.login_locked = login_guard.account_locked(db, settings, row.id)
+    return rows
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
@@ -289,5 +297,34 @@ def reset_password(
         actor_user_id=current.user.id,
         before=before,
         after=user_snapshot(target),
+    )
+    db.commit()
+
+
+@router.post("/users/{user_id}/unlock-login", status_code=status.HTTP_204_NO_CONTENT)
+def unlock_login(
+    user_id: int,
+    request: Request,
+    current: Annotated[CurrentUser, Depends(require_admin)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """로그인 실패로 잠긴 계정을 바로 푼다. 비밀번호와 세션은 건드리지 않는다.
+
+    접속 주소 잠금은 풀지 않는다(같은 주소에서 여러 계정을 두드린 경우는 기간이 지나야 풀린다).
+    """
+    target = _get_user_or_404(db, user_id, for_update=True)
+    failures = login_guard.account_failures(db, settings, target.id)
+    if failures < settings.login_max_failures_per_account:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_LOCKED_DETAIL)
+    login_guard.unlock_account(db, target.id)
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="user.login_unlocked",
+        target_type="user",
+        target_id=target.id,
+        actor_user_id=current.user.id,
+        after={"failures": failures},
     )
     db.commit()

@@ -3,6 +3,7 @@
   python -m app.cli create-admin --login-id <아이디> --display-name <이름>
   python -m app.cli reset-password --login-id <아이디>
   python -m app.cli deactivate-user --login-id <아이디>
+  python -m app.cli unlock-user --login-id <아이디>   (로그인 실패로 잠긴 계정을 바로 푼다)
   python -m app.cli check-data-environment [--before-migration]   (기동 시 DB 표식 확인, KD-1)
   python -m app.cli claim-company   (회사 표식이 비어 있는 DB에 COMPANY를 한 번 적는다)
 
@@ -21,6 +22,7 @@ from typing import TextIO
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from app import login_guard
 from app.admin_users import LOGIN_ID_PATTERN
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.config import Settings, get_settings
@@ -145,6 +147,28 @@ def deactivate_user(db: Session, login_id: str) -> None:
     db.commit()
 
 
+def unlock_user(db: Session, settings: Settings, login_id: str) -> None:
+    """로그인 실패로 잠긴 계정을 바로 푼다(관리자 본인이 잠겼을 때의 복구용). 감사 로그를 남긴다."""
+    user = db.scalars(
+        select(User).where(User.login_id == login_id.strip().lower()).with_for_update()
+    ).one_or_none()
+    if user is None:
+        raise CliError("사용자를 찾을 수 없습니다.")
+    failures = login_guard.account_failures(db, settings, user.id)
+    if failures < settings.login_max_failures_per_account:
+        raise CliError("잠겨 있지 않은 계정입니다.")
+    login_guard.unlock_account(db, user.id)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.user_login_unlocked",
+        target_type="user",
+        target_id=user.id,
+        after={"failures": failures},
+    )
+    db.commit()
+
+
 TEST_USER_PREFIX = "e2e_"
 TEST_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 (환경변수 이름이지 비밀번호가 아니다)
 
@@ -219,6 +243,8 @@ def _parser() -> argparse.ArgumentParser:
     reset.add_argument("--login-id", required=True)
     deactivate = sub.add_parser("deactivate-user", help="계정 비활성화(세션 무효화, 감사 로그)")
     deactivate.add_argument("--login-id", required=True)
+    unlock = sub.add_parser("unlock-user", help="로그인 실패로 잠긴 계정 바로 풀기(감사 로그)")
+    unlock.add_argument("--login-id", required=True)
     test_user = sub.add_parser(
         "ensure-test-user",
         help=f"자동 테스트 계정 만들기·다시 켜기(가상 환경만, 비밀번호는 {TEST_PASSWORD_ENV})",
@@ -275,6 +301,9 @@ def main(
             elif args.command == "deactivate-user":
                 deactivate_user(db, args.login_id)
                 print("계정을 비활성화했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)
+            elif args.command == "unlock-user":
+                unlock_user(db, settings, args.login_id)
+                print("로그인 잠금을 풀었습니다. 비밀번호와 세션은 그대로입니다.", file=out)
             else:
                 reset_password(db, settings, getpass_fn, args.login_id)
                 print("비밀번호를 재설정했습니다. 기존 세션은 모두 무효화되었습니다.", file=out)

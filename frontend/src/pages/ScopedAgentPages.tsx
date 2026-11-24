@@ -6,6 +6,9 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { AgentScope } from '../api/types'
 import { AgentAsk } from '../components/AgentAsk'
 
+// 서버의 문서 검색 도구 이름(backend/app/agent_tools_docs.py)
+const DOCUMENT_SEARCH_TOOL = 'search_documents'
+
 function ScopedAgentPage({ code }: { code: string }) {
   const scope = useQuery({
     queryKey: ['agt', 'scope', code],
@@ -25,7 +28,10 @@ function ScopedAgentPage({ code }: { code: string }) {
             <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 답은 가상 데이터를 조회한 결과입니다." />
           )}
           <Typography.Text type="secondary">
-            {data.description} 질문은 하나씩 따로 처리되며 조회만 합니다. 기준서·매뉴얼 같은 문서는 아직 검색하지 못합니다(문서 검색 미구현).
+            {data.description} 질문은 하나씩 따로 처리되며 조회만 합니다.
+            {/* 문서 검색 도구가 이 화면의 묶음에 없을 때만 알린다(입고·출하 화면에는 문서 검색이 있다) */}
+            {!data.tools.some((tool) => tool.name === DOCUMENT_SEARCH_TOOL) &&
+              ' 이 화면에서는 기준서·매뉴얼 같은 문서를 검색하지 않습니다(문서 검색은 입고·출하 AI Agent 화면에서 합니다).'}
           </Typography.Text>
           <Card size="small" title="이 화면에서 쓰는 조회 도구">
             <Flex vertical gap={4}>

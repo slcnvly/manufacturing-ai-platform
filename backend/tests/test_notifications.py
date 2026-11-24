@@ -124,8 +124,8 @@ def test_adm03_rules_create_notifications_once(admin: TestClient, test_engine: E
     assert count(test_engine, "notifications") == 5
 
 
-def test_adm03_read_marks_are_per_user(admin: TestClient, test_engine: Engine) -> None:
-    """읽음 표시는 사용자마다 따로다. 모두 읽음, 없는 알림 404 (ADM-03)."""
+def test_adm03_agt04_read_marks_are_per_user(admin: TestClient, test_engine: Engine) -> None:
+    """읽음 표시는 사용자마다 따로다. 모두 읽음, 없는 알림 404 (ADM-03, AGT-04)."""
     today = _today(test_engine)
     for index in range(3):
         make_order(test_engine, f"VSO-T-000{index}", due_date=today - timedelta(days=index + 1))
@@ -206,8 +206,8 @@ def test_adm03_rule_settings_control_who_gets_what(
         assert patch("claim_created", {"roles": []}) == 200
 
 
-def test_adm03_permissions(make_client: MakeClient, test_engine: Engine) -> None:
-    """규칙 설정은 관리자만. 알림 목록은 로그인한 모든 역할 (ADM-03)."""
+def test_adm03_agt04_permissions(make_client: MakeClient, test_engine: Engine) -> None:
+    """규칙 설정은 관리자만. 알림 목록은 로그인한 모든 역할 (ADM-03, AGT-04)."""
     with override_settings(company=scenario_company()):
         assert make_client().get("/notifications").status_code == 401
         assert make_client().get("/adm/notification-rules").status_code == 401
