@@ -320,11 +320,14 @@ def test_agt02_quote_breakdown_matches_quote_lines(
     line_sum = scalar(
         test_engine,
         "SELECT sum(l.amount) FROM rule_quote_lines l JOIN quote_documents d"
-        " ON d.rule_quote_id = l.quote_id WHERE d.quote_no = :q",
+        " ON d.rule_quote_id = l.quote_id WHERE d.quote_no = :q AND l.in_total",
         q=quote_no,
     )
     assert Decimal(out["priced_line_total_amount"]) == line_sum > 0
-    assert sum(Decimal(line["amount"]) for line in out["lines"] if line["amount"]) == line_sum
+    counted = [line for line in out["lines"] if line["amount"] and line["in_total"]]
+    assert sum(Decimal(line["amount"]) for line in counted) == line_sum
+    # 합계 밖 줄(추가 옵션)은 목록에는 있지만 비중이 없다
+    assert all(line["share_percent"] is None for line in out["lines"] if not line["in_total"])
     assert Decimal(out["total_amount"]) == scalar(
         test_engine, "SELECT total_amount FROM quote_documents WHERE quote_no = :q", q=quote_no
     )
@@ -332,11 +335,12 @@ def test_agt02_quote_breakdown_matches_quote_lines(
         test_engine,
         "SELECT l.description FROM rule_quote_lines l JOIN quote_documents d"
         " ON d.rule_quote_id = l.quote_id WHERE d.quote_no = :q AND l.amount IS NOT NULL"
-        " AND l.kind IN ('labor', 'outsource') ORDER BY l.amount DESC, l.line_no LIMIT 1",
+        " AND l.kind IN ('labor', 'outsource', 'fabrication')"
+        " ORDER BY l.amount DESC, l.line_no LIMIT 1",
         q=quote_no,
     )
     assert out["most_expensive_process"]["description"] == top_process
-    largest = max(Decimal(line["amount"]) for line in out["lines"] if line["amount"])
+    largest = max(Decimal(line["amount"]) for line in counted)
     assert Decimal(out["largest_line"]["amount"]) == largest
     # 비중은 서버가 계산한 값(소수 첫째 자리)이고 종류별 비중의 합은 100에 가깝다
     shares = [Decimal(k["share_percent"]) for k in out["by_kind"]]

@@ -659,7 +659,7 @@ test.describe('관리자', () => {
     await expect(page.getByText('원가를 다시 계산했습니다.')).toBeVisible()
     await expect(page.getByRole('cell', { name: '700,000', exact: true })).toBeVisible()
     // 가상 견적 흐름이 고른 제어반 줄이 다시 계산한 뒤에도 남아 있다
-    await expect(page.getByRole('cell', { name: '제어반', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: '제어반', exact: true }).first()).toBeVisible()
     // 옵션·제어반 가격 탭: 가상 가격 기준이 보이고, 새 기준을 추가할 수 있다
     await page.getByRole('tab', { name: '옵션·제어반 가격' }).click()
     await expect(page.getByText('가상 데이터: 지어낸 가격 기준입니다.')).toBeVisible()

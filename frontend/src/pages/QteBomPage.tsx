@@ -434,7 +434,7 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
                     <Form.Item name={[field.name, 'option_id']} rules={[{ required: true, message: '고르세요' }]} style={{ marginBottom: 0 }}>
                       <Select aria-label="옵션·제어반" placeholder="옵션·제어반·부속" style={{ width: 320 }} options={optionChoices} />
                     </Form.Item>
-                    <Form.Item name={[field.name, 'quantity']} initialValue="1" style={{ marginBottom: 0 }} tooltip="수량 × 단가 방식에서만 쓰입니다">
+                    <Form.Item name={[field.name, 'quantity']} style={{ marginBottom: 0 }} tooltip="수량 × 단가 방식에서만 쓰입니다">
                       <InputNumber<string> stringMode min="0.001" aria-label="수량" style={{ width: 90 }} />
                     </Form.Item>
                     <Button size="small" onClick={() => remove(field.name)}>
