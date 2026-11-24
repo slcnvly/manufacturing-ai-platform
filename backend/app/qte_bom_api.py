@@ -33,6 +33,7 @@ from app.models import (
     GeneratedBomLine,
     Item,
     Process,
+    QuoteOptionPrice,
     RuleQuote,
     RuleQuoteLine,
     User,
@@ -51,6 +52,7 @@ PRICE_FORBIDDEN = "단가·원가는 관리자·생산·견적 역할만 볼 수
 CONFIG_ERROR = "BOM·원가 설정값 형식이 올바르지 않습니다. 관리자에게 문의하세요."
 NOT_QUOTE_STRUCTURE = "이 환경의 원가 계산은 견적별 입력(운반·설치, 관리비·이윤)을 쓰지 않습니다."
 MAX_AMOUNT = Decimal("1000000000000")
+BAD_SELECTION = "고른 옵션·제어반 가운데 없거나 쓰지 않는 것, 또는 두 번 고른 것이 있습니다."
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -116,6 +118,13 @@ class QuoteLineOut(BaseModel):
     notes: list[str]
 
 
+class SelectionIn(BaseModel):
+    """고른 옵션·제어반·부속 한 줄. 수량은 "수량 × 단가" 방식에서만 쓴다."""
+
+    option_id: int = Field(ge=1)
+    quantity: Decimal = Field(default=Decimal(1), gt=0, le=100_000)
+
+
 class QuoteInputsIn(BaseModel):
     """견적 구조의 견적별 입력. 금액·비율은 Decimal(문자열로 보내도 된다)."""
 
@@ -124,6 +133,7 @@ class QuoteInputsIn(BaseModel):
     profit_percent: Decimal = Field(ge=0, le=100)
     overhead_base: OverheadBase
     overhead_rounding: OverheadRounding
+    selections: list[SelectionIn] = Field(default_factory=list, max_length=50)
 
 
 class ChoiceOut(BaseModel):
@@ -329,7 +339,20 @@ def recalculate_quote(
         profit_percent=body.profit_percent,
         overhead_base=body.overhead_base,
         overhead_rounding=body.overhead_rounding,
+        selections=tuple((s.option_id, s.quantity) for s in body.selections),
     )
+    chosen = [s.option_id for s in body.selections]
+    usable = set(
+        db.scalars(
+            select(QuoteOptionPrice.id).where(
+                QuoteOptionPrice.id.in_(chosen),
+                QuoteOptionPrice.data_source == bom.data_source,
+                QuoteOptionPrice.is_active,
+            )
+        )
+    )
+    if len(set(chosen)) != len(chosen) or set(chosen) - usable:
+        raise HTTPException(status_code=422, detail=BAD_SELECTION)
     try:
         quote = recalculate(db, settings, bom, inputs)
     except ConfigError as exc:

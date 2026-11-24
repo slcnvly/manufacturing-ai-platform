@@ -1041,6 +1041,45 @@ class RuleQuoteLine(Base):
     notes: Mapped[list[Any]] = mapped_column(JSONB)
 
 
+QUOTE_OPTION_CATEGORIES = ("control_panel", "body_part", "option")
+QUOTE_OPTION_PRICINGS = ("fixed", "per_unit", "percent_of_body")
+
+
+class QuoteOptionPrice(Base):
+    """옵션·제어반 가격 기준(QTE-03, 견적 구조). 열람·등록은 permissions.can_view_prices 역할만.
+
+    category: control_panel = 제어반(본체에 더한다), body_part = 교반기·부속(본체에 더한다),
+      option = 추가 옵션(합계에 넣지 않고 따로 보여 준다).
+    pricing: fixed = 정액(amount 원), per_unit = 수량 × 단가(amount 원/unit),
+      percent_of_body = 본체의 amount %.
+    지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    """
+
+    __tablename__ = "quote_option_prices"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("category IN ('control_panel', 'body_part', 'option')", name="category"),
+        CheckConstraint("pricing IN ('fixed', 'per_unit', 'percent_of_body')", name="pricing"),
+        CheckConstraint("amount >= 0", name="amount_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(20))
+    pricing: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    # 가격을 정하는 기준(사람이 읽는 한 줄)
+    condition: Mapped[str | None] = mapped_column(String(500))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class QuoteDocument(Base):
     """규칙 원가로 만든 견적서(QTE-03). 열람·작성은 permissions.can_view_prices 역할만.
 

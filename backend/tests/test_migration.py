@@ -60,6 +60,7 @@ EXPECTED_TABLES = [
     "quality_standards",
     "quote_documents",
     "quote_history",
+    "quote_option_prices",
     "quote_rates",
     "rag_chunks",
     "rag_documents",

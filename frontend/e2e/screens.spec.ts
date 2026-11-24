@@ -658,6 +658,21 @@ test.describe('관리자', () => {
     await inputs.getByRole('button', { name: '다시 계산' }).click()
     await expect(page.getByText('원가를 다시 계산했습니다.')).toBeVisible()
     await expect(page.getByRole('cell', { name: '700,000', exact: true })).toBeVisible()
+    // 가상 견적 흐름이 고른 제어반 줄이 다시 계산한 뒤에도 남아 있다
+    await expect(page.getByRole('cell', { name: '제어반', exact: true })).toBeVisible()
+    // 옵션·제어반 가격 탭: 가상 가격 기준이 보이고, 새 기준을 추가할 수 있다
+    await page.getByRole('tab', { name: '옵션·제어반 가격' }).click()
+    await expect(page.getByText('가상 데이터: 지어낸 가격 기준입니다.')).toBeVisible()
+    await expect(row(page, 'VO-CP-STD')).toContainText('가상 제어반(기본)')
+    await page.getByRole('button', { name: '가격 기준 추가' }).click()
+    const dialog = page.getByRole('dialog')
+    const code = `E2E-OPT-${Date.now() % 100000}`
+    await dialog.getByLabel('코드').fill(code)
+    await dialog.getByLabel('이름').fill('화면 테스트 옵션')
+    await dialog.getByLabel('금액(원)').fill('123000')
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(row(page, code)).toContainText('123,000원')
+    await page.getByRole('tab', { name: '원가 계산' }).click()
     const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
     await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
     await expect(quote).toContainText('금액(원)')

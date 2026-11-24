@@ -4,7 +4,7 @@
 // 원가(단가·금액)는 관리자·생산·견적 역할만 볼 수 있다(서버도 403).
 // 견적서: 규칙 원가 합계 × 수량. 불완전한 원가·확인 필요 메모는 견적서에도 그대로 표시한다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, InputNumber, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useSearchParams } from 'react-router'
@@ -13,6 +13,8 @@ import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteDocument, QuoteI
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
+import { QteOptionPricesTab } from './QteOptionPricesTab'
+import { useOptionPrices } from './qteOptionPrices'
 
 const BOM_KEY = ['qte', 'bom'] as const
 
@@ -303,6 +305,12 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const [form] = Form.useForm<QuoteInputs>()
+  const optionPrices = useOptionPrices()
+  // 쓰는 가격 기준만 고를 수 있다(이미 고른 것은 쓰지 않음으로 바뀌었어도 이름이 보이게 남긴다)
+  const chosen = new Set((quote.inputs.selections ?? []).map((s) => s.option_id))
+  const optionChoices = (optionPrices.data?.items ?? [])
+    .filter((o) => o.is_active || chosen.has(o.id))
+    .map((o) => ({ value: o.id, label: `${optionPrices.data?.categories.find((c) => c.code === o.category)?.label ?? ''} · ${o.name}`, disabled: !o.is_active }))
   const save = useMutation({
     mutationFn: (body: QuoteInputs) => apiFetch<RuleQuote>(`/qte/boms/${quote.bom_id}/quote`, { method: 'PUT', body }),
     onSuccess: (body) => {
@@ -318,7 +326,15 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
         layout="inline"
         key={quote.quote_id}
         initialValues={quote.inputs}
-        onFinish={(v) => save.mutate({ ...v, transport_amount: v.transport_amount === null || v.transport_amount === undefined ? null : String(v.transport_amount), admin_percent: String(v.admin_percent), profit_percent: String(v.profit_percent) })}
+        onFinish={(v) =>
+          save.mutate({
+            ...v,
+            transport_amount: v.transport_amount === null || v.transport_amount === undefined ? null : String(v.transport_amount),
+            admin_percent: String(v.admin_percent),
+            profit_percent: String(v.profit_percent),
+            selections: (v.selections ?? []).filter((s) => s && s.option_id).map((s) => ({ option_id: s.option_id, quantity: String(s.quantity ?? 1) })),
+          })
+        }
         style={{ rowGap: 8 }}
       >
         <Form.Item name="transport_amount" label="운반·설치(원)" tooltip="없으면 0을 넣습니다. 비워 두면 합계를 계산하지 않습니다.">
@@ -336,6 +352,30 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
         <Form.Item name="overhead_rounding" label="끝자리" rules={[{ required: true }]}>
           <Select style={{ width: 150 }} options={quote.overhead_roundings.map((c) => ({ value: c.code, label: c.label }))} />
         </Form.Item>
+        <div style={{ flexBasis: '100%' }}>
+          <Form.List name="selections">
+            {(fields, { add, remove }) => (
+              <Flex vertical gap={6}>
+                {fields.map((field) => (
+                  <Space key={field.key} align="baseline">
+                    <Form.Item name={[field.name, 'option_id']} rules={[{ required: true, message: '고르세요' }]} style={{ marginBottom: 0 }}>
+                      <Select aria-label="옵션·제어반" placeholder="옵션·제어반·부속" style={{ width: 320 }} options={optionChoices} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'quantity']} initialValue="1" style={{ marginBottom: 0 }} tooltip="수량 × 단가 방식에서만 쓰입니다">
+                      <InputNumber<string> stringMode min="0.001" aria-label="수량" style={{ width: 90 }} />
+                    </Form.Item>
+                    <Button size="small" onClick={() => remove(field.name)}>
+                      빼기
+                    </Button>
+                  </Space>
+                ))}
+                <Button style={{ alignSelf: 'flex-start' }} onClick={() => add({ quantity: '1' })} disabled={optionChoices.length === 0}>
+                  옵션·제어반 추가
+                </Button>
+              </Flex>
+            )}
+          </Form.List>
+        </div>
         <Button type="primary" htmlType="submit" loading={save.isPending}>
           다시 계산
         </Button>
@@ -391,9 +431,9 @@ export function QteCostPage() {
     },
   ]
   const q = quote.data
-  return (
-    <>
-      <Typography.Title level={4}>견적자동산출(규칙 원가)</Typography.Title>
+  // 견적 구조인 환경에서만(서버가 알려 준다) 가격 기준 탭을 보여 준다. 금액 권한이 없으면 서버가 403을 준다.
+  const optionPrices = useOptionPrices()
+  const costTab = (
       <Flex vertical gap={16}>
         {select}
         {bom.data && !pricesVisible && <Alert type="warning" showIcon title="단가·원가는 관리자·생산·견적 역할만 볼 수 있습니다." />}
@@ -446,6 +486,20 @@ export function QteCostPage() {
         )}
         {bom.data && pricesVisible && q && <QuoteDocuments bomId={q.bom_id} canWrite={me.permissions.QTE === 'write'} synthetic={q.data_source === 'synthetic'} />}
       </Flex>
+  )
+  return (
+    <>
+      <Typography.Title level={4}>견적자동산출(규칙 원가)</Typography.Title>
+      {optionPrices.data?.enabled ? (
+        <Tabs
+          items={[
+            { key: 'cost', label: '원가 계산', children: costTab },
+            { key: 'options', label: '옵션·제어반 가격', children: <QteOptionPricesTab canWrite={me.permissions.QTE === 'write'} /> },
+          ]}
+        />
+      ) : (
+        costTab
+      )}
     </>
   )
 }

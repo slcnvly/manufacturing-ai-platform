@@ -35,6 +35,48 @@ SYNTHETIC_FORMULAS: dict[tuple[str, str], tuple[str | None, str | None]] = {
 }
 
 
+# 가상 옵션·제어반 가격 기준(견적 구조). 모두 지어낸 값이다. 화면과 같은 API로 넣는다
+# (simulator.quote_flow.ensure_options).
+SYNTHETIC_PANEL = "VO-CP-STD"
+SYNTHETIC_AGITATOR = "VO-AG-01"
+SYNTHETIC_LOADCELL = "VO-LC"
+SYNTHETIC_OPTIONS: tuple[dict[str, str], ...] = (
+    {
+        "code": SYNTHETIC_PANEL,
+        "name": "가상 제어반(기본)",
+        "category": "control_panel",
+        "pricing": "fixed",
+        "amount": "1500000",
+        "condition": "가상 기준: 인버터 1대, 조작반 1면",
+    },
+    {
+        "code": SYNTHETIC_AGITATOR,
+        "name": "가상 교반기",
+        "category": "body_part",
+        "pricing": "fixed",
+        "amount": "2000000",
+        "condition": "가상 기준: 교반기가 있는 도면",
+    },
+    {
+        "code": "VO-JK",
+        "name": "가상 자켓 추가",
+        "category": "option",
+        "pricing": "percent_of_body",
+        "amount": "30",
+        "condition": "가상 기준: 자재·제작 금액의 30%",
+    },
+    {
+        "code": SYNTHETIC_LOADCELL,
+        "name": "가상 로드셀",
+        "category": "option",
+        "pricing": "per_unit",
+        "amount": "700000",
+        "unit": "개",
+        "condition": "가상 기준: 다리 수만큼",
+    },
+)
+
+
 def seed_formulas(db: Session, settings: Settings) -> int:
     """채운 줄 수. synthetic 환경이 아니면 ValueError."""
     if settings.data_kind != "synthetic":

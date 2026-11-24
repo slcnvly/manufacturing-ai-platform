@@ -443,6 +443,30 @@ export interface QuoteInputs {
   profit_percent: string
   overhead_base: string
   overhead_rounding: string
+  // 고른 옵션·제어반·부속(가격 기준 id, 수량)
+  selections?: { option_id: number; quantity: string }[]
+}
+
+// QTE-03 옵션·제어반 가격 기준(backend/app/qte_options_api.py)
+export interface QuoteOptionPrice {
+  id: number
+  code: string
+  name: string
+  category: 'control_panel' | 'body_part' | 'option'
+  pricing: 'fixed' | 'per_unit' | 'percent_of_body'
+  amount: string
+  unit: string | null
+  condition: string | null
+  is_active: boolean
+  data_source: DataKind
+  updated_at: string
+}
+
+export interface QuoteOptionPriceList {
+  enabled: boolean
+  items: QuoteOptionPrice[]
+  categories: { code: string; label: string }[]
+  pricings: { code: string; label: string }[]
 }
 
 export interface RuleQuote {

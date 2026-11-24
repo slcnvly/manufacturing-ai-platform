@@ -37,6 +37,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from simulator.cad import VesselSpec, vessel_dxf_bytes
+from simulator.qte import SYNTHETIC_AGITATOR, SYNTHETIC_LOADCELL, SYNTHETIC_PANEL
 from simulator.qte_ml import SYNTHETIC_TRANSPORT
 
 SEED = 20261123
@@ -163,6 +164,24 @@ def ensure_baseline(api: Caller, db: Session) -> bool:
     return True
 
 
+def ensure_options(api: Caller) -> dict[str, int]:
+    """가상 옵션·제어반 가격 기준이 없으면 넣는다.
+
+    코드 → id를 돌려준다(견적 구조가 아니면 빈 값).
+    """
+    from simulator.qte import SYNTHETIC_OPTIONS
+
+    _, listing = api.call("GET", "/qte/option-prices")
+    if not listing["enabled"]:
+        return {}
+    ids = {item["code"]: item["id"] for item in listing["items"]}
+    for option in SYNTHETIC_OPTIONS:
+        if option["code"] not in ids:
+            _, created = api.call("POST", "/qte/option-prices", option)
+            ids[option["code"]] = created["id"]
+    return ids
+
+
 def process_queued_jobs(engine: Engine) -> None:
     """대기 중인 도면 처리 작업을 이 프로세스에서 바로 처리한다(worker가 먼저 집으면 그쪽이)."""
     from app.cad_processing import process_job
@@ -195,8 +214,15 @@ def order_workbook(row: list[Any]) -> bytes:
     return workbook_bytes([row])
 
 
-def make_chain(api: Caller, db: Session, rng: random.Random, number: int, now: datetime) -> str:
-    """한 건을 만든다. 돌려주는 값: 만든 단계(문구)."""
+def make_chain(
+    api: Caller,
+    db: Session,
+    rng: random.Random,
+    number: int,
+    now: datetime,
+    options: dict[str, int] | None = None,
+) -> str:
+    """한 건을 만든다. 돌려주는 값: 만든 단계(문구). options = 가상 가격 기준의 코드 → id."""
     from app.models import CadFile, ProductionOrder
     from simulator.orders import CUSTOMERS, ITEMS
 
@@ -247,10 +273,21 @@ def make_chain(api: Caller, db: Session, rng: random.Random, number: int, now: d
     # 견적 구조면 견적별 입력(가상 운반·설치 금액, 회사 기본 관리비·이윤)을 넣어 다시 계산한다
     _, cost = api.call("GET", f"/qte/boms/{bom['id']}/quote")
     if cost["structure"] == "quote_structure":
+        ids = options or {}
+        chosen = [SYNTHETIC_PANEL] + ([SYNTHETIC_AGITATOR] if spec.agitator else [])
+        selections: list[dict[str, Any]] = [
+            {"option_id": ids[code]} for code in chosen if code in ids
+        ]
+        if number % 2 == 0 and SYNTHETIC_LOADCELL in ids:  # 짝수 건에는 합계 밖 옵션도 하나
+            selections.append({"option_id": ids[SYNTHETIC_LOADCELL], "quantity": "4"})
         api.call(
             "PUT",
             f"/qte/boms/{bom['id']}/quote",
-            {**cost["inputs"], "transport_amount": str(SYNTHETIC_TRANSPORT)},
+            {
+                **cost["inputs"],
+                "transport_amount": str(SYNTHETIC_TRANSPORT),
+                "selections": selections,
+            },
         )
     _, document = api.call(
         "POST",
@@ -355,9 +392,11 @@ def run(api: Caller, db: Session, count: int, now: datetime, seed: int = SEED) -
     lines = []
     if ensure_baseline(api, db):
         lines.append("가상 표준 BOM·단가를 넣고 산식을 채웠습니다.")
+    options = ensure_options(api)
     for number in range(1, count + 1):
         db.rollback()
-        lines.append(f"VQO-{now:%y}-{number:04d}: {make_chain(api, db, rng, number, now)}")
+        made = make_chain(api, db, rng, number, now, options)
+        lines.append(f"VQO-{now:%y}-{number:04d}: {made}")
     return lines
 
 

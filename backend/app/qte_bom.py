@@ -53,6 +53,7 @@ from app.models import (
     Item,
     Process,
     ProductModel,
+    QuoteOptionPrice,
     QuoteRate,
     RuleQuote,
     RuleQuoteLine,
@@ -612,17 +613,79 @@ def _sum(rows: list[dict[str, Any]]) -> Decimal | None:
     return sum((r["amount"] for r in rows), Decimal(0))
 
 
-def _structured_rows(
+OPTION_KIND = {"control_panel": "control_panel", "body_part": "purchase", "option": "option"}
+OPTION_LABEL = {"control_panel": "제어반", "body_part": "부속", "option": "추가 옵션"}
+
+
+def _option_rows(
+    db: Session,
     settings: Settings,
     inputs: QuoteInputs,
+    source: str,
+    category: str,
+    body: Decimal | None = None,
+) -> list[dict[str, Any]]:
+    """고른 옵션·제어반·부속 가운데 이 종류의 줄. 본체의 % 방식은 body가 있어야 계산한다."""
+    rows: list[dict[str, Any]] = []
+    for option_id, quantity in inputs.selections:
+        option = db.get(QuoteOptionPrice, option_id)
+        if option is None or option.data_source != source:
+            if category == "option":  # 없는 기준은 한 번만(옵션 묶음에서) 알린다
+                rows.append(
+                    {
+                        "kind": "option",
+                        "target_code": str(option_id),
+                        "description": "옵션·제어반 가격 기준을 찾을 수 없습니다",
+                        "missing": [f"빠진 입력값: 옵션·제어반 가격 기준(id {option_id})"],
+                    }
+                )
+            continue
+        if option.category != category:
+            continue
+        row: dict[str, Any] = {
+            "kind": OPTION_KIND[category],
+            "target_code": option.code,
+            "description": f"{OPTION_LABEL[category]} · {option.name}"[:200],
+            "unit_price": option.amount,
+            "in_total": category != "option",
+            "missing": [],
+            "notes": [] if option.is_active else ["쓰지 않는 가격 기준입니다(확인 필요)."],
+        }
+        if option.pricing == "fixed":
+            row.update(price_unit="원", basis_quantity=Decimal(1), basis_unit="식")
+            row["amount"] = round_amount(settings, option.amount)
+        elif option.pricing == "per_unit":
+            unit = option.unit or "개"
+            row.update(price_unit=f"원/{unit}", basis_quantity=quantity, basis_unit=unit)
+            row["amount"] = round_amount(settings, quantity * option.amount)
+        else:  # percent_of_body
+            row.update(price_unit="%", basis_quantity=body, basis_unit="원(본체)")
+            if body is None:
+                row["missing"].append("본체 금액이 불완전해 계산하지 않았습니다.")
+            else:
+                row["amount"] = round_amount(settings, body * option.amount / Decimal(100))
+        rows.append(row)
+    return rows
+
+
+def _structured_rows(
+    db: Session,
+    settings: Settings,
+    inputs: QuoteInputs,
+    source: str,
     materials: list[dict[str, Any]],
     work: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], Decimal | None]:
     """견적 구조의 줄과 본체 금액.
 
-    본체 = 자재 + 제작(지금은 임률·외주 줄). 그 뒤에 운반·설치, 관리비, 이윤 줄.
+    본체 = 자재 + 구매품 + 제작(지금은 임률·외주 줄) + 부속 + 제어반.
+    그 뒤에 운반·설치, 관리비, 이윤 줄. 추가 옵션은 맨 뒤에 따로(합계 밖).
+    부속·제어반·옵션의 "본체의 %" 방식은 자재 + 구매품 + 제작 금액에 곱한다.
     """
-    body = _sum(materials + work)
+    made = _sum(materials + work)
+    parts = _option_rows(db, settings, inputs, source, "body_part", made)
+    panels = _option_rows(db, settings, inputs, source, "control_panel", made)
+    body = _sum(materials + work + parts + panels)
     transport: dict[str, Any] = {
         "kind": "transport",
         "target_code": "-",
@@ -633,7 +696,7 @@ def _structured_rows(
         transport["missing"].append("빠진 입력값: 운반·설치 금액(없으면 0을 넣습니다)")
     else:
         transport["amount"] = round_amount(settings, inputs.transport_amount)
-    rows = [*materials, *work, transport]
+    rows = [*materials, *work, *parts, *panels, transport]
     basis = overhead_basis(
         inputs.overhead_base,
         body=body,
@@ -664,6 +727,7 @@ def _structured_rows(
                 settings, overhead_amount(basis, percent, inputs.overhead_rounding)
             )
         rows.append(row)
+    rows += _option_rows(db, settings, inputs, source, "option", made)
     return rows, body
 
 
@@ -716,7 +780,7 @@ def _quote(
         used_inputs = inputs.as_json()
         subtotal = _sum(rows) if rows else None
         if lines:
-            rows, subtotal = _structured_rows(settings, inputs, materials, work)
+            rows, subtotal = _structured_rows(db, settings, inputs, source, materials, work)
         return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None

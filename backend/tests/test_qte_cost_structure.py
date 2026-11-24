@@ -81,7 +81,7 @@ def test_quote_inputs_defaults_leave_transport_empty() -> None:
     inputs = QuoteInputs.defaults(
         QuoteOverheadDefaults(Decimal(10), Decimal(5), "body_transport", "floor_10000")
     )
-    assert inputs.as_json() == {**INPUTS, "transport_amount": None}
+    assert inputs.as_json() == {**INPUTS, "transport_amount": None, "selections": []}
 
 
 # ---------------------------------------------------------------- API
@@ -137,7 +137,7 @@ def test_structured_quote_needs_transport_then_recalculates(
         assert Decimal(_by_kind(second, "admin")[0]["amount"]) == admin
         assert Decimal(_by_kind(second, "profit")[0]["amount"]) == profit
         assert Decimal(second["total_amount"]) == basis + admin + profit
-        assert second["inputs"] == INPUTS
+        assert second["inputs"] == {**INPUTS, "selections": []}
         assert {c["code"] for c in second["overhead_bases"]} == {
             "body",
             "body_transport",

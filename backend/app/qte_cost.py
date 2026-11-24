@@ -30,6 +30,8 @@ class QuoteInputs:
     profit_percent: Decimal
     overhead_base: OverheadBase
     overhead_rounding: OverheadRounding
+    # 고른 옵션·제어반·부속: (가격 기준 id, 수량). 수량은 "수량 × 단가" 방식에서만 쓴다.
+    selections: tuple[tuple[int, Decimal], ...] = ()
 
     @classmethod
     def defaults(cls, company: QuoteOverheadDefaults) -> "QuoteInputs":
@@ -48,6 +50,10 @@ class QuoteInputs:
             "profit_percent": _text(self.profit_percent),
             "overhead_base": self.overhead_base,
             "overhead_rounding": self.overhead_rounding,
+            "selections": [
+                {"option_id": option_id, "quantity": _text(quantity)}
+                for option_id, quantity in self.selections
+            ],
         }
 
 
