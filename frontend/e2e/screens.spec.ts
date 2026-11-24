@@ -682,6 +682,11 @@ test.describe('관리자', () => {
     const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
     await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
     await expect(quote).toContainText('금액(원)')
+    // 견적서 양식(견적 구조): 본체와 그 안의 항목, 운반·설치, 관리비·이윤이 나뉘어 보인다
+    await expect(quote).toContainText('금액 구성(1대 기준)')
+    for (const label of ['본체', '원재료비', '제작비', '제어반', '운반·설치', '일반관리비 10%', '기업이윤 5%', '합계(1대)']) {
+      await expect(quote.getByRole('cell', { name: label, exact: true }).first()).toBeVisible()
+    }
   })
 
   test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {

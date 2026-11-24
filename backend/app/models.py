@@ -1146,6 +1146,9 @@ class QuoteDocument(Base):
     needs_review: Mapped[bool] = mapped_column(Boolean)
     # 견적서에 함께 보이는 사유(빠진 입력값 요약, 확인 필요 메모)
     notes: Mapped[list[Any]] = mapped_column(JSONB)
+    # 견적 구조의 금액 구성(1대 기준): 본체와 그 안의 항목, 운반·설치, 관리비, 이윤, 합계 밖 옵션.
+    # 공정 공수 구조의 견적서는 빈 값이다.
+    breakdown: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     valid_until: Mapped[date] = mapped_column(Date)
     remarks: Mapped[str | None] = mapped_column(String(500))
     data_source: Mapped[str] = mapped_column(String(16))

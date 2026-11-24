@@ -6,7 +6,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
@@ -64,6 +64,8 @@ class QuoteDocumentOut(BaseModel):
     cost_status: str
     needs_review: bool
     notes: list[str]
+    # 견적 구조의 금액 구성(1대 기준). 공정 공수 구조의 견적서는 빈 값
+    breakdown: dict[str, Any]
     valid_until: date
     remarks: str | None
     data_source: str
@@ -93,6 +95,7 @@ def _out(db: Session, document: QuoteDocument) -> QuoteDocumentOut:
         cost_status=document.cost_status,
         needs_review=document.needs_review,
         notes=document.notes,
+        breakdown=document.breakdown,
         valid_until=document.valid_until,
         remarks=document.remarks,
         data_source=document.data_source,

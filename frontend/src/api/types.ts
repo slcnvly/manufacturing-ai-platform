@@ -516,8 +516,17 @@ export interface RuleQuote {
 }
 
 // QTE-03 견적서(backend/app/qte_quote_doc_api.py)
+// 견적 구조 견적서의 금액 구성(1대 기준). 금액을 못 구한 항목은 null
+export interface QuoteBreakdown {
+  body_amount?: string | null
+  items?: { code: string; label: string; amount: string | null; in_body: boolean }[]
+  options?: { label: string; amount: string | null }[]
+  total_amount?: string | null
+}
+
 export interface QuoteDocument {
   id: number
+  breakdown: QuoteBreakdown
   quote_no: string
   bom_id: number
   file_id: number

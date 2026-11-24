@@ -163,6 +163,65 @@ def test_selected_options_in_structured_quote(make_client: MakeClient, test_engi
         assert quote["inputs"]["selections"][2] == {"option_id": ids["VO-LC"], "quantity": "4"}
 
 
+def test_quote_document_keeps_amount_breakdown(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 견적서에 금액 구성이 남는다 — 본체와 그 안의 항목, 운반·설치, 관리비, 이윤, 옵션."""
+    with override_settings(**STRUCTURED):
+        client = admin_client(make_client, test_engine)
+        setup_structured(client, test_engine)
+        bom = make_bom(client, ready_drawing(client, test_engine))
+        ids = {o["code"]: _create(client, o)["id"] for o in (PANEL, AGITATOR, LOADCELL)}
+        selections = [{"option_id": option_id} for option_id in ids.values()]
+        quote = _recalculate(client, bom["id"], selections).json()
+        url = f"/qte/boms/{bom['id']}/quote-documents"
+        document = client.post(url, json={"quantity": 3}, headers=CSRF).json()
+        breakdown = document["breakdown"]
+        items = {item["code"]: item for item in breakdown["items"]}
+        assert list(items) == [
+            "material",
+            "purchase",
+            "fabrication",
+            "control_panel",
+            "transport",
+            "admin",
+            "profit",
+        ]
+        assert breakdown["body_amount"] == quote["subtotal_amount"]
+        body_items = [Decimal(i["amount"]) for i in breakdown["items"] if i["in_body"]]
+        assert sum(body_items) == Decimal(breakdown["body_amount"])
+        outside = [Decimal(i["amount"]) for i in breakdown["items"] if not i["in_body"]]
+        assert Decimal(breakdown["body_amount"]) + sum(outside) == Decimal(document["unit_price"])
+        assert (
+            items["admin"]["label"] == "일반관리비 10%" and items["transport"]["amount"] == "500000"
+        )
+        assert items["control_panel"]["amount"] == "1500000"
+        assert breakdown["options"] == [{"label": "추가 옵션 · 가상 로드셀", "amount": "700000"}]
+        # 구성은 1대 기준, 견적 금액 = 1대 금액 × 수량
+        assert Decimal(document["total_amount"]) == Decimal(breakdown["total_amount"]) * 3
+
+
+def test_quote_document_breakdown_missing_and_other_structure(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 금액을 못 구한 항목은 0이 아니라 빈 값이다. 공정 공수 구조에는 구성이 없다."""
+    client = admin_client(make_client, test_engine)
+    setup_structured(client, test_engine)
+    file_id = ready_drawing(client, test_engine)
+    plain = make_bom(client, file_id)
+    url = f"/qte/boms/{plain['id']}/quote-documents"
+    assert client.post(url, json={"quantity": 1}, headers=CSRF).json()["breakdown"] == {}
+    with override_settings(**STRUCTURED):
+        bom = make_bom(client, file_id)  # 운반·설치를 아직 넣지 않았다
+        url = f"/qte/boms/{bom['id']}/quote-documents"
+        document = client.post(url, json={"quantity": 1}, headers=CSRF).json()
+    items = {item["code"]: item["amount"] for item in document["breakdown"]["items"]}
+    # 운반·설치는 빈 값. 이 시험 환경의 회사 기본 비율은 0%라 관리비·이윤 줄은 없다
+    assert items["transport"] is None and "admin" not in items and "profit" not in items
+    assert items["material"] is not None and document["breakdown"]["total_amount"] is None
+    assert document["cost_status"] == "incomplete" and document["unit_price"] is None
+
+
 def test_selection_of_missing_inactive_or_duplicate_option_is_rejected(
     make_client: MakeClient, test_engine: Engine
 ) -> None:

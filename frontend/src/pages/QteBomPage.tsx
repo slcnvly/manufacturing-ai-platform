@@ -9,7 +9,7 @@ import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
-import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteDocument, QuoteInputs, RuleQuote, RuleQuoteLine } from '../api/types'
+import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteBreakdown, QuoteDocument, QuoteInputs, RuleQuote, RuleQuoteLine } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
@@ -232,6 +232,32 @@ export function QteBomPage() {
   )
 }
 
+// 견적서의 금액 구성(견적 구조): 본체와 그 안의 항목, 운반·설치, 일반관리비, 기업이윤, 합계. 추가 옵션은 합계 밖.
+function QuoteBreakdownTable({ breakdown }: { breakdown: QuoteBreakdown }) {
+  const amount = (value: string | null | undefined) => (value === null || value === undefined ? '미확정' : formatAmount(value))
+  const items = breakdown.items ?? []
+  const rows: { key: string; label: string; amount: string; level: 0 | 1; strong?: boolean }[] = [
+    { key: 'body', label: '본체', amount: amount(breakdown.body_amount), level: 0, strong: true },
+    ...items.filter((i) => i.in_body).map((i) => ({ key: i.code, label: i.label, amount: amount(i.amount), level: 1 as const })),
+    ...items.filter((i) => !i.in_body).map((i) => ({ key: i.code, label: i.label, amount: amount(i.amount), level: 0 as const })),
+    { key: 'total', label: '합계(1대)', amount: amount(breakdown.total_amount), level: 0, strong: true },
+    ...(breakdown.options ?? []).map((o, index) => ({ key: `option-${index}`, label: `${o.label} (합계 밖)`, amount: amount(o.amount), level: 0 as const })),
+  ]
+  return (
+    <Table
+      style={{ marginTop: 8, maxWidth: 520 }}
+      size="small"
+      rowKey="key"
+      pagination={false}
+      dataSource={rows}
+      columns={[
+        { title: '금액 구성(1대 기준)', key: 'label', render: (_, r) => <span style={{ paddingLeft: r.level * 16, fontWeight: r.strong ? 600 : 400 }}>{r.label}</span> },
+        { title: '금액(원)', key: 'amount', align: 'right', width: 160, render: (_, r) => <span style={{ fontWeight: r.strong ? 600 : 400 }}>{r.amount}</span> },
+      ]}
+    />
+  )
+}
+
 function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrite: boolean; synthetic: boolean }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
@@ -291,6 +317,7 @@ function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrit
                 { key: 'by', label: '작성', children: `${dayjs(d.created_at).format('YYYY-MM-DD HH:mm')} · ${d.created_by}` },
               ]}
             />
+            {d.breakdown.items && d.breakdown.items.length > 0 && <QuoteBreakdownTable breakdown={d.breakdown} />}
             {d.notes.length > 0 && <Alert style={{ marginTop: 8 }} type={d.cost_status === 'incomplete' ? 'warning' : 'info'} showIcon title={d.notes[0]} description={d.notes.slice(1).join(' · ') || undefined} />}
             {d.remarks && <Typography.Paragraph style={{ marginTop: 8, marginBottom: 0 }}>비고: {d.remarks}</Typography.Paragraph>}
           </Card>
