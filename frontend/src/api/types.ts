@@ -422,7 +422,7 @@ export interface GeneratedBom {
 
 export interface RuleQuoteLine {
   line_no: number
-  kind: 'material' | 'labor' | 'outsource' | 'indirect'
+  kind: 'material' | 'labor' | 'outsource' | 'indirect' | 'purchase' | 'fabrication' | 'control_panel' | 'transport' | 'admin' | 'profit' | 'option'
   target_code: string
   description: string
   basis_quantity: string | null
@@ -430,12 +430,30 @@ export interface RuleQuoteLine {
   unit_price: string | null
   price_unit: string | null
   amount: string | null
+  // false = 합계에 넣지 않는 줄(추가 옵션)
+  in_total: boolean
   missing: string[]
   notes: string[]
 }
 
+// 견적 구조의 견적별 입력(backend/app/qte_cost.py QuoteInputs). 금액·비율은 Decimal 문자열
+export interface QuoteInputs {
+  transport_amount: string | null
+  admin_percent: string
+  profit_percent: string
+  overhead_base: string
+  overhead_rounding: string
+}
+
 export interface RuleQuote {
   bom_id: number
+  quote_id: number
+  // process_hours = 자재 + 공정 공수 임률 + 외주 + 간접비, quote_structure = 견적서 구조
+  structure: 'process_hours' | 'quote_structure'
+  // 견적 구조에서만 값이 있다
+  inputs: Partial<QuoteInputs>
+  overhead_bases: { code: string; label: string }[]
+  overhead_roundings: { code: string; label: string }[]
   data_source: DataKind
   status: 'complete' | 'incomplete'
   price_date: string

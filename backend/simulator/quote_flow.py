@@ -37,6 +37,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from simulator.cad import VesselSpec, vessel_dxf_bytes
+from simulator.qte_ml import SYNTHETIC_TRANSPORT
 
 SEED = 20261123
 DEFAULT_COUNT = 6
@@ -243,6 +244,14 @@ def make_chain(api: Caller, db: Session, rng: random.Random, number: int, now: d
 
     # 2. BOM → 견적서(견적번호는 서버가 부여)
     _, bom = api.call("POST", f"/qte/cad-files/{file_id}/bom")
+    # 견적 구조면 견적별 입력(가상 운반·설치 금액, 회사 기본 관리비·이윤)을 넣어 다시 계산한다
+    _, cost = api.call("GET", f"/qte/boms/{bom['id']}/quote")
+    if cost["structure"] == "quote_structure":
+        api.call(
+            "PUT",
+            f"/qte/boms/{bom['id']}/quote",
+            {**cost["inputs"], "transport_amount": str(SYNTHETIC_TRANSPORT)},
+        )
     _, document = api.call(
         "POST",
         f"/qte/boms/{bom['id']}/quote-documents",

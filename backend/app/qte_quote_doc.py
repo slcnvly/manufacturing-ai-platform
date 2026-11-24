@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app import business_settings
 from app.config import Settings
-from app.models import GeneratedBom, QuoteDocument, RuleQuote, RuleQuoteLine
+from app.models import GeneratedBom, QuoteDocument, RuleQuoteLine
+from app.qte_bom import latest_quote
 
 INCOMPLETE_NOTE = "원가 불완전: 빠진 입력값 {count}건 — 단가·금액 미확정"
 MAX_NOTES = 20
@@ -50,7 +51,7 @@ def create(
     remarks: str | None,
 ) -> QuoteDocument:
     bom = db.get(GeneratedBom, bom_id)
-    rule = db.scalar(select(RuleQuote).where(RuleQuote.bom_id == bom_id))
+    rule = latest_quote(db, bom_id)  # 가장 최근 계산으로 견적서를 만든다
     if bom is None or rule is None:
         raise QuoteNotFound
     lines = list(

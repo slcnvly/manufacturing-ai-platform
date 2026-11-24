@@ -16,6 +16,7 @@ from app.company import (
     CompanyProfile,
     InspectionType,
     LeadTimeKpi,
+    QuoteOverheadDefaults,
     SampleDocument,
     StandardProcess,
 )
@@ -101,8 +102,20 @@ SAMPLE_DOCUMENTS = (
     ),
 )
 
+# 관리비·이윤 기본값 [가정]: 받은 견적서에서 가장 많이 나온 조합(일반관리비 10%, 기업이윤 5%,
+# 본체 + 운반·설치에 곱하고 만 원 미만 버림). 확정값이 아니며 견적마다 바꿀 수 있다
+# (docs/kyungdong/decisions-for-pm.md 59번).
+OVERHEAD_DEFAULTS = QuoteOverheadDefaults(
+    admin_percent=Decimal(10),
+    profit_percent=Decimal(5),
+    base="body_transport",
+    rounding="floor_10000",
+)
+
 PROFILE = CompanyProfile(
     code="kyungdong",
+    cost_structure="quote_structure",
+    overhead_defaults=OVERHEAD_DEFAULTS,
     display_name="경동글로벌텍",
     standard_processes=STANDARD_PROCESSES,
     form_process_map=FORM_PROCESS_MAP,

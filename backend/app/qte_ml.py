@@ -352,11 +352,14 @@ def _rule_amounts(db: Session, file_ids: list[int]) -> dict[int, Decimal]:
     for file_id, total in db.execute(
         select(GeneratedBom.file_id, RuleQuote.total_amount)
         .join(RuleQuote, RuleQuote.bom_id == GeneratedBom.id)
-        .where(GeneratedBom.file_id.in_(file_ids), RuleQuote.total_amount.is_not(None))
-        .order_by(GeneratedBom.id)
+        .where(GeneratedBom.file_id.in_(file_ids))
+        .order_by(GeneratedBom.id, RuleQuote.id)
     ):
+        # 뒤에 오는 행(최근 BOM의 최근 계산)이 앞의 값을 덮는다. 최근 계산이 불완전하면 "없음"이다.
         if total is not None:
             amounts[file_id] = total
+        else:
+            amounts.pop(file_id, None)
     return amounts
 
 

@@ -984,11 +984,19 @@ class RuleQuote(Base):
     """
 
     __tablename__ = "rule_quotes"
-    __table_args__ = (CheckConstraint("status IN ('complete', 'incomplete')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('complete', 'incomplete')", name="status"),
+        CheckConstraint("structure IN ('process_hours', 'quote_structure')", name="structure"),
+        Index("ix_rule_quotes_bom_id", "bom_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"), unique=True)
+    # 입력을 바꿔 다시 계산하면 새 행을 쌓는다(앞 계산을 지우지 않는다). 최신 = id가 가장 큰 행.
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
     status: Mapped[str] = mapped_column(String(16))
+    # 계산 구조와 그때의 견적 입력(운반·설치 금액, 관리비·이윤 비율·바탕·끝자리 등)
+    structure: Mapped[str] = mapped_column(String(20), server_default="process_hours")
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     price_date: Mapped[date] = mapped_column(Date)
     subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
@@ -998,11 +1006,20 @@ class RuleQuote(Base):
 
 
 class RuleQuoteLine(Base):
-    """규칙 원가 상세(자재·임률·외주·간접비). 금액을 못 구하면 amount NULL + missing."""
+    """규칙 원가 상세. 금액을 못 구하면 amount NULL + missing.
+
+    공정 공수 구조: 자재·임률·외주·간접비.
+    견적 구조: 자재·구매품·제작·제어반·운반설치·관리비·이윤·옵션.
+    옵션 줄은 합계에 넣지 않는다(in_total = false).
+    """
 
     __tablename__ = "rule_quote_lines"
     __table_args__ = (
-        CheckConstraint("kind IN ('material', 'labor', 'outsource', 'indirect')", name="kind"),
+        CheckConstraint(
+            "kind IN ('material', 'labor', 'outsource', 'indirect', 'purchase', 'fabrication', "
+            "'control_panel', 'transport', 'admin', 'profit', 'option')",
+            name="kind",
+        ),
         UniqueConstraint("quote_id", "line_no"),
     )
 
@@ -1018,6 +1035,7 @@ class RuleQuoteLine(Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
     price_unit: Mapped[str | None] = mapped_column(String(50))
     amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    in_total: Mapped[bool] = mapped_column(Boolean, server_default="true")
     missing: Mapped[list[Any]] = mapped_column(JSONB)
     # 계산은 했지만 확인이 필요한 사항(예: 외주 공정 지정 없음)
     notes: Mapped[list[Any]] = mapped_column(JSONB)

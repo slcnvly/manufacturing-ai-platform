@@ -35,6 +35,9 @@ from tests.test_qte_cad import MakeClient
 
 A = "onetouch"
 B = "kyungdong"
+# 공정 대응표는 "공정 공수" 구조의 임률·외주 계산에 쓰인다.
+# 공정 대응을 보는 테스트는 그 구조로 고정한다(견적 구조는 tests/test_qte_cost_structure.py).
+PROCESS_HOURS: dict[str, Any] = {"qte_cost_structure": "process_hours"}
 SECOND_DB_SUFFIX = "_company_b_test"
 
 
@@ -321,7 +324,7 @@ def test_existing_form_data_works_through_process_mapping(
     file_id = ready_drawing(client, test_engine)
     plain = quote(client, make_bom(client, file_id)["id"])  # 대응표 없는 회사(그대로)
     assert plain["status"] == "complete"
-    with override_settings(company=B):
+    with override_settings(company=B, **PROCESS_HOURS):
         bom = make_bom(client, file_id)
         mapped = quote(client, bom["id"])
     assert mapped["status"] == "complete"
@@ -353,7 +356,7 @@ def test_assumed_process_mapping_is_calculated_with_review_note(
     client = admin_client(make_client, test_engine)
     setup_baseline(client, test_engine)
     file_id = ready_drawing(client, test_engine)
-    with override_settings(company=B):
+    with override_settings(company=B, **PROCESS_HOURS):
         assumed = quote(client, make_bom(client, file_id)["id"])
     assert assumed["status"] == "complete" and assumed["total_amount"] is not None
     assert assumed["needs_review"] is True
@@ -364,7 +367,7 @@ def test_assumed_process_mapping_is_calculated_with_review_note(
     ]
     assert assumed["review_notes"] == lines["VP-CUT"]["notes"]
     assert lines["VP-WELD"]["notes"] == []
-    with override_settings(company=B, company_process_map='{"VP-CUT": "004"}'):
+    with override_settings(company=B, **PROCESS_HOURS, company_process_map='{"VP-CUT": "004"}'):
         confirmed = quote(client, make_bom(client, file_id)["id"])
     assert confirmed["needs_review"] is False
 
@@ -376,7 +379,7 @@ def test_unmapped_process_is_missing_input_not_zero(
     client = admin_client(make_client, test_engine)
     setup_baseline(client, test_engine)
     file_id = ready_drawing(client, test_engine)
-    with override_settings(company=B, company_process_map='{"VP-CUT": null}'):
+    with override_settings(company=B, **PROCESS_HOURS, company_process_map='{"VP-CUT": null}'):
         result = quote(client, make_bom(client, file_id)["id"])
     assert result["status"] == "incomplete"
     assert result["total_amount"] is None and result["subtotal_amount"] is None
@@ -398,7 +401,7 @@ def test_process_mapped_to_outsourced_standard_uses_outsource_rate(
     client = admin_client(make_client, test_engine)
     setup_baseline(client, test_engine)
     file_id = ready_drawing(client, test_engine)
-    with override_settings(company=B, company_process_map='{"VP-CUT": "003"}'):
+    with override_settings(company=B, **PROCESS_HOURS, company_process_map='{"VP-CUT": "003"}'):
         result = quote(client, make_bom(client, file_id)["id"])
     rows = [line for line in result["lines"] if line["target_code"] == "VP-CUT"]
     assert [r["kind"] for r in rows] == ["outsource"]

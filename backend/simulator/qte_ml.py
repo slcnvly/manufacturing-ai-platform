@@ -20,6 +20,7 @@ import math
 import random
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -35,6 +36,7 @@ NOISE_SIGMA = 0.04
 MATERIALS = ("SUS304", "SUS304L", "SUS316", "SUS316L")
 THICKNESSES = (4, 5, 6, 8, 10)
 MODEL_CODE = "VM-R1000"  # 가상 기초데이터 양식(simulator/baseline.py)의 모델
+SYNTHETIC_TRANSPORT = Decimal(500_000)  # 가상 운반·설치 금액(견적 구조에서만 쓰인다)
 
 
 class NoBaselineError(RuntimeError):
@@ -71,8 +73,8 @@ def rule_cost(
     db: Session, settings: Settings, user_id: int, number: int, row: dict[str, Any]
 ) -> Decimal | None:
     """가상 도면 한 건의 규칙 원가 합계. 시스템 계산을 그대로 부른다. 계산이 불완전하면 None."""
-    from app.models import CadFeature, CadFile, RuleQuote
-    from app.qte_bom import generate
+    from app.models import CadFeature, CadFile
+    from app.qte_bom import default_inputs, generate, latest_quote
 
     cad_file = CadFile(
         file_name=f"ml-synthetic-{number:05d}.dxf",
@@ -103,8 +105,10 @@ def rule_cost(
             )
         )
     db.flush()
-    bom = generate(db, settings, cad_file, user_id)
-    quote = db.scalar(select(RuleQuote).where(RuleQuote.bom_id == bom.id))
+    # 견적 구조에서는 견적별 입력이 있어야 합계가 나온다(가상 운반·설치 금액 + 회사 기본 비율)
+    inputs = replace(default_inputs(settings), transport_amount=SYNTHETIC_TRANSPORT)
+    bom = generate(db, settings, cad_file, user_id, inputs)
+    quote = latest_quote(db, bom.id)
     if quote is None or quote.status != "complete":
         return None
     return quote.total_amount

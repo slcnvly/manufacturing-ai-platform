@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     # 재질별 밀도(g/cm³, 쉼표 구분 재질=값). 재질 이름은 공백·하이픈을 빼고 대문자로 비교,
     # STS는 SUS와 같게 본다. 목록에 없는 재질은 "밀도 없음"(빠진 입력값)
     qte_material_densities: str = "SUS304=7.93,SUS304L=7.93,SUS316=7.98,SUS316L=7.98,SS400=7.85"
+    # 규칙 원가의 구조. 빈 값이면 회사 프로필의 값을 쓴다(app.company.cost_structure)
+    qte_cost_structure: Literal["", "process_hours", "quote_structure"] = ""
     # 17 단가 유형 코드값(양식 코드목록 "단가 유형")
     qte_rate_type_material: str = "자재(재질·두께)"
     qte_rate_type_labor: str = "임률(공정)"

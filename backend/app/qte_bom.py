@@ -17,6 +17,9 @@ BOM
 - 외주: 외주 공정(설정 QTE_OUTSOURCED_PROCESS_CODES)마다 17 외주 가공 단가(대상 코드 = 공정 코드).
   외주 공정은 임률 대신 외주 가공비로 계산한다. 외주 공정이 없으면 0원 줄("외주 공정 없음").
 - 간접비: 17 간접비율(%) × (자재 + 임률 + 외주 소계).
+- 위는 "공정 공수" 구조다. 회사 설정이 "견적 구조"(app.company.cost_structure)면 간접비 줄 대신
+  운반·설치(견적마다 넣는 금액), 일반관리비, 기업이윤 줄을 만든다(app/qte_cost.py). 소계 = 본체.
+  입력을 바꿔 다시 계산하면 새 행으로 쌓는다(recalculate). 최신 계산 = latest_quote.
 - 빠진 입력값은 0으로 계산하지 않는다. 그 줄은 금액 NULL + 사유, 하나라도 있으면 합계 NULL(불완전).
 - 단가 선택: 기준일에 유효한 행 중 시작일이 가장 늦은 행(docs/decisions.md KD-1 [가정]).
 - 금액 반올림: 줄 금액마다 설정 단위·방식으로 반올림, 합계는 반올림한 줄 금액의 합.
@@ -31,7 +34,14 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.company import process_map, profile_for, resolve_process
+from app.company import (
+    OVERHEAD_BASES,
+    OVERHEAD_ROUNDINGS,
+    cost_structure,
+    process_map,
+    profile_for,
+    resolve_process,
+)
 from app.config import Settings
 from app.models import (
     BomTemplate,
@@ -47,6 +57,7 @@ from app.models import (
     RuleQuote,
     RuleQuoteLine,
 )
+from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
 from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
 
 # Feature 이름 → 산식 변수 이름
@@ -271,8 +282,17 @@ def _bom_line(
     return line
 
 
-def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -> GeneratedBom:
-    """BOM과 규칙 원가를 만들어 저장한다(commit은 호출한 쪽)."""
+def generate(
+    db: Session,
+    settings: Settings,
+    cad_file: CadFile,
+    user_id: int,
+    inputs: QuoteInputs | None = None,
+) -> GeneratedBom:
+    """BOM과 규칙 원가를 만들어 저장한다(commit은 호출한 쪽).
+
+    inputs는 견적 구조에서만 쓴다. 없으면 회사 기본값(운반·설치는 "넣지 않음")으로 계산한다.
+    """
     on = db.execute(select(func.current_date())).scalar_one()
     assert isinstance(on, date)
     variables: dict[str, Decimal | None] = {
@@ -335,7 +355,7 @@ def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -
                 note=line.note,
             )
         )
-    _quote(db, settings, bom, lines, on)
+    _quote(db, settings, bom, lines, on, inputs)
     db.flush()
     return bom
 
@@ -525,11 +545,12 @@ def _outsource_lines(
     return rows
 
 
-def _quote(
-    db: Session, settings: Settings, bom: GeneratedBom, lines: list[_Line], on: date
-) -> None:
-    source = bom.data_source
-    rows: list[dict[str, Any]] = [_material_line(db, settings, line, source, on) for line in lines]
+def _direct_rows(
+    db: Session, settings: Settings, lines: list[_Line], source: str, on: date
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(자재 줄, 임률·외주 줄). 두 구조가 함께 쓴다."""
+    materials = [_material_line(db, settings, line, source, on) for line in lines]
+    rows: list[dict[str, Any]] = []
     process_ids = {line.template_line.main_process_id for line in lines}
     processes = (
         db.scalars(
@@ -554,6 +575,122 @@ def _quote(
         rows += _outsource_lines(
             db, settings, [p for p in mapped if p.process_code in outsourced], source, on
         )
+    return materials, rows
+
+
+def _sum(rows: list[dict[str, Any]]) -> Decimal | None:
+    """줄 금액의 합. 금액 없는 줄이 하나라도 있으면 None(0으로 치지 않는다)."""
+    if any(r.get("amount") is None for r in rows):
+        return None
+    return sum((r["amount"] for r in rows), Decimal(0))
+
+
+def _structured_rows(
+    settings: Settings,
+    inputs: QuoteInputs,
+    materials: list[dict[str, Any]],
+    work: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], Decimal | None]:
+    """견적 구조의 줄과 본체 금액.
+
+    본체 = 자재 + 제작(지금은 임률·외주 줄). 그 뒤에 운반·설치, 관리비, 이윤 줄.
+    """
+    body = _sum(materials + work)
+    transport: dict[str, Any] = {
+        "kind": "transport",
+        "target_code": "-",
+        "description": "운반·설치",
+        "missing": [],
+    }
+    if inputs.transport_amount is None:
+        transport["missing"].append("빠진 입력값: 운반·설치 금액(없으면 0을 넣습니다)")
+    else:
+        transport["amount"] = round_amount(settings, inputs.transport_amount)
+    rows = [*materials, *work, transport]
+    basis = overhead_basis(
+        inputs.overhead_base,
+        body=body,
+        fabrication=_sum(work),
+        transport=transport.get("amount"),
+    )
+    base_label = OVERHEAD_BASES[inputs.overhead_base]
+    for kind, label, percent in (
+        ("admin", "일반관리비", inputs.admin_percent),
+        ("profit", "기업이윤", inputs.profit_percent),
+    ):
+        if percent == 0:  # 비율 0 = 그 줄이 없는 견적
+            continue
+        row: dict[str, Any] = {
+            "kind": kind,
+            "target_code": "-",
+            "description": f"{label} · {OVERHEAD_ROUNDINGS[inputs.overhead_rounding]}",
+            "unit_price": percent,
+            "price_unit": "%",
+            "basis_quantity": basis,
+            "basis_unit": f"원({base_label})",
+            "missing": [],
+        }
+        if basis is None:
+            row["missing"].append(f"곱하는 바탕({base_label})이 불완전해 계산하지 않았습니다.")
+        else:
+            row["amount"] = round_amount(
+                settings, overhead_amount(basis, percent, inputs.overhead_rounding)
+            )
+        rows.append(row)
+    return rows, body
+
+
+def default_inputs(settings: Settings) -> QuoteInputs:
+    return QuoteInputs.defaults(profile_for(settings).overhead_defaults)
+
+
+def latest_quote(db: Session, bom_id: int) -> RuleQuote | None:
+    """그 BOM의 가장 최근 원가 계산."""
+    return db.scalars(
+        select(RuleQuote).where(RuleQuote.bom_id == bom_id).order_by(RuleQuote.id.desc()).limit(1)
+    ).first()
+
+
+def recalculate(
+    db: Session, settings: Settings, bom: GeneratedBom, inputs: QuoteInputs
+) -> RuleQuote:
+    """저장된 BOM 줄로 원가를 다시 계산해 새 행으로 쌓는다(앞 계산은 그대로 둔다)."""
+    on = db.execute(select(func.current_date())).scalar_one()
+    assert isinstance(on, date)
+    rows = db.execute(
+        select(GeneratedBomLine, BomTemplateLine, Item)
+        .join(BomTemplateLine, BomTemplateLine.id == GeneratedBomLine.template_line_id)
+        .join(Item, Item.id == GeneratedBomLine.item_id)
+        .where(GeneratedBomLine.bom_id == bom.id)
+        .order_by(GeneratedBomLine.line_no)
+    ).all()
+    lines = [
+        _Line(template_line, item, quantity=line.quantity, weight=line.weight_kg)
+        for line, template_line, item in rows
+    ]
+    return _quote(db, settings, bom, lines, on, inputs)
+
+
+def _quote(
+    db: Session,
+    settings: Settings,
+    bom: GeneratedBom,
+    lines: list[_Line],
+    on: date,
+    inputs: QuoteInputs | None = None,
+) -> RuleQuote:
+    source = bom.data_source
+    structure = cost_structure(settings)
+    materials, work = _direct_rows(db, settings, lines, source, on)
+    rows = materials + work
+    used_inputs: dict[str, Any] = {}
+    if structure == "quote_structure":
+        inputs = inputs or default_inputs(settings)
+        used_inputs = inputs.as_json()
+        subtotal = _sum(rows) if rows else None
+        if lines:
+            rows, subtotal = _structured_rows(settings, inputs, materials, work)
+        return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
     if lines:
@@ -576,13 +713,30 @@ def _quote(
             else:
                 out["amount"] = round_amount(settings, subtotal * rate.unit_price / Decimal(100))
             rows.append(out)
-    complete = bool(rows) and all(r.get("amount") is not None for r in rows)
+    return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
+
+
+def _save_quote(
+    db: Session,
+    settings: Settings,
+    bom: GeneratedBom,
+    on: date,
+    structure: str,
+    inputs: dict[str, Any],
+    rows: list[dict[str, Any]],
+    subtotal: Decimal | None,
+) -> RuleQuote:
+    """합계는 합계에 넣는 줄(in_total)만 더한다. 그 줄 가운데 금액 없는 줄이 있으면 불완전."""
+    counted = [r for r in rows if r.get("in_total", True)]
+    complete = bool(counted) and all(r.get("amount") is not None for r in counted)
     quote = RuleQuote(
         bom_id=bom.id,
         status="complete" if complete else "incomplete",
         price_date=on,
+        structure=structure,
+        inputs=inputs,
         subtotal_amount=subtotal,
-        total_amount=sum((r["amount"] for r in rows), Decimal(0)) if complete else None,
+        total_amount=sum((r["amount"] for r in counted), Decimal(0)) if complete else None,
         settings_snapshot=settings_snapshot(settings),
     )
     db.add(quote)
@@ -601,14 +755,17 @@ def _quote(
                 unit_price=row.get("unit_price"),
                 price_unit=row.get("price_unit"),
                 amount=row.get("amount"),
+                in_total=row.get("in_total", True),
                 missing=row["missing"],
                 notes=row.get("notes", []),
             )
         )
+    return quote
 
 
 def settings_snapshot(settings: Settings) -> dict[str, Any]:
     return {
+        "cost_structure": cost_structure(settings),
         "amount_quantum": str(settings.qte_amount_quantum),
         "amount_rounding": settings.qte_amount_rounding,
         "labor_hours_per_day": str(settings.qte_labor_hours_per_day),
