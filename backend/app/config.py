@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     qte_material_densities: str = "SUS304=7.93,SUS304L=7.93,SUS316=7.98,SUS316L=7.98,SS400=7.85"
     # 규칙 원가의 구조. 빈 값이면 회사 프로필의 값을 쓴다(app.company.cost_structure)
     qte_cost_structure: Literal["", "process_hours", "quote_structure"] = ""
+    # 견적 구조에서 구매품으로 세는 자재: 자재 형태(양식 05)가 이 말로 시작하는 품목
+    qte_purchase_form_prefix: str = "구매품"
     # 17 단가 유형 코드값(양식 코드목록 "단가 유형")
     qte_rate_type_material: str = "자재(재질·두께)"
     qte_rate_type_labor: str = "임률(공정)"

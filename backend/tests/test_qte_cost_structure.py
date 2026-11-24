@@ -12,7 +12,7 @@ from sqlalchemy import Engine, text
 
 from app.company import QuoteOverheadDefaults
 from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
-from tests.helpers import CSRF, audit_rows
+from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline
 from tests.test_qte_cad import MakeClient
@@ -246,3 +246,97 @@ def test_company_profile_selects_structure(make_client: MakeClient, test_engine:
     assert cost_structure(settings) == load_profile(settings.company).cost_structure
     forced = settings.model_copy(update={"qte_cost_structure": "quote_structure"})
     assert cost_structure(forced) == "quote_structure"
+
+
+# ---------------------------------------------------------------- 구매품, "장" 단위 단가
+
+PLATE = "SUS316L-PL-6T"  # 가상 판재(표준 BOM의 단위는 "장")
+MOTOR = "VG-MOTOR-5K"  # 가상 구매품(자재 형태 "구매품(…)", 단위 EA)
+
+
+def _set_rate(engine: Engine, target: str, price: int, unit: str) -> None:
+    execute(
+        engine,
+        "UPDATE quote_rates SET unit_price = :price, price_unit = :unit "
+        "WHERE target_code = :target",
+        target=target,
+        price=price,
+        unit=unit,
+    )
+
+
+def _line(quote: dict[str, Any], target: str) -> list[dict[str, Any]]:
+    return [line for line in quote["lines"] if line["target_code"] == target]
+
+
+def test_purchase_items_are_counted_separately_in_quote_structure(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 견적 구조에서는 구매품을 자재와 따로 센다. 공정 공수 구조에서는 자재 줄 그대로다."""
+    client = admin_client(make_client, test_engine)
+    setup_baseline(client, test_engine)
+    file_id = ready_drawing(client, test_engine)
+    plain = _quote(client, make_bom(client, file_id)["id"])
+    assert [line["kind"] for line in _line(plain, MOTOR)] == ["material"]
+    with override_settings(**STRUCTURED):
+        structured = _quote(client, make_bom(client, file_id)["id"])
+    motor = _line(structured, MOTOR)[0]
+    assert motor["kind"] == "purchase" and motor["amount"] == _line(plain, MOTOR)[0]["amount"]
+    assert {line["kind"] for line in _line(structured, PLATE)} == {"material"}
+    # 본체에는 구매품도 들어 있다
+    direct = [
+        line for line in structured["lines"] if line["kind"] in ("material", "purchase", "labor")
+    ]
+    assert Decimal(structured["subtotal_amount"]) >= sum(Decimal(line["amount"]) for line in direct)
+
+
+def test_sheet_unit_price_is_quantity_times_price(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 단가 단위가 원/장이면 장 수 × 단가다(kg당으로 바꾸지 않는다). "매"는 "장"과 같다."""
+    with override_settings(**STRUCTURED):
+        client = admin_client(make_client, test_engine)
+        setup_baseline(client, test_engine)
+        file_id = ready_drawing(client, test_engine)
+        for unit in ("원/장", "원/매"):
+            _set_rate(test_engine, PLATE, 477_000, unit)
+            bom = make_bom(client, file_id)
+            sheets = {line["part"]: Decimal(line["quantity"]) for line in bom["lines"]}
+            lines = _line(_quote(client, bom["id"]), PLATE)
+            assert len(lines) == 2
+            for line in lines:
+                part = line["description"].split(" · ")[0]
+                assert (
+                    line["basis_unit"] == "장" and Decimal(line["basis_quantity"]) == sheets[part]
+                )
+                assert Decimal(line["amount"]) == sheets[part] * 477_000
+
+
+def test_price_unit_that_does_not_match_bom_unit_is_missing(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03 실패 경로: 단가 단위가 표준 BOM 단위와 다르면 0으로 치지 않고 빠진 입력값이다."""
+    with override_settings(**STRUCTURED):
+        client = admin_client(make_client, test_engine)
+        setup_baseline(client, test_engine)
+        _set_rate(test_engine, MOTOR, 2_800_000, "원/장")  # 구매품의 단위는 EA다
+        bom = make_bom(client, ready_drawing(client, test_engine))
+        response = _recalculate(client, bom["id"])
+        quote = response.json()
+        motor = _line(quote, MOTOR)[0]
+        assert motor["amount"] is None and "단가 단위(원/장)" in motor["missing"][0]
+        assert quote["status"] == "incomplete" and quote["total_amount"] is None
+        assert quote["subtotal_amount"] is None  # 본체도 불완전
+        admin = _by_kind(quote, "admin")[0]
+        assert admin["amount"] is None and "불완전" in admin["missing"][0]
+
+
+def test_unit_synonym_ea_and_gae(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-03: 단가 단위 "원/개"는 표준 BOM 단위 EA와 같은 단위로 본다."""
+    with override_settings(**STRUCTURED):
+        client = admin_client(make_client, test_engine)
+        setup_baseline(client, test_engine)
+        _set_rate(test_engine, MOTOR, 2_800_000, "원/개")
+        bom = make_bom(client, ready_drawing(client, test_engine))
+        motor = _line(_quote(client, bom["id"]), MOTOR)[0]
+        assert motor["amount"] == "2800000" and motor["missing"] == []

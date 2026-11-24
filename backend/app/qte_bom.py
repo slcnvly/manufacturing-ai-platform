@@ -363,12 +363,38 @@ def generate(
 # ---------------------------------------------------------------- 원가
 
 
+# 같은 단위의 다른 표기(단가 단위와 표준 BOM 단위를 견줄 때만 쓴다)
+UNIT_SYNONYMS = {"개": "ea", "매": "장"}
+
+
+def unit_key(unit: str) -> str:
+    key = unit.strip().lower()
+    return UNIT_SYNONYMS.get(key, key)
+
+
+def is_purchase(settings: Settings, item: Item) -> bool:
+    """구매품(모터·밸브처럼 사 오는 것)인가: 자재 형태가 설정한 말로 시작한다."""
+    prefix = settings.qte_purchase_form_prefix
+    return bool(prefix) and (item.material_form or "").strip().startswith(prefix)
+
+
 def _material_line(
-    db: Session, settings: Settings, line: _Line, data_source: str, on: date
+    db: Session,
+    settings: Settings,
+    line: _Line,
+    data_source: str,
+    on: date,
+    structure: str = "process_hours",
 ) -> dict[str, Any]:
+    """자재 줄. 견적 구조에서는 구매품을 따로 센다(kind = purchase, 본체의 구매품비).
+
+    단가 단위가 원/kg이면 중량 × 단가, 원/<표준 BOM 단위>(장·m·EA …)면 수량 × 단가다.
+    "장" 단가를 kg당으로 바꾸지 않는다(장 수는 표준 BOM의 수량 산식이 낸다).
+    """
     code = line.item.item_code
+    purchase = structure == "quote_structure" and is_purchase(settings, line.item)
     out: dict[str, Any] = {
-        "kind": "material",
+        "kind": "purchase" if purchase else "material",
         "target_code": code,
         "description": f"{line.template_line.part} · {line.item.item_name}"[:200],
         "missing": [],
@@ -385,7 +411,7 @@ def _material_line(
         out.update(basis_quantity=line.weight, basis_unit="kg")
         if line.weight is None:
             out["missing"].append("빠진 입력값: 중량(부피 산식·밀도)")
-    elif per is not None and per == line.template_line.unit.strip().lower():
+    elif per is not None and unit_key(per) == unit_key(line.template_line.unit):
         out.update(basis_quantity=line.quantity, basis_unit=line.template_line.unit)
         if line.quantity is None:
             out["missing"].append("빠진 입력값: 수량")
@@ -549,7 +575,8 @@ def _direct_rows(
     db: Session, settings: Settings, lines: list[_Line], source: str, on: date
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """(자재 줄, 임률·외주 줄). 두 구조가 함께 쓴다."""
-    materials = [_material_line(db, settings, line, source, on) for line in lines]
+    structure = cost_structure(settings)
+    materials = [_material_line(db, settings, line, source, on, structure) for line in lines]
     rows: list[dict[str, Any]] = []
     process_ids = {line.template_line.main_process_id for line in lines}
     processes = (
