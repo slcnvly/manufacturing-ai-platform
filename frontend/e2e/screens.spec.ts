@@ -672,7 +672,13 @@ test.describe('관리자', () => {
     await dialog.getByLabel('금액(원)').fill('123000')
     await dialog.getByRole('button', { name: '저장' }).click()
     await expect(row(page, code)).toContainText('123,000원')
+    // 작업량 기준 탭: 가상 기준이 보이고, 원가 계산에는 제작 줄(인원 × 일수)이 있다
+    await page.getByRole('tab', { name: '작업량 기준' }).click()
+    await expect(page.getByText('가상 데이터: 지어낸 작업량 기준입니다.')).toBeVisible()
+    await expect(page.getByText('가상 용접·조립 (VW-WELD)').first()).toBeVisible()
     await page.getByRole('tab', { name: '원가 계산' }).click()
+    await expect(page.getByRole('cell', { name: '제작', exact: true }).first()).toBeVisible()
+    await expect(page.getByText(/제작 · 가상 용접·조립 · 2명 × \d+(\.\d+)?일/)).toBeVisible()
     const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
     await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
     await expect(quote).toContainText('금액(원)')

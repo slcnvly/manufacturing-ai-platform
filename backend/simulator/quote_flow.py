@@ -169,11 +169,17 @@ def ensure_options(api: Caller) -> dict[str, int]:
 
     코드 → id를 돌려준다(견적 구조가 아니면 빈 값).
     """
-    from simulator.qte import SYNTHETIC_OPTIONS
+    from simulator.qte import SYNTHETIC_OPTIONS, SYNTHETIC_WORK_STANDARDS
 
     _, listing = api.call("GET", "/qte/option-prices")
     if not listing["enabled"]:
         return {}
+    # 가상 제작 작업량 기준도 함께 넣는다(없는 작업 종류의 줄만)
+    _, standards = api.call("GET", "/qte/work-standards")
+    present = {item["work_type_code"] for item in standards["items"]}
+    for standard in SYNTHETIC_WORK_STANDARDS:
+        if standard["work_type_code"] not in present:
+            api.call("POST", "/qte/work-standards", standard)
     ids = {item["code"]: item["id"] for item in listing["items"]}
     for option in SYNTHETIC_OPTIONS:
         if option["code"] not in ids:

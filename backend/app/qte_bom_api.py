@@ -39,9 +39,16 @@ from app.models import (
     User,
 )
 from app.permissions import can_view_prices, require_permission
-from app.qte_bom import ConfigError, generate, latest_quote, recalculate, validate_formula
+from app.qte_bom import (
+    ConfigError,
+    generate,
+    latest_quote,
+    recalculate,
+    validate_formula,
+    work_standards,
+)
 from app.qte_cad import FILE_NOT_FOUND, _detail
-from app.qte_cost import QuoteInputs
+from app.qte_cost import QuoteInputs, WorkInput
 from app.qte_formula import FormulaError
 
 router = APIRouter(prefix="/qte", tags=["qte"])
@@ -52,6 +59,7 @@ PRICE_FORBIDDEN = "단가·원가는 관리자·생산·견적 역할만 볼 수
 CONFIG_ERROR = "BOM·원가 설정값 형식이 올바르지 않습니다. 관리자에게 문의하세요."
 NOT_QUOTE_STRUCTURE = "이 환경의 원가 계산은 견적별 입력(운반·설치, 관리비·이윤)을 쓰지 않습니다."
 MAX_AMOUNT = Decimal("1000000000000")
+BAD_WORK = "작업 종류 가운데 작업량 기준에 없는 것, 또는 두 번 넣은 것이 있습니다."
 BAD_SELECTION = "고른 옵션·제어반 가운데 없거나 쓰지 않는 것, 또는 두 번 고른 것이 있습니다."
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
@@ -125,6 +133,14 @@ class SelectionIn(BaseModel):
     quantity: Decimal = Field(default=Decimal(1), gt=0, le=100_000)
 
 
+class WorkIn(BaseModel):
+    """제작 작업 한 줄: 작업 종류(작업량 기준의 코드), 인원, 일수."""
+
+    work_type_code: str = Field(min_length=1, max_length=50)
+    persons: Decimal = Field(ge=0, le=1000)
+    days: Decimal = Field(ge=0, le=10_000)
+
+
 class QuoteInputsIn(BaseModel):
     """견적 구조의 견적별 입력. 금액·비율은 Decimal(문자열로 보내도 된다)."""
 
@@ -134,6 +150,8 @@ class QuoteInputsIn(BaseModel):
     overhead_base: OverheadBase
     overhead_rounding: OverheadRounding
     selections: list[SelectionIn] = Field(default_factory=list, max_length=50)
+    # 제작 작업량. 보내지 않으면(null) 작업량 기준의 제안값으로 계산한다
+    work: list[WorkIn] | None = Field(default=None, max_length=50)
 
 
 class ChoiceOut(BaseModel):
@@ -340,7 +358,15 @@ def recalculate_quote(
         overhead_base=body.overhead_base,
         overhead_rounding=body.overhead_rounding,
         selections=tuple((s.option_id, s.quantity) for s in body.selections),
+        work=None
+        if body.work is None
+        else tuple(WorkInput(w.work_type_code, w.persons, w.days) for w in body.work),
     )
+    if body.work is not None:
+        codes = [w.work_type_code for w in body.work]
+        known = {s.work_type_code for s in work_standards(db, bom.data_source, active_only=False)}
+        if len(set(codes)) != len(codes) or set(codes) - known:
+            raise HTTPException(status_code=422, detail=BAD_WORK)
     chosen = [s.option_id for s in body.selections]
     usable = set(
         db.scalars(

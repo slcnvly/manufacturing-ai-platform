@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 
 from app.company import QuoteOverheadDefaults
 from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
+from simulator.qte import SYNTHETIC_WORK_STANDARDS
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline
@@ -81,10 +82,19 @@ def test_quote_inputs_defaults_leave_transport_empty() -> None:
     inputs = QuoteInputs.defaults(
         QuoteOverheadDefaults(Decimal(10), Decimal(5), "body_transport", "floor_10000")
     )
-    assert inputs.as_json() == {**INPUTS, "transport_amount": None, "selections": []}
+    expected = {**INPUTS, "transport_amount": None, "selections": [], "work": None}
+    assert inputs.as_json() == expected
 
 
 # ---------------------------------------------------------------- API
+
+
+def setup_structured(client: TestClient, engine: Engine) -> None:
+    """가상 기초데이터 + 가상 제작 작업량 기준(견적 구조의 제작비가 계산되게)."""
+    setup_baseline(client, engine)
+    for standard in SYNTHETIC_WORK_STANDARDS:
+        response = client.post("/qte/work-standards", json=standard, headers=CSRF)
+        assert response.status_code == 201, response.text
 
 
 def _count(engine: Engine) -> int:
@@ -114,7 +124,7 @@ def test_structured_quote_needs_transport_then_recalculates(
     """QTE-03: 운반·설치를 넣기 전에는 불완전(0으로 치지 않음), 넣으면 관리비·이윤·합계가 나온다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         first = _quote(client, bom["id"])
         assert first["structure"] == "quote_structure"
@@ -137,7 +147,8 @@ def test_structured_quote_needs_transport_then_recalculates(
         assert Decimal(_by_kind(second, "admin")[0]["amount"]) == admin
         assert Decimal(_by_kind(second, "profit")[0]["amount"]) == profit
         assert Decimal(second["total_amount"]) == basis + admin + profit
-        assert second["inputs"] == {**INPUTS, "selections": []}
+        assert {name: second["inputs"][name] for name in INPUTS} == INPUTS
+        assert second["inputs"]["selections"] == []
         assert {c["code"] for c in second["overhead_bases"]} == {
             "body",
             "body_transport",
@@ -156,7 +167,7 @@ def test_structured_quote_zero_transport_and_zero_rates(
     """QTE-03: 운반·설치 0원은 "없음"으로 계산하고, 비율 0인 관리비·이윤은 줄을 만들지 않는다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         response = _recalculate(
             client, bom["id"], transport_amount="0", profit_percent="0", overhead_base="body"
@@ -175,7 +186,7 @@ def test_quote_document_uses_latest_calculation(
     """QTE-03: 견적서는 가장 최근 계산의 합계로 만든다(다시 계산 전에는 금액 미확정)."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         url = f"/qte/boms/{bom['id']}/quote-documents"
         before = client.post(url, json={"quantity": 1}, headers=CSRF).json()
@@ -202,7 +213,7 @@ def test_recalculate_rejects_bad_inputs(
     """QTE-03 실패 경로: 음수 금액, 범위 밖 비율, 없는 바탕·끝자리 값은 422. 계산을 쌓지 않는다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         assert _recalculate(client, bom["id"], **changes).status_code == 422
         assert _count(test_engine) == 1
@@ -214,7 +225,7 @@ def test_recalculate_permissions_and_missing_bom(
     """QTE-03 실패 경로: 금액 권한이 없는 역할은 403, 없는 BOM은 404."""
     with override_settings(**STRUCTURED):
         admin = admin_client(make_client, test_engine)
-        setup_baseline(admin, test_engine)
+        setup_structured(admin, test_engine)
         bom = make_bom(admin, ready_drawing(admin, test_engine))
         assert _recalculate(admin, 999_999).status_code == 404
         viewer = role_client(make_client, test_engine, "viewer1", "viewer")
@@ -228,7 +239,7 @@ def test_recalculate_permissions_and_missing_bom(
 def test_process_hours_structure_is_unchanged(make_client: MakeClient, test_engine: Engine) -> None:
     """QTE-03: 공정 공수 구조(회사 설정)는 그대로다 — 간접비 줄이 있고 견적별 입력을 받지 않는다."""
     client = admin_client(make_client, test_engine)
-    setup_baseline(client, test_engine)
+    setup_structured(client, test_engine)
     bom = make_bom(client, ready_drawing(client, test_engine))
     quote = _quote(client, bom["id"])
     assert quote["structure"] == "process_hours" and quote["inputs"] == {}
@@ -274,7 +285,7 @@ def test_purchase_items_are_counted_separately_in_quote_structure(
 ) -> None:
     """QTE-03: 견적 구조에서는 구매품을 자재와 따로 센다. 공정 공수 구조에서는 자재 줄 그대로다."""
     client = admin_client(make_client, test_engine)
-    setup_baseline(client, test_engine)
+    setup_structured(client, test_engine)
     file_id = ready_drawing(client, test_engine)
     plain = _quote(client, make_bom(client, file_id)["id"])
     assert [line["kind"] for line in _line(plain, MOTOR)] == ["material"]
@@ -285,7 +296,9 @@ def test_purchase_items_are_counted_separately_in_quote_structure(
     assert {line["kind"] for line in _line(structured, PLATE)} == {"material"}
     # 본체에는 구매품도 들어 있다
     direct = [
-        line for line in structured["lines"] if line["kind"] in ("material", "purchase", "labor")
+        line
+        for line in structured["lines"]
+        if line["kind"] in ("material", "purchase", "fabrication")
     ]
     assert Decimal(structured["subtotal_amount"]) >= sum(Decimal(line["amount"]) for line in direct)
 
@@ -296,7 +309,7 @@ def test_sheet_unit_price_is_quantity_times_price(
     """QTE-03: 단가 단위가 원/장이면 장 수 × 단가다(kg당으로 바꾸지 않는다). "매"는 "장"과 같다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         file_id = ready_drawing(client, test_engine)
         for unit in ("원/장", "원/매"):
             _set_rate(test_engine, PLATE, 477_000, unit)
@@ -318,7 +331,7 @@ def test_price_unit_that_does_not_match_bom_unit_is_missing(
     """QTE-03 실패 경로: 단가 단위가 표준 BOM 단위와 다르면 0으로 치지 않고 빠진 입력값이다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         _set_rate(test_engine, MOTOR, 2_800_000, "원/장")  # 구매품의 단위는 EA다
         bom = make_bom(client, ready_drawing(client, test_engine))
         response = _recalculate(client, bom["id"])
@@ -335,7 +348,7 @@ def test_unit_synonym_ea_and_gae(make_client: MakeClient, test_engine: Engine) -
     """QTE-03: 단가 단위 "원/개"는 표준 BOM 단위 EA와 같은 단위로 본다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         _set_rate(test_engine, MOTOR, 2_800_000, "원/개")
         bom = make_bom(client, ready_drawing(client, test_engine))
         motor = _line(_quote(client, bom["id"]), MOTOR)[0]

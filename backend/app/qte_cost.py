@@ -21,6 +21,15 @@ _ROUNDING: dict[str, tuple[Decimal, str]] = {
 
 
 @dataclass(frozen=True)
+class WorkInput:
+    """제작 작업 한 줄: 작업 종류, 인원, 일수. 제작비 = 인원 × 일수 × 1인 1일 단가."""
+
+    work_type_code: str
+    persons: Decimal
+    days: Decimal
+
+
+@dataclass(frozen=True)
 class QuoteInputs:
     """원가 계산 한 번에 쓴 견적별 입력. 계산 결과(rule_quotes.inputs)에 그대로 남긴다."""
 
@@ -32,6 +41,8 @@ class QuoteInputs:
     overhead_rounding: OverheadRounding
     # 고른 옵션·제어반·부속: (가격 기준 id, 수량). 수량은 "수량 × 단가" 방식에서만 쓴다.
     selections: tuple[tuple[int, Decimal], ...] = ()
+    # 제작 작업량. None = 넣지 않음(작업량 기준의 제안값으로 계산한다), 값이 있으면 그 값만 쓴다.
+    work: tuple[WorkInput, ...] | None = None
 
     @classmethod
     def defaults(cls, company: QuoteOverheadDefaults) -> "QuoteInputs":
@@ -53,6 +64,16 @@ class QuoteInputs:
             "selections": [
                 {"option_id": option_id, "quantity": _text(quantity)}
                 for option_id, quantity in self.selections
+            ],
+            "work": None
+            if self.work is None
+            else [
+                {
+                    "work_type_code": w.work_type_code,
+                    "persons": _text(w.persons),
+                    "days": _text(w.days),
+                }
+                for w in self.work
             ],
         }
 

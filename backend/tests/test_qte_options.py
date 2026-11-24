@@ -14,7 +14,7 @@ from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline
 from tests.test_qte_cad import MakeClient
-from tests.test_qte_cost_structure import INPUTS, STRUCTURED, _by_kind
+from tests.test_qte_cost_structure import INPUTS, STRUCTURED, _by_kind, setup_structured
 
 PANEL = {
     "code": "VO-CP-STD",
@@ -132,7 +132,7 @@ def test_selected_options_in_structured_quote(make_client: MakeClient, test_engi
     """QTE-03: 제어반·부속은 본체에 더하고, 추가 옵션은 합계에 넣지 않고 따로 보여 준다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         made = Decimal(client.get(f"/qte/boms/{bom['id']}/quote").json()["subtotal_amount"])
         ids = {o["code"]: _create(client, o)["id"] for o in (PANEL, AGITATOR, LOADCELL, UPGRADE)}
@@ -169,7 +169,7 @@ def test_selection_of_missing_inactive_or_duplicate_option_is_rejected(
     """QTE-03 실패 경로: 없는·쓰지 않는·두 번 고른 가격 기준은 422이고 계산을 쌓지 않는다."""
     with override_settings(**STRUCTURED):
         client = admin_client(make_client, test_engine)
-        setup_baseline(client, test_engine)
+        setup_structured(client, test_engine)
         bom = make_bom(client, ready_drawing(client, test_engine))
         panel = _create(client, PANEL)
         off = _create(client, {**AGITATOR, "is_active": False})

@@ -445,6 +445,32 @@ export interface QuoteInputs {
   overhead_rounding: string
   // 고른 옵션·제어반·부속(가격 기준 id, 수량)
   selections?: { option_id: number; quantity: string }[]
+  // 제작 작업량(작업 종류, 인원, 일수). null로 보내면 작업량 기준의 제안값으로 계산한다
+  work?: { work_type_code: string; persons: string; days: string }[] | null
+  // 서버가 알려 주는 값: 이 계산의 작업량이 기준 제안값인가, 넣은 값인가
+  work_source?: 'suggested' | 'entered'
+}
+
+// QTE-03 제작 작업량 기준(backend/app/qte_work_api.py)
+export interface QuoteWorkStandard {
+  id: number
+  work_type_code: string
+  work_type_name: string
+  product_family: string | null
+  size_min: string | null
+  size_max: string | null
+  persons: string
+  days: string
+  rate_code: string
+  sort_order: number
+  is_active: boolean
+  data_source: DataKind
+  updated_at: string
+}
+
+export interface QuoteWorkStandardList {
+  enabled: boolean
+  items: QuoteWorkStandard[]
 }
 
 // QTE-03 옵션·제어반 가격 기준(backend/app/qte_options_api.py)

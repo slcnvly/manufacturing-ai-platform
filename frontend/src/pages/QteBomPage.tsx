@@ -14,7 +14,8 @@ import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 import { QteOptionPricesTab } from './QteOptionPricesTab'
-import { useOptionPrices } from './qteOptionPrices'
+import { QteWorkStandardsTab } from './QteWorkStandardsTab'
+import { useOptionPrices, useWorkStandards } from './qteOptionPrices'
 
 const BOM_KEY = ['qte', 'bom'] as const
 
@@ -311,6 +312,8 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
   const optionChoices = (optionPrices.data?.items ?? [])
     .filter((o) => o.is_active || chosen.has(o.id))
     .map((o) => ({ value: o.id, label: `${optionPrices.data?.categories.find((c) => c.code === o.category)?.label ?? ''} · ${o.name}`, disabled: !o.is_active }))
+  const workStandards = useWorkStandards()
+  const workChoices = [...new Map((workStandards.data?.items ?? []).map((s) => [s.work_type_code, s.work_type_name])).entries()].map(([value, label]) => ({ value, label }))
   const save = useMutation({
     mutationFn: (body: QuoteInputs) => apiFetch<RuleQuote>(`/qte/boms/${quote.bom_id}/quote`, { method: 'PUT', body }),
     onSuccess: (body) => {
@@ -319,6 +322,20 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
     },
     onError: (e) => message.error(errorMessage(e)),
   })
+  // 작업량을 고치지 않았고 지금 값이 기준 제안값이면 작업량을 보내지 않는다(서버가 다시 제안값으로 계산).
+  const submit = (v: QuoteInputs, useSuggestion: boolean) =>
+    save.mutate({
+      transport_amount: v.transport_amount === null || v.transport_amount === undefined ? null : String(v.transport_amount),
+      admin_percent: String(v.admin_percent),
+      profit_percent: String(v.profit_percent),
+      overhead_base: v.overhead_base,
+      overhead_rounding: v.overhead_rounding,
+      selections: (v.selections ?? []).filter((s) => s && s.option_id).map((s) => ({ option_id: s.option_id, quantity: String(s.quantity ?? 1) })),
+      work:
+        useSuggestion || (quote.inputs.work_source === 'suggested' && !form.isFieldTouched('work'))
+          ? null
+          : (v.work ?? []).map((w) => ({ work_type_code: w.work_type_code, persons: String(w.persons), days: String(w.days) })),
+    })
   return (
     <Card size="small" type="inner" title="견적별 입력">
       <Form
@@ -326,15 +343,7 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
         layout="inline"
         key={quote.quote_id}
         initialValues={quote.inputs}
-        onFinish={(v) =>
-          save.mutate({
-            ...v,
-            transport_amount: v.transport_amount === null || v.transport_amount === undefined ? null : String(v.transport_amount),
-            admin_percent: String(v.admin_percent),
-            profit_percent: String(v.profit_percent),
-            selections: (v.selections ?? []).filter((s) => s && s.option_id).map((s) => ({ option_id: s.option_id, quantity: String(s.quantity ?? 1) })),
-          })
-        }
+        onFinish={(v) => submit(v, false)}
         style={{ rowGap: 8 }}
       >
         <Form.Item name="transport_amount" label="운반·설치(원)" tooltip="없으면 0을 넣습니다. 비워 두면 합계를 계산하지 않습니다.">
@@ -352,6 +361,43 @@ function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
         <Form.Item name="overhead_rounding" label="끝자리" rules={[{ required: true }]}>
           <Select style={{ width: 150 }} options={quote.overhead_roundings.map((c) => ({ value: c.code, label: c.label }))} />
         </Form.Item>
+        <div style={{ flexBasis: '100%' }}>
+          <Typography.Text type="secondary">
+            제작 작업량(인원 × 일수){quote.inputs.work_source === 'suggested' ? ' — 지금 값은 작업량 기준의 제안값입니다. 고치면 넣은 값으로 계산합니다.' : ' — 넣은 값으로 계산했습니다.'}
+          </Typography.Text>
+          <Form.List name="work">
+            {(fields, { add, remove }) => (
+              <Flex vertical gap={6} style={{ marginTop: 6 }}>
+                {fields.map((field) => (
+                  <Space key={field.key} align="baseline">
+                    <Form.Item name={[field.name, 'work_type_code']} rules={[{ required: true, message: '고르세요' }]} style={{ marginBottom: 0 }}>
+                      <Select aria-label="작업 종류" placeholder="작업 종류" style={{ width: 220 }} options={workChoices} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'persons']} rules={[{ required: true, message: '인원' }]} style={{ marginBottom: 0 }}>
+                      <InputNumber<string> stringMode min="0" aria-label="인원" suffix="명" style={{ width: 100 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'days']} rules={[{ required: true, message: '일수' }]} style={{ marginBottom: 0 }}>
+                      <InputNumber<string> stringMode min="0" aria-label="일수" suffix="일" style={{ width: 100 }} />
+                    </Form.Item>
+                    <Button size="small" onClick={() => remove(field.name)}>
+                      빼기
+                    </Button>
+                  </Space>
+                ))}
+                <Space>
+                  <Button onClick={() => add({ persons: '1', days: '1' })} disabled={workChoices.length === 0}>
+                    작업 추가
+                  </Button>
+                  {quote.inputs.work_source === 'entered' && (
+                    <Button onClick={() => submit(form.getFieldsValue(true) as QuoteInputs, true)} loading={save.isPending}>
+                      기준 제안값으로 되돌려 계산
+                    </Button>
+                  )}
+                </Space>
+              </Flex>
+            )}
+          </Form.List>
+        </div>
         <div style={{ flexBasis: '100%' }}>
           <Form.List name="selections">
             {(fields, { add, remove }) => (
@@ -495,6 +541,7 @@ export function QteCostPage() {
           items={[
             { key: 'cost', label: '원가 계산', children: costTab },
             { key: 'options', label: '옵션·제어반 가격', children: <QteOptionPricesTab canWrite={me.permissions.QTE === 'write'} /> },
+            { key: 'work', label: '작업량 기준', children: <QteWorkStandardsTab canWrite={me.permissions.QTE === 'write'} /> },
           ]}
         />
       ) : (

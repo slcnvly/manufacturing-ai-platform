@@ -17,8 +17,10 @@ BOM
 - 외주: 외주 공정(설정 QTE_OUTSOURCED_PROCESS_CODES)마다 17 외주 가공 단가(대상 코드 = 공정 코드).
   외주 공정은 임률 대신 외주 가공비로 계산한다. 외주 공정이 없으면 0원 줄("외주 공정 없음").
 - 간접비: 17 간접비율(%) × (자재 + 임률 + 외주 소계).
-- 위는 "공정 공수" 구조다. 회사 설정이 "견적 구조"(app.company.cost_structure)면 간접비 줄 대신
-  운반·설치(견적마다 넣는 금액), 일반관리비, 기업이윤 줄을 만든다(app/qte_cost.py). 소계 = 본체.
+- 위는 "공정 공수" 구조다. 회사 설정이 "견적 구조"(app.company.cost_structure)면
+  임률·외주·간접비 줄 대신 제작(작업 종류별 인원 × 일수 × 임률, 작업량 기준의 제안값을
+  견적마다 고친다), 부속·제어반(옵션·제어반 가격 기준), 운반·설치(견적마다 넣는 금액),
+  일반관리비, 기업이윤 줄을 만들고 추가 옵션은 합계 밖에 둔다(app/qte_cost.py). 소계 = 본체.
   입력을 바꿔 다시 계산하면 새 행으로 쌓는다(recalculate). 최신 계산 = latest_quote.
 - 빠진 입력값은 0으로 계산하지 않는다. 그 줄은 금액 NULL + 사유, 하나라도 있으면 합계 NULL(불완전).
 - 단가 선택: 기준일에 유효한 행 중 시작일이 가장 늦은 행(docs/decisions.md KD-1 [가정]).
@@ -26,7 +28,7 @@ BOM
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -55,10 +57,11 @@ from app.models import (
     ProductModel,
     QuoteOptionPrice,
     QuoteRate,
+    QuoteWorkStandard,
     RuleQuote,
     RuleQuoteLine,
 )
-from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
+from app.qte_cost import QuoteInputs, WorkInput, overhead_amount, overhead_basis
 from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
 
 # Feature 이름 → 산식 변수 이름
@@ -613,6 +616,102 @@ def _sum(rows: list[dict[str, Any]]) -> Decimal | None:
     return sum((r["amount"] for r in rows), Decimal(0))
 
 
+def work_standards(
+    db: Session, source: str, *, active_only: bool = True
+) -> list[QuoteWorkStandard]:
+    query = select(QuoteWorkStandard).where(QuoteWorkStandard.data_source == source)
+    if active_only:
+        query = query.where(QuoteWorkStandard.is_active)
+    return list(db.scalars(query.order_by(QuoteWorkStandard.sort_order, QuoteWorkStandard.id)))
+
+
+def suggest_work(db: Session, bom: GeneratedBom) -> tuple[WorkInput, ...]:
+    """작업량 기준에서 이 BOM에 맞는 제안값(작업 종류마다 한 줄).
+
+    제품 종류 = 표준 BOM의 모델 제품군, 크기 = 도면의 용량(L).
+    제품 종류가 적힌 줄이 안 적힌 줄보다, 크기 구간이 있는 줄이 없는 줄보다 먼저다.
+    크기를 모르면 구간이 없는 줄만 맞는다.
+    """
+    family = None
+    if bom.template_id is not None:
+        family = db.scalar(
+            select(ProductModel.product_family)
+            .join(BomTemplate, BomTemplate.model_id == ProductModel.id)
+            .where(BomTemplate.id == bom.template_id)
+        )
+    size_text = bom.variables.get("capacity_l")
+    size = Decimal(size_text) if size_text else None
+    best: dict[str, tuple[tuple[bool, bool], QuoteWorkStandard]] = {}
+    for row in work_standards(db, bom.data_source):
+        if row.product_family is not None and row.product_family != family:
+            continue
+        bounded = row.size_min is not None or row.size_max is not None
+        if bounded and (
+            size is None
+            or (row.size_min is not None and size < row.size_min)
+            or (row.size_max is not None and size >= row.size_max)
+        ):
+            continue
+        rank = (row.product_family is not None, bounded)
+        if row.work_type_code not in best or rank > best[row.work_type_code][0]:
+            best[row.work_type_code] = (rank, row)
+    return tuple(WorkInput(code, row.persons, row.days) for code, (_rank, row) in best.items())
+
+
+def _fabrication_rows(
+    db: Session, settings: Settings, inputs: QuoteInputs, source: str, on: date, entered: bool
+) -> list[dict[str, Any]]:
+    """제작 줄: 작업 종류마다 인원 × 일수(md) × 1인 1일 단가(단가 기준의 임률)."""
+    origin = "입력" if entered else "기준 제안"
+    if not inputs.work:
+        reason = "넣은 작업이 없습니다" if entered else "맞는 작업량 기준이 없습니다"
+        return [
+            {
+                "kind": "fabrication",
+                "target_code": "-",
+                "description": "제작 · 작업량 없음",
+                "missing": [f"빠진 입력값: 제작 작업량({reason})"],
+            }
+        ]
+    known: dict[str, QuoteWorkStandard] = {}
+    for standard in work_standards(db, source, active_only=False):
+        known.setdefault(standard.work_type_code, standard)
+    rows: list[dict[str, Any]] = []
+    for work in inputs.work:
+        reference = known.get(work.work_type_code)
+        name = reference.work_type_name if reference else work.work_type_code
+        row: dict[str, Any] = {
+            "kind": "fabrication",
+            "target_code": work.work_type_code,
+            "description": f"제작 · {name} · {work.persons.normalize():f}명 × "
+            f"{work.days.normalize():f}일({origin})"[:200],
+            "basis_quantity": work.persons * work.days,
+            "basis_unit": "md",
+            "missing": [],
+        }
+        rows.append(row)
+        if reference is None:
+            row["missing"].append(
+                f"빠진 입력값: 작업량 기준에 없는 작업 종류({work.work_type_code})"
+            )
+            continue
+        rate = find_rate(db, settings.qte_rate_type_labor, reference.rate_code, source, on)
+        if rate is None:
+            row["missing"].append(f"빠진 입력값: 임률(17, {reference.rate_code})")
+            continue
+        row.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+        per = price_per(rate.price_unit)
+        if per == "md":
+            amount = row["basis_quantity"] * rate.unit_price
+        elif per == "h":
+            amount = row["basis_quantity"] * settings.qte_labor_hours_per_day * rate.unit_price
+        else:
+            row["missing"].append(f"임률 단위({rate.price_unit})가 원/md 또는 원/h가 아닙니다.")
+            continue
+        row["amount"] = round_amount(settings, amount)
+    return rows
+
+
 OPTION_KIND = {"control_panel": "control_panel", "body_part": "purchase", "option": "option"}
 OPTION_LABEL = {"control_panel": "제어반", "body_part": "부속", "option": "추가 옵션"}
 
@@ -678,7 +777,7 @@ def _structured_rows(
 ) -> tuple[list[dict[str, Any]], Decimal | None]:
     """견적 구조의 줄과 본체 금액.
 
-    본체 = 자재 + 구매품 + 제작(지금은 임률·외주 줄) + 부속 + 제어반.
+    본체 = 자재 + 구매품 + 제작(작업 종류별 인원 × 일수 × 임률) + 부속 + 제어반.
     그 뒤에 운반·설치, 관리비, 이윤 줄. 추가 옵션은 맨 뒤에 따로(합계 밖).
     부속·제어반·옵션의 "본체의 %" 방식은 자재 + 구매품 + 제작 금액에 곱한다.
     """
@@ -772,16 +871,25 @@ def _quote(
 ) -> RuleQuote:
     source = bom.data_source
     structure = cost_structure(settings)
-    materials, work = _direct_rows(db, settings, lines, source, on)
-    rows = materials + work
     used_inputs: dict[str, Any] = {}
     if structure == "quote_structure":
+        # 견적 구조: 제작비는 공정 표준 공수가 아니라 작업 종류별 인원 × 일수로 계산한다
         inputs = inputs or default_inputs(settings)
-        used_inputs = inputs.as_json()
-        subtotal = _sum(rows) if rows else None
+        entered = inputs.work is not None
+        rows: list[dict[str, Any]] = []
+        subtotal: Decimal | None = None
         if lines:
+            materials = [
+                _material_line(db, settings, line, source, on, structure) for line in lines
+            ]
+            if not entered:
+                inputs = replace(inputs, work=suggest_work(db, bom))
+            work = _fabrication_rows(db, settings, inputs, source, on, entered)
             rows, subtotal = _structured_rows(db, settings, inputs, source, materials, work)
+        used_inputs = {**inputs.as_json(), "work_source": "entered" if entered else "suggested"}
         return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
+    materials, work = _direct_rows(db, settings, lines, source, on)
+    rows = materials + work
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
     if lines:

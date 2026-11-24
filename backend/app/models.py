@@ -1080,6 +1080,43 @@ class QuoteOptionPrice(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class QuoteWorkStandard(Base):
+    """제작 작업량 기준(QTE-03, 견적 구조): 작업 종류 × 제품 종류 × 크기 구간 → 인원·일수(제안값).
+
+    제작비 = Σ 작업 종류별 인원 × 일수 × 1인 1일 단가(단가 기준의 임률, 대상 코드 = rate_code).
+    기준은 제안값이고 견적 담당이 견적마다 고친다.
+    product_family가 비면 모든 제품, 크기(용량 L) 구간은 size_min 이상 size_max 미만(비면 열림).
+    지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    """
+
+    __tablename__ = "quote_work_standards"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("persons >= 0 AND days >= 0", name="quantity_non_negative"),
+        CheckConstraint(
+            "size_min IS NULL OR size_max IS NULL OR size_max > size_min", name="size_range"
+        ),
+        Index("ix_quote_work_standards_work_type_code", "work_type_code"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    work_type_code: Mapped[str] = mapped_column(String(50))
+    work_type_name: Mapped[str] = mapped_column(String(100))
+    product_family: Mapped[str | None] = mapped_column(String(50))
+    size_min: Mapped[Decimal | None] = mapped_column(Numeric)
+    size_max: Mapped[Decimal | None] = mapped_column(Numeric)
+    persons: Mapped[Decimal] = mapped_column(Numeric)
+    days: Mapped[Decimal] = mapped_column(Numeric)
+    rate_code: Mapped[str] = mapped_column(String(100))
+    sort_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class QuoteDocument(Base):
     """규칙 원가로 만든 견적서(QTE-03). 열람·작성은 permissions.can_view_prices 역할만.
 

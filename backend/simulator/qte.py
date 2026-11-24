@@ -10,6 +10,7 @@
 
 import argparse
 import sys
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -74,6 +75,35 @@ SYNTHETIC_OPTIONS: tuple[dict[str, str], ...] = (
         "unit": "개",
         "condition": "가상 기준: 다리 수만큼",
     },
+)
+
+
+# 가상 제작 작업량 기준(견적 구조). 모두 지어낸 값이다. 1인 1일 단가는 가상 양식의 임률
+# (VP-CUT, VP-WELD)을 쓴다. 용량 1,500L를 경계로 일수가 다르고, 용량을 모를 때 쓰는 줄이 따로 있다.
+SYNTHETIC_WORK_STANDARDS: tuple[dict[str, Any], ...] = tuple(
+    {
+        "work_type_code": code,
+        "work_type_name": name,
+        "product_family": family,
+        "size_min": size_min,
+        "size_max": size_max,
+        "persons": persons,
+        "days": days,
+        "rate_code": rate_code,
+        "sort_order": order,
+    }
+    for order, (code, name, rate_code, persons) in enumerate(
+        (
+            ("VW-CUT", "가상 절단·벤딩", "VP-CUT", "1"),
+            ("VW-WELD", "가상 용접·조립", "VP-WELD", "2"),
+        ),
+        start=1,
+    )
+    for family, size_min, size_max, days in (
+        ("반응기", None, "1500", "2" if code == "VW-CUT" else "4"),
+        ("반응기", "1500", None, "3" if code == "VW-CUT" else "6"),
+        (None, None, None, "2.5" if code == "VW-CUT" else "5"),
+    )
 )
 
 
