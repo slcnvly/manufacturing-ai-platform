@@ -1,0 +1,13 @@
+# 이미지 빌드에 보내지 않는 것(개발용 생성물, 캐시, 비밀값)
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.synthetic/
+.data-requests/
+.agent-eval/
+.ml-models/
+.env
+*.dump

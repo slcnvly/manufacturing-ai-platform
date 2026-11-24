@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
+from app import login_guard
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.auth_deps import (
     SESSION_COOKIE_NAME,
@@ -118,6 +119,21 @@ def login(
     password = body.password.get_secret_value()
 
     user = db.scalars(select(User).where(User.login_id == login_id)).one_or_none()
+    user_id = None if user is None else user.id
+    # 잠겨 있으면 비밀번호를 맞춰 보지 않는다. 응답은 틀렸을 때와 같다(잠금 여부를 알리지 않는다).
+    lock = login_guard.locked_by(db, settings, user_id, ctx.client_ip)
+    if lock is not None:
+        verify_dummy_password()  # 응답 시간으로 잠금 여부가 드러나지 않게 같은 일을 한다
+        record_audit(
+            db,
+            ctx,
+            action="auth.login_locked",
+            target_type="user",
+            target_id=user_id,
+            after={"reason": lock},
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=LOGIN_FAILED_DETAIL)
     reason: str | None
     if user is None:
         verify_dummy_password()
@@ -139,9 +155,11 @@ def login(
             target_id=user.id if user is not None else None,
             after={"reason": reason},
         )
+        login_guard.record(db, user_id, ctx.client_ip, succeeded=False)
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=LOGIN_FAILED_DETAIL)
 
+    login_guard.record(db, user.id, ctx.client_ip, succeeded=True)
     # 요청에 딸려 온 기존 세션은 폐기하고 항상 새 토큰을 발급한다(세션 고정 방지).
     previous_token = request.cookies.get(SESSION_COOKIE_NAME)
     if previous_token:

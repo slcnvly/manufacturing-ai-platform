@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import random
+import ssl
 import sys
 import urllib.error
 import urllib.request
@@ -71,7 +72,17 @@ class Api:
 
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        handlers: list[urllib.request.BaseHandler] = [
+            urllib.request.HTTPCookieProcessor(CookieJar())
+        ]
+        # 배포용 구성에서는 세션 쿠키가 HTTPS 전용이라 https 주소로 불러야 한다.
+        # 로컬 확인용 자체 서명 인증서는 그 인증 기관 파일(FLOW_CA_FILE)을 믿게 한다
+        # (검증을 끄지 않는다).
+        ca_file = os.environ.get("FLOW_CA_FILE", "")
+        if ca_file:
+            context = ssl.create_default_context(cafile=ca_file)
+            handlers.append(urllib.request.HTTPSHandler(context=context))
+        self.opener = urllib.request.build_opener(*handlers)
 
     def call(
         self,

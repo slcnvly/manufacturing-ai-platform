@@ -17,13 +17,14 @@ import pytest
 from sqlalchemy import Engine, text
 
 from app.config import get_settings
-from app.iot.broker_config import acl_text, generate, password_hash
+from app.iot.broker_config import TlsListener, acl_text, conf_text, generate, password_hash
 from app.iot.contract import STATES, Telemetry, equipment_of, telemetry_filter, telemetry_topic
 from app.iot.edge_collector import Forwarder, OpcReader, Outbox, Reading
 from app.iot.ingest import IngestService
 from simulator.plc import NAMESPACE_URI, PlcSimulator, timeline
 from tests import network_guard
 from tests.iot_helpers import BASE_TIME, Broker, connect, free_port, payload, wait_until
+from tests.iot_tls_helpers import make_certificate, tls_broker
 
 OTHER = "other-co"  # 같은 브로커에 붙은 다른 회사(권한 분리 확인용)
 
@@ -434,3 +435,55 @@ def test_broker_config_files(tmp_path: Path) -> None:
     assert password_hash("x", salt=b"0" * 12) != password_hash("y", salt=b"0" * 12)
     with pytest.raises(ValueError):
         generate(tmp_path, ["bad/prefix"])
+
+
+def test_iot_broker_accepts_tls_clients_with_the_right_certificate(tmp_path: Path) -> None:
+    """암호화 수신: 인증서를 믿는 클라이언트만 붙는다. 계정·비밀번호는 그대로 적용된다 (DSH-03)."""
+    broker_dir = tmp_path / "tls"
+    broker_dir.mkdir()
+    with tls_broker(broker_dir) as tls:
+        # 정상: 브로커 인증서를 믿는 TLS 클라이언트
+        client, codes = connect(tls.settings(tls.tls_port, tls=True, ca_file=str(tls.cert)))
+        try:
+            assert codes and not codes[0].is_failure
+        finally:
+            client.loop_stop()
+            client.disconnect()
+        # 같은 서버 안의 평문 수신도 그대로 동작한다
+        client, codes = connect(tls.settings(tls.plain_port))
+        try:
+            assert codes and not codes[0].is_failure
+        finally:
+            client.loop_stop()
+            client.disconnect()
+        # 실패: 암호화 포트에 평문으로 붙으면 연결되지 않는다
+        client, codes = connect(tls.settings(tls.tls_port))
+        client.loop_stop()
+        assert codes == []
+        # 실패: 다른 인증 기관만 믿는 클라이언트는 브로커 인증서를 받아들이지 않는다
+        other_cert, _ = make_certificate(tmp_path, "other")
+        client, codes = connect(tls.settings(tls.tls_port, tls=True, ca_file=str(other_cert)))
+        client.loop_stop()
+        assert codes == []
+        # 실패: TLS로 붙어도 비밀번호가 틀리면 거부된다
+        wrong = tmp_path / "wrong.password"
+        wrong.write_text("not-the-password\n", encoding="utf-8")
+        client, codes = connect(
+            tls.settings(tls.tls_port, tls=True, ca_file=str(tls.cert), password_file=str(wrong))
+        )
+        client.loop_stop()
+        assert codes and codes[0].is_failure
+
+
+def test_iot_broker_conf_has_tls_listener_only_when_asked() -> None:
+    """암호화 수신 설정은 요청할 때만 들어간다. TLS 1.2 이상만 받는다 (KD-IOT-01)."""
+    plain = conf_text(port=1883, broker_dir="/iot/broker", data_dir=None, max_queued_messages=10)
+    assert "certfile" not in plain and plain.count("listener ") == 1
+    listener = TlsListener(8883, "/certs/fullchain.pem", "/certs/privkey.pem", "/certs/chain.pem")
+    text_ = conf_text(
+        port=1883, broker_dir="/iot/broker", data_dir=None, max_queued_messages=10, tls=listener
+    )
+    assert "listener 1883 0.0.0.0" in text_ and "listener 8883 0.0.0.0" in text_
+    assert "certfile /certs/fullchain.pem" in text_ and "keyfile /certs/privkey.pem" in text_
+    assert "cafile /certs/chain.pem" in text_ and "tls_version tlsv1.2" in text_
+    assert "allow_anonymous false" in text_ and "per_listener_settings false" in text_

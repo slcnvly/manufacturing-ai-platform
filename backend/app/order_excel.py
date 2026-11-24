@@ -8,7 +8,7 @@
   4) validate_row: 행 하나의 형식 검증(기준정보·중복 검사는 app/order_import.py)
 
 업무 규칙 중 회사 확인 전 값은 모두 [가정]이다
-(docs/decisions.md, docs/onetouch/data-requirements/sales-orders.md).
+(docs/decisions.md, 회사별 문서의 data-requirements/sales-orders.md).
 openpyxl은 defusedxml이 설치되어 있으면 XML 파싱에 자동으로 사용한다.
 """
 

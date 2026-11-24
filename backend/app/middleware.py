@@ -17,6 +17,24 @@ REQUEST_ID_HEADER = "X-Request-ID"
 CSRF_REJECTED_DETAIL = "요청이 거부되었습니다."
 
 CallNext = Callable[[Request], Awaitable[Response]]
+SERVER_ERROR_DETAIL = "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요."
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    """처리하지 못한 예외의 응답을 고정 문구로 한다(내부 정보·예외 원문을 내보내지 않는다).
+
+    로그에는 예외 클래스 이름과 요청 ID만 남긴다(원문에는 민감 정보가 들어 있을 수 있다).
+    """
+
+    async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        logger.error("unhandled error: %s request_id=%s", type(exc).__name__, request_id)
+        headers = {REQUEST_ID_HEADER: request_id} if request_id else None
+        return JSONResponse(
+            status_code=500, content={"detail": SERVER_ERROR_DETAIL}, headers=headers
+        )
+
+    app.add_exception_handler(Exception, unhandled)
 
 
 def install_middlewares(app: FastAPI, settings: Settings) -> None:

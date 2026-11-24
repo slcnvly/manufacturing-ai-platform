@@ -44,6 +44,7 @@ EXPECTED_TABLES = [
     "items",
     "kpi_targets",
     "locations",
+    "login_attempts",
     "material_lots",
     "material_usages",
     "notification_reads",

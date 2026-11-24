@@ -1,0 +1,53 @@
+# 배포용 nginx 설정(frontend/Dockerfile.prod). ${BACKEND_UPSTREAM}만 기동할 때 채운다.
+server_tokens off;
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # 도면(20MB)·기초데이터 양식 업로드 상한보다 조금 크게. 그 안의 상한은 backend가 검사한다
+    client_max_body_size 25m;
+
+    # 브라우저 보안 헤더. 화면은 자기 주소의 파일과 API만 쓴다(외부 스크립트·글꼴 없음).
+    # 화면 라이브러리가 인라인 스타일을 쓰므로 style-src에만 'unsafe-inline'을 둔다.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # API: /api/health → backend의 /health (접두사 제거)
+    location /api/ {
+        proxy_pass http://${BACKEND_UPSTREAM}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # 앞단이 보낸 값 뒤에 이 서버가 본 주소를 붙인다. backend는 뒤에서부터 센다(TRUSTED_PROXY_HOPS)
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        # Agent 질문은 최대 60초가 걸린다
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 빌드한 파일(이름에 내용 확인값이 들어 있다)은 오래 보관해도 된다
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 화면 주소(/qte-01 등)는 모두 index.html로. index.html은 보관하지 않는다(새 배포가 바로 보이게)
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+    }
+}

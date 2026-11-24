@@ -104,6 +104,26 @@ class UserSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LoginAttempt(Base):
+    """로그인 시도 기록(잠금 판단용). 입력한 아이디·비밀번호는 저장하지 않는다.
+
+    user_id는 있는 계정에 대한 시도일 때만 채운다(없는 아이디는 접속 주소로만 센다:
+    아이디 칸에 비밀번호를 넣었을 수 있어 입력값을 남기지 않는다).
+    """
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        Index("ix_login_attempts_user_id_created_at", "user_id", "created_at"),
+        Index("ix_login_attempts_client_ip_created_at", "client_ip", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    client_ip: Mapped[str | None] = mapped_column(INET)
+    succeeded: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AuditLog(Base):
     """감사 로그(ADM-02). 추가 전용: 수정·삭제 API를 만들지 않는다."""
 

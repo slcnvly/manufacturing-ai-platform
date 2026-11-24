@@ -1,0 +1,8 @@
+# 이미지 빌드에 보내지 않는 것
+node_modules/
+dist/
+e2e/
+e2e-readonly/
+playwright.config.ts
+playwright.readonly.config.ts
+*.tsbuildinfo

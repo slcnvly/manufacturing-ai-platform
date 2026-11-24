@@ -388,6 +388,27 @@ services:
       - ${E2E_OUT_DIR:-/tmp/kd-e2e}:/out
       - ${E2E_FIXTURES_DIR:-./backend/.synthetic/e2e}:/fixtures:ro
 
+  e2e-readonly:
+    # 읽기 전용 화면 점검(Playwright). 지금 떠 있는 환경(가상·실제)의 frontend에 붙어 45개 화면을 열어만 본다.
+    # 자료를 만들지 않고, 조회가 아닌 요청은 브라우저에서 막는다. 실행은 `scripts/dev.sh e2e-readonly`만 쓴다.
+    profiles: ["e2e-readonly"]
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    network_mode: "service:frontend"
+    user: "${HOST_UID:?HOST_UID is required (id -u)}:${HOST_GID:?HOST_GID is required (id -g)}"
+    working_dir: /app
+    command: ./node_modules/.bin/playwright test -c playwright.readonly.config.ts
+    environment:
+      HOME: /tmp
+      E2E_BASE_URL: http://127.0.0.1:5173
+      E2E_OUT: /out
+      # 아래 셋은 scripts/dev.sh e2e-readonly가 실행할 때 넘긴다(.env에 두지 않는다)
+      E2E_LOGIN_ID: ${E2E_LOGIN_ID:-}
+      E2E_PASSWORD: ${E2E_PASSWORD:-}
+      E2E_EXPECT_KIND: ${E2E_EXPECT_KIND:-}
+    volumes:
+      - ./frontend:/app
+      - ${E2E_OUT_DIR:-/tmp/kd-e2e}:/out
+
 volumes:
   # 회사 × 데이터 종류마다 볼륨 하나. `docker compose down -v`는 쓰지 않는다(모든 볼륨이 지워진다).
   # 회사 자료를 폐기할 때는 그 회사 볼륨만 지운다.

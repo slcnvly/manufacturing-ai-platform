@@ -48,6 +48,23 @@ class Settings(BaseSettings):
     # /docs, /redoc, /openapi.json 공개 여부. 기본값 false. 로컬 개발에서만 true로 둔다.
     api_docs_enabled: bool = False
 
+    # ---- 로그인 시도 제한(ADM-01). 값은 [가정]: 15분 안에 계정별 5회, 접속 주소별 20회
+    # 실패하면 잠근다. 잠긴 동안에는 맞는 비밀번호도 받지 않고, 응답은 틀렸을 때와 같다.
+    login_max_failures_per_account: int = Field(default=5, gt=0)
+    # 접속 주소 기준은 계정 기준보다 느슨하게 둔다(사무실이 주소 하나를 함께 쓰는 경우) [가정]
+    login_max_failures_per_address: int = Field(default=20, gt=0)
+    login_lock_minutes: int = Field(default=15, gt=0)
+    # 앞단 프록시(웹 서버, 로드 밸런서)의 수. 0이면 X-Forwarded-For를 전혀 보지 않고 직접 붙은
+    # 주소를 쓴다. n이면 X-Forwarded-For의 뒤에서 n번째 값(= 우리 프록시가 붙인 값)만 믿는다.
+    # 클라이언트가 직접 써 보낸 앞쪽 값은 믿지 않는다.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # 배포 환경 표시. production이면 기동할 때 운영 설정을 검사해 안전하지 않으면 뜨지 않는다
+    # (app/production_check.py).
+    app_env: Literal["development", "production"] = "development"
+    # 주기 실행(app/scheduler.py): 알림 점검, 문서 색인 대기 처리. 배포 환경에서만 켠다.
+    scheduler_enabled: bool = False
+    scheduler_interval_seconds: int = Field(default=300, ge=10)
+
     # 수주 엑셀 업로드 상한(HUB-01). 기본값은 V0.5 승인값(docs/decisions.md).
     order_upload_max_file_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
     # 압축 해제 총량과 파일(zip 항목)별 압축 비율 상한(zip bomb 방지)
@@ -176,7 +193,11 @@ class Settings(BaseSettings):
     rag_chunk_max_chars: int = Field(default=900, ge=200, le=4000)
     # 질문 한 번에 Agent에게 주는 부분 수와, 이보다 덜 비슷한 부분은 주지 않는 기준(코사인 유사도)
     rag_top_k: int = Field(default=4, gt=0, le=10)
-    rag_min_similarity: Decimal = Field(default=Decimal("0.25"), ge=0, le=1)
+    # 기준값 0.48 [가정]: 가상 문서 평가 문항으로 잰 분포(2026-11-23, text-embedding-3-small) —
+    # 답이 있는 질문의 정답 부분은 0.505 이상, 답이 없는 질문의 가장 가까운 부분은 0.457 이하.
+    # 그 사이 값이다. 문항 14개로 정한 값이고 사이가 좁으므로(0.048) 실제 문서가 오면 다시 잰다
+    # (python -m simulator.agent_eval_docs similarity). 기준을 넘는 부분이 없으면 "문서에 없음".
+    rag_min_similarity: Decimal = Field(default=Decimal("0.48"), ge=0, le=1)
     # 하루(Asia/Seoul 날짜) 임베딩 토큰 합계 상한. 넘으면 그날은 색인·검색을 하지 않는다.
     rag_daily_embedding_token_limit: int = Field(default=500_000, gt=0)
 

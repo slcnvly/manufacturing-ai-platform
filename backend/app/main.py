@@ -34,7 +34,7 @@ from app.inb_receipts import router as inb_receipts_router
 from app.inb_supplier_quality import router as inb_supplier_quality_router
 from app.kpi_productivity import router as kpi_productivity_router
 from app.kpi_quality import router as kpi_quality_router
-from app.middleware import install_middlewares
+from app.middleware import install_error_handlers, install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.mst_quality_standards import router as mst_quality_standards_router
 from app.mst_work_standards import router as mst_work_standards_router
@@ -99,7 +99,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.add_exception_handler(PasswordChangeRequiredError, _password_change_required)
     application.add_exception_handler(RequestValidationError, _validation_error)
+    # 접속 주소 판단에 쓰는 앞단 프록시 수(감사 로그·로그인 시도 제한, app/login_guard.py)
+    application.state.trusted_proxy_hops = settings.trusted_proxy_hops
     install_middlewares(application, settings)
+    install_error_handlers(application)
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(admin_users_router)

@@ -119,7 +119,8 @@ def truncate_all(test_engine: Engine) -> None:
                 "code_values, baseline_import_rows, baseline_import_sheets, "
                 "baseline_import_batches, system_environment, "
                 "sales_orders, order_import_rows, order_import_files, "
-                "order_import_batches, items, customers, audit_logs, sessions, users "
+                "order_import_batches, items, customers, audit_logs, login_attempts, "
+                "sessions, users "
                 "RESTART IDENTITY CASCADE"
             )
         )

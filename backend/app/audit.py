@@ -7,7 +7,6 @@ before/after에는 명시적 필드 목록으로 만든 스냅샷(user_snapshot 
 strip_sensitive()는 실수로 민감 키가 들어왔을 때를 대비한 보조 수단이다.
 """
 
-import ipaddress
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -15,6 +14,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.orm import Session
 
+from app.login_guard import client_address
 from app.models import AuditLog, User
 
 # 키 이름에 이 문자열이 들어 있으면 before/after에서 제거한다(대소문자 무시).
@@ -41,21 +41,14 @@ class AuditContext:
     def from_request(cls, request: Request) -> "AuditContext":
         # request_id는 미들웨어(app/middleware.py)가 서버에서 생성한 값이다.
         request_id: str = request.state.request_id
-        host = request.client.host if request.client else None
-        return cls(request_id=request_id, client_ip=_valid_ip(host))
+        # 접속 주소는 앞단 프록시가 붙인 값만 믿는다(app/login_guard.py). 프록시 수는 앱을 만들 때
+        # 설정(TRUSTED_PROXY_HOPS)에서 읽어 둔다. 0이면 직접 붙은 주소다.
+        hops = int(getattr(request.app.state, "trusted_proxy_hops", 0))
+        return cls(request_id=request_id, client_ip=client_address(request, hops))
 
     @classmethod
     def for_cli(cls) -> "AuditContext":
         return cls(request_id=uuid.uuid4().hex, client_ip=None)
-
-
-def _valid_ip(host: str | None) -> str | None:
-    if host is None:
-        return None
-    try:
-        return str(ipaddress.ip_address(host))
-    except ValueError:
-        return None
 
 
 def _is_sensitive_key(key: object) -> bool:

@@ -1,0 +1,28 @@
+# 배포용 이미지: 빌드한 정적 파일을 nginx가 내보낸다(Vite 개발 서버를 쓰지 않는다).
+#
+#   docker build -f Dockerfile.prod -t <이름>-frontend .
+#
+# - 화면 코드에는 회사 이름·회사별 값이 없다(회사 표시는 서버 응답으로 받는다). 그래서 회사마다
+#   같은 이미지를 쓴다.
+# - /api/ 요청은 backend로 넘긴다(접두사를 떼고). 접속 주소는 X-Forwarded-For 맨 뒤에 붙인다.
+# - nginx는 root가 아닌 사용자로 8080에서 수신한다. HTTPS는 앞단(로드 밸런서 또는 Caddy)이 맡는다.
+# Node.js 버전은 frontend/.nvmrc와 같게 유지한다.
+FROM node:26-slim AS build
+ENV npm_config_update_notifier=false \
+    npm_config_fund=false \
+    npm_config_audit=false
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts ./
+COPY public ./public
+COPY src ./src
+RUN npm run build
+
+# nginx 1.30.6(안정판, 이미지 2026-10-19). root가 아닌 사용자로 도는 공식 이미지
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine
+# 앞단 backend 주소(서비스 이름:포트). 기동할 때 설정 파일에 넣는다
+ENV BACKEND_UPSTREAM=backend:8000
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /src/dist /usr/share/nginx/html
+EXPOSE 8080

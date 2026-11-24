@@ -9,6 +9,10 @@
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
+#   scripts/dev.sh e2e-readonly                지금 떠 있는 환경에서 45개 화면을 열어만 보는 점검(실제 환경은 본인 계정)
+#   scripts/dev.sh e2e-prod [playwright 인자]   배포용 이미지로 전체를 띄워 브라우저 자동 테스트(운영 설정 그대로)
+#   scripts/dev.sh restore-check               백업·복원 연습: 가상 DB를 백업해 새 DB로 복원하고 행 수를 견준다
+#   scripts/dev.sh deliverables                산출물 초안(추적표·기능대비표·테스트 결과서) 다시 만들기
 #   scripts/dev.sh reset-synthetic <회사>       그 회사의 가상 DB를 백업한 뒤 새로 만들어 생성기로 다시 채우기
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
@@ -236,6 +240,167 @@ agent_eval() {
   docker compose exec -T backend-e2e python -m simulator.agent_eval_trace "$@"
 }
 
+e2e_readonly() {
+  # 읽기 전용 화면 점검: 지금 떠 있는 환경(가상·실제 모두)에서 45개 화면을 열어만 본다.
+  # 자료를 만들지 않고, 조회가 아닌 요청은 브라우저에서 막는다(보내려 하면 실패로 센다).
+  #   가상 환경: 테스트 관리자 계정(e2e_admin)을 잠깐 켰다가 끈다.
+  #   실제 환경: 테스트 계정을 만들지 않는다. 본인의 계정 아이디와 비밀번호를 물어본다
+  #             (비밀번호는 화면에 보이지 않고, 파일·로그에 남기지 않는다).
+  local env_now kind run_id out login password code=0
+  env_now="$(running_env)"
+  kind="$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^DATA_KIND=//p')"
+  [ -n "$kind" ] || { echo "떠 있는 backend가 없습니다. scripts/dev.sh up <회사> <종류> 먼저." >&2; exit 2; }
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/readonly-${kind}-${run_id}"
+  mkdir -p "$out"
+  if [ "$kind" = "synthetic" ]; then
+    login="e2e_admin"
+    password="$(new_test_password)"
+    trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
+    docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+      --login-id e2e_admin --display-name "읽기 전용 점검용" --role admin >/dev/null
+  else
+    echo "실제 데이터 환경입니다. 화면을 열어만 봅니다(조회가 아닌 요청은 막습니다)."
+    read -r -p "로그인 아이디: " login
+    read -r -s -p "비밀번호: " password
+    echo
+  fi
+  E2E_LOGIN_ID="$login" E2E_PASSWORD="$password" E2E_EXPECT_KIND="$kind" E2E_OUT_DIR="$out" \
+    docker compose --profile e2e-readonly run --rm --no-deps -T e2e-readonly \
+    ./node_modules/.bin/playwright test -c playwright.readonly.config.ts "$@" || code=$?
+  echo "결과표: ${out}/index.html (캡처는 같은 폴더)"
+  return "$code"
+}
+
+prod_compose() {
+  docker compose -p mes-prod-e2e -f docker-compose.prod.yml -f docker-compose.prod-e2e.yml "$@"
+}
+
+e2e_prod() {
+  # 배포용 이미지(정적 파일 + nginx, 개발 의존성 없는 backend, 이 회사의 몫만)로 전체를 띄워
+  # 브라우저 자동 테스트를 돌린다. 운영 설정(HTTPS 쿠키, https 허용 출처, API 문서 꺼짐)은 실제 배포와 같다.
+  # DB는 메모리에 두고 가상 데이터를 새로 채운다. 개발용 DB·개발용 스택은 건드리지 않는다.
+  # 추가 인자는 playwright에 그대로 넘긴다. KEEP_TEST_STACK=1 이면 끝난 뒤 내리지 않는다.
+  load_test_env
+  local run_id out fixtures password code=0 tag ready=""
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/prod-${run_id}"
+  fixtures="$(mktemp -d)"
+  mkdir -p "$out"
+  password="$(new_test_password)"
+  echo "배포용 이미지를 만듭니다(가상 데이터 생성기 포함)..."
+  tag="$(scripts/build_prod_images.sh "$COMPANY" mes-e2e --with-simulator | sed -n 's/^IMAGE_TAG=//p')"
+  [ -n "$tag" ] || { echo "배포용 이미지를 만들지 못했습니다(검사 실패 포함)." >&2; return 1; }
+  # 배포 값(이 실행에서만 쓴다). DB 비밀번호는 매번 새로 만든다. 임베딩 모델은 비워 OpenAI를 부르지 않는다
+  export COMPOSE_PROJECT=mes-prod-e2e IMAGE_PREFIX=mes-e2e IMAGE_TAG="$tag" DATA_KIND=synthetic
+  export POSTGRES_USER=app POSTGRES_DB="app_${COMPANY}_prod_e2e"
+  POSTGRES_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)"
+  export POSTGRES_PASSWORD
+  export SITE_ADDRESS=mes.test TLS_MODE=internal ALLOWED_ORIGINS=https://mes.test TRUSTED_PROXY_HOPS=2
+  export HTTP_PORT=127.0.0.1:18080 HTTPS_PORT=127.0.0.1:18443 RAG_EMBEDDING_MODEL="" CAD_VISION_ENABLED=false
+  if [ -z "${KEEP_TEST_STACK:-}" ]; then
+    trap 'prod_compose --profile e2e down --remove-orphans >/dev/null 2>&1 || true' EXIT
+  fi
+  prod_compose --profile e2e down --remove-orphans >/dev/null 2>&1 || true
+  echo "배포용 이미지로 스택을 띄웁니다(운영 설정 검사 → migration → 서버)..."
+  prod_compose up -d --wait db backend >/dev/null 2>&1 || {
+    echo "backend가 뜨지 않았습니다. 마지막 로그:" >&2
+    prod_compose logs --tail 20 backend >&2
+    return 1
+  }
+  prod_compose up -d cad-worker scheduler frontend proxy >/dev/null 2>&1
+  prod_compose exec -T backend python -m simulator.eto >/dev/null
+  prod_compose exec -T backend python -m simulator.orders seed-master >/dev/null
+  local entry login role name
+  for entry in "${TEST_ACCOUNTS[@]}"; do
+    IFS=: read -r login role name <<<"$entry"
+    prod_compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+      --login-id "$login" --display-name "$name" --role "$role" >/dev/null
+  done
+  # 가상 도면 → 견적 흐름은 화면과 같은 API를 부른다. 세션 쿠키가 HTTPS 전용이므로 앞단을 거친다
+  for _ in $(seq 1 60); do
+    if prod_compose exec -T proxy wget -q --no-check-certificate -O /dev/null https://mes.test/ 2>/dev/null; then
+      ready=1
+      break
+    fi
+    sleep 2
+  done
+  [ -n "$ready" ] || { echo "앞단 프록시가 뜨지 않았습니다." >&2; prod_compose logs --tail 15 proxy frontend >&2; return 1; }
+  E2E_PASSWORD="$password" prod_compose --profile seed run --rm --no-deps -T seed \
+    python -m simulator.quote_flow | sed 's/^/  [가상 견적 흐름] /'
+  prod_compose exec -T backend python -m simulator.qte_ml train >/dev/null
+  # 업로드 화면에 쓸 가상 파일(수주 엑셀, 도면)을 이미지 안에서 만들어 꺼낸다
+  prod_compose exec -T backend python -m simulator.orders write-files \
+    --out "/tmp/fixtures/a" --key-prefix "EA${run_id}-" >/dev/null
+  prod_compose exec -T backend python -m simulator.orders write-files \
+    --out "/tmp/fixtures/b" --key-prefix "EB${run_id}-" >/dev/null
+  prod_compose exec -T backend python -m simulator.cad write --out "/tmp/fixtures/cad" >/dev/null
+  prod_compose cp backend:/tmp/fixtures/. "$fixtures" >/dev/null
+  E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="$fixtures" \
+    prod_compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
+  rm -rf "$fixtures"
+  echo "결과표: ${out}/index.html (캡처는 같은 폴더, 배포용 이미지 꼬리표 ${tag})"
+  return "$code"
+}
+
+restore_check() {
+  # 백업·복원 연습(가상 환경만): 배포용 백업 스크립트(deploy/prod/backup.sh)로 지금 가상 DB를 백업하고,
+  # 그 파일을 테스트용 DB 서버(메모리, db-test)의 새 DB로 복원해 표마다 행 수를 원본과 견준다.
+  # 개발용 DB는 읽기만 한다. 연습용 DB는 끝나면 지운다(메모리 위의 연습용 DB뿐이다).
+  require_synthetic
+  load_test_env
+  local work dump scratch source_counts restored_counts
+  work="$(mktemp -d)"
+  chmod 777 "$work"
+  scratch="restore_check_$(date +%H%M%S)"
+  docker compose up -d --wait db-test >/dev/null 2>&1
+  # 접속 값은 db 서비스의 환경변수(POSTGRES_*)를 그대로 쓴다(셸이나 출력에 드러내지 않는다)
+  docker compose run --rm --no-deps -T --user 0 --entrypoint sh \
+    -v "$PWD/deploy/prod/backup.sh:/backup.sh:ro" -v "$work:/backups" db -c \
+    'PGHOST=db PGUSER="$POSTGRES_USER" PGPASSWORD="$POSTGRES_PASSWORD" PGDATABASE="$POSTGRES_DB" sh /backup.sh once
+     chown -R '"$(id -u):$(id -g)"' /backups'
+  dump="$(find "$work" -name '*.dump' | head -1)"
+  [ -n "$dump" ] || { echo "백업 파일이 만들어지지 않았습니다." >&2; return 1; }
+  scripts/restore_db.sh "$dump" manufacturing-ai-platform-db-test-1 "$scratch"
+  local count_sql="SELECT string_agg(t || '=' || n, ' ' ORDER BY t) FROM (SELECT table_name t, (xpath('/row/c/text()', query_to_xml('SELECT count(*) c FROM public.' || quote_ident(table_name), false, true, '')))[1]::text n FROM information_schema.tables WHERE table_schema = 'public') s"
+  source_counts="$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "$1"' sh "$count_sql")"
+  restored_counts="$(docker compose exec -T db-test sh -c 'psql -U "$POSTGRES_USER" -d "$1" -At -c "$2"' sh "$scratch" "$count_sql")"
+  docker compose exec -T db-test sh -c 'psql -U "$POSTGRES_USER" -d postgres -q -c "DROP DATABASE \"$1\""' sh "$scratch"
+  rm -rf "$work"
+  if [ "$source_counts" = "$restored_counts" ] && [ -n "$source_counts" ]; then
+    echo "복원 연습 통과: 표 $(echo "$source_counts" | wc -w)개의 행 수가 원본과 모두 같습니다(합계 $(echo "$source_counts" | tr ' ' '\n' | cut -d= -f2 | paste -sd+ | bc)행)."
+  else
+    echo "복원 연습 실패: 행 수가 다릅니다." >&2
+    diff <(echo "$source_counts" | tr ' ' '\n') <(echo "$restored_counts" | tr ' ' '\n') | head -10 >&2
+    return 1
+  fi
+}
+
+deliverables() {
+  # 산출물 초안(요구사항 추적표, 기능대비표, 테스트 결과서)을 다시 만든다(docs/<회사>/deliverables/).
+  # 1) 백엔드 테스트를 돌려 결과 파일(JUnit XML)을 만든다. 2) 가장 최근의 브라우저 자동 테스트 결과
+  # 폴더(쓰기 포함 묶음, 읽기 전용 점검, 배포용 이미지 묶음)를 찾는다. 3) 표를 만든다.
+  # 브라우저 자동 테스트는 여기서 돌리지 않는다(먼저 scripts/dev.sh e2e 등을 돌려 둔다).
+  require_synthetic
+  local company latest args=() dir
+  company="$(running_env | tr ' ' '\n' | sed -n 's/^COMPANY=//p')"
+  docker compose exec -T backend sh -c \
+    'mkdir -p .test-results && pytest -q --junitxml=.test-results/pytest.xml 2>&1 | tail -1'
+  for pattern in '[0-9]*' 'readonly-synthetic-*' 'prod-*'; do
+    latest="$(find "$HOME/kd-e2e" -mindepth 2 -maxdepth 2 -type d -name "$pattern" 2>/dev/null | sort | tail -1)"
+    if [ -n "$latest" ] && [ -f "$latest/results.json" ]; then args+=(--e2e "$latest"); fi
+  done
+  # 결과 폴더는 저장소 밖에 있어 읽기 전용으로 붙인다. 문서는 호스트 사용자 소유로 쓴다
+  local mounts=()
+  for dir in "${args[@]}"; do
+    case "$dir" in /*) mounts+=(-v "$dir:$dir:ro") ;; esac
+  done
+  docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
+    -v "$PWD:/repo" "${mounts[@]}" backend \
+    python /repo/scripts/build_deliverables.py --company "$company" \
+    --junit /repo/backend/.test-results/pytest.xml "${args[@]}"
+}
+
 doc_eval() {
   # 문서 검색 평가. 테스트 전용 스택에서 돈다. 인자는 simulator.agent_eval_docs에 그대로 넘긴다.
   #   scripts/dev.sh doc-eval list                   문항·정답·판정 기준 출력(모델 호출 없음)
@@ -281,6 +446,10 @@ case "${1:-status}" in
   quote-flow) shift; quote_flow "$@" ;;
   agent-eval) shift; agent_eval "$@" ;;
   doc-eval) shift; doc_eval "$@" ;;
+  e2e-readonly) shift; e2e_readonly "$@" ;;
+  e2e-prod) shift; e2e_prod "$@" ;;
+  restore-check) restore_check ;;
+  deliverables) deliverables ;;
   backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
@@ -288,5 +457,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

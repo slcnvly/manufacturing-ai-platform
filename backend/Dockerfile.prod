@@ -1,0 +1,88 @@
+# 배포용 이미지(회사 하나의 몫만 담는다). 개발용은 Dockerfile.dev / Dockerfile.cad.
+#
+#   docker build -f Dockerfile.prod --target api    --build-arg COMPANY=<회사> -t <이름>-api .
+#   docker build -f Dockerfile.prod --target worker --build-arg COMPANY=<회사> -t <이름>-worker .
+#
+# - 다른 회사의 폴더(app/companies/<다른 회사>)는 어느 층에도 들어가지 않는다:
+#   source 단계에서 지운 뒤 그 결과만 최종 이미지로 복사한다(검사: scripts/check_prod_image.sh).
+# - 테스트(tests/), 데이터 요청 템플릿 도구(data_requests/), 개발 의존성(pytest·ruff·mypy)은 넣지 않는다.
+# - 가상 데이터 생성기(simulator/)는 기본으로 넣지 않는다. 가상 데이터로 시연할 배포에만
+#   --build-arg INCLUDE_SIMULATOR=true 로 넣는다(실제 데이터 배포에는 넣지 않는다).
+# - 소스는 이미지 안에 있다(bind mount 없음). root가 아닌 사용자로 실행하고 --reload를 쓰지 않는다.
+# - worker 단계는 LibreDWG(dwg2dxf)와 한글 글꼴을 더한다(Dockerfile.cad와 같은 방식).
+ARG LIBREDWG_IMAGE=cad-spike:t1
+FROM ${LIBREDWG_IMAGE} AS libredwg
+
+# ---- 의존성: 잠금 파일 그대로, 개발 의존성 없이
+FROM python:3.12-slim AS deps
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /bin/
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+WORKDIR /build
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --locked --no-cache --no-dev
+
+# ---- 소스: 이 회사의 몫만 남긴다
+FROM python:3.12-slim AS source
+ARG COMPANY
+ARG INCLUDE_SIMULATOR=false
+WORKDIR /src
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+COPY simulator ./simulator
+RUN set -eu; \
+    test -n "${COMPANY}" || { echo "COMPANY build-arg가 필요합니다" >&2; exit 1; }; \
+    test -f "app/companies/${COMPANY}/profile.py" || { echo "없는 회사입니다: ${COMPANY}" >&2; exit 1; }; \
+    for dir in app/companies/*/; do \
+      name="$(basename "$dir")"; \
+      if [ "$name" != "${COMPANY}" ]; then rm -rf "$dir"; fi; \
+    done; \
+    if [ "${INCLUDE_SIMULATOR}" != "true" ]; then \
+      rm -rf simulator; \
+      # 가상 데이터 시나리오는 생성기가 있을 때만 쓴다(생성기를 import한다)
+      rm -f app/companies/*/eto_scenario.py; \
+    fi; \
+    find . -name '__pycache__' -type d -prune -exec rm -rf {} +
+
+# ---- 공통 실행 환경
+FROM python:3.12-slim AS runtime
+ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    APP_ENV=production
+# libgomp1: 견적 ML분석(lightgbm)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --create-home app \
+    && mkdir -p /app /iot \
+    && chown app:app /app /iot
+COPY --from=deps /opt/venv /opt/venv
+WORKDIR /app
+COPY --from=source --chown=app:app /src /app
+USER app
+# 모델 파일을 두는 볼륨 자리(볼륨이 이 폴더의 소유자를 물려받는다)
+RUN mkdir -p /app/.ml-models
+
+# ---- API 서버(주기 실행 scheduler도 이 이미지를 쓴다)
+FROM runtime AS api
+EXPOSE 8000
+# 기동 순서: 운영 설정 검사 → DB 표식 사전 검사 → migration → 표식 확인 → 서버.
+# 하나라도 실패하면 서버를 띄우지 않는다.
+CMD ["sh", "-c", "python -m app.production_check && python -m app.cli check-data-environment --before-migration && alembic upgrade head && python -m app.cli check-data-environment && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header"]
+
+# ---- 도면 처리기
+FROM runtime AS worker
+USER root
+COPY --from=libredwg /opt/libredwg /opt/libredwg
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-nanum fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && echo /opt/libredwg/lib > /etc/ld.so.conf.d/libredwg.conf && ldconfig \
+    && /opt/libredwg/bin/dwg2dxf --version
+ENV PATH="/opt/venv/bin:/opt/libredwg/bin:${PATH}"
+USER app
+CMD ["python", "-m", "app.cad_worker"]

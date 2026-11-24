@@ -8,8 +8,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FIXTURES, LOGIN_IDS, STATE_DIR, api, iso, kst, stateOf, type Role, type RunContext } from './helpers.ts'
 
+// 배포용 이미지를 로컬에서 확인할 때만 켠다(자체 서명 인증서)
+const IGNORE_HTTPS_ERRORS = process.env.E2E_IGNORE_HTTPS_ERRORS === 'true'
+
 async function login(baseURL: string, role: Role, password: string): Promise<APIRequestContext> {
-  const context = await request.newContext({ baseURL })
+  const context = await request.newContext({ baseURL, ignoreHTTPSErrors: IGNORE_HTTPS_ERRORS })
   const response = await context.post('/api/auth/login', {
     data: { login_id: LOGIN_IDS[role], password },
     headers: { 'X-CSRF-Protection': '1' },
@@ -29,7 +32,8 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     throw new Error('E2E_PASSWORD, E2E_RUN_ID가 필요합니다(scripts/dev.sh e2e로 실행).')
   }
   mkdirSync(STATE_DIR, { recursive: true })
-  const env = await (await request.newContext({ baseURL })).get('/api/auth/environment')
+  const anonymous = await request.newContext({ baseURL, ignoreHTTPSErrors: IGNORE_HTTPS_ERRORS })
+  const env = await anonymous.get('/api/auth/environment')
   const environment = (await env.json()) as { data_kind: string }
   if (environment.data_kind !== 'synthetic') {
     throw new Error('가상 데이터 환경이 아닙니다. 자동 테스트를 멈춥니다.')

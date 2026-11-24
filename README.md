@@ -307,6 +307,23 @@ scripts/dev.sh e2e -g "출하관리"    # 이름에 그 글자가 든 화면만
 - 개발용 가상 DB를 처음 상태로 되돌릴 때: `scripts/dev.sh reset-synthetic <회사>`(백업 → 새로 만들기 → 생성기로 채우기. 사용자 계정도 사라지므로 끝난 뒤 `scripts/dev.sh admin`으로 관리자를 만든다).
 - Playwright 버전은 `frontend/package.json`의 `@playwright/test`와 `docker-compose.yml`의 `e2e` 이미지 태그가 같아야 한다(지금 1.65.1). 이미지는 약 3.7GB다.
 - CI에는 아직 넣지 않았다.
+- **읽기 전용 화면 점검**: `scripts/dev.sh e2e-readonly`는 지금 떠 있는 환경(가상·실제 모두)에서 45개 화면을 열어만 본다. 자료를 만들지 않고, 조회가 아닌 요청은 브라우저에서 막는다(보내려 하면 실패). 가상 환경에서는 테스트 관리자 계정을 잠깐 켜고, 실제 환경에서는 테스트 계정을 만들지 않고 본인 계정의 아이디·비밀번호를 물어본다.
+
+## 배포 준비 (로컬에서 확인하는 것까지)
+
+AWS에 올리는 순서·비용·받을 것·점검 목록은 [docs/kyungdong/deploy-aws.md](docs/kyungdong/deploy-aws.md)에 있다.
+
+```bash
+scripts/build_prod_images.sh kyungdong kd-mes    # 배포용 이미지 3개(api, worker, frontend)를 만들고 검사한다
+scripts/dev.sh e2e-prod                          # 배포용 이미지로 전체를 띄워 브라우저 자동 테스트(HTTPS, 운영 설정 그대로)
+scripts/dev.sh restore-check                     # 백업·복원 연습: 가상 DB를 백업해 새 DB로 복원하고 행 수를 견준다
+scripts/dev.sh deliverables                      # 산출물 초안(요구사항 추적표·기능대비표·테스트 결과서) 다시 만들기
+```
+
+- 배포용 이미지에는 그 회사의 폴더만 들어간다. `scripts/check_prod_image.sh`가 이미지의 모든 층에서 다른 회사 폴더·이름, 테스트, 개발 도구가 없는지 본다.
+- 배포 구성(`docker-compose.prod.yml`)은 기동할 때 운영 설정을 검사한다(`APP_ENV=production`): HTTPS 전용 쿠키, https 허용 출처, API 문서 꺼짐, 앞단 프록시 수. 하나라도 어기면 뜨지 않는다.
+- 로그인 시도 제한: 15분 안에 계정별 5회, 접속 주소별 20회 실패하면 잠근다(설정값 `LOGIN_*`). 잠긴 동안에도 응답은 틀렸을 때와 같다.
+- 배포 값 파일(`deploy/<회사>/prod.env`)과 인증서는 커밋하지 않는다(예시: `deploy/<회사>/prod.env.example`).
 
 ## 의존성 변경
 
