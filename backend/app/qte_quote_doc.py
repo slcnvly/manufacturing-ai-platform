@@ -22,6 +22,7 @@ from app import business_settings
 from app.config import Settings
 from app.models import GeneratedBom, QuoteDocument, RuleQuote, RuleQuoteLine
 from app.qte_bom import latest_quote
+from app.trace import local_date
 
 INCOMPLETE_NOTE = "원가 불완전: 빠진 입력값 {count}건 — 단가·금액 미확정"
 MAX_NOTES = 20
@@ -109,7 +110,8 @@ def create(
     )
     complete = rule.status == "complete" and rule.total_amount is not None
     notes, needs_review = build_notes(lines, complete)
-    today = db.execute(select(func.current_date())).scalar_one()
+    # 작성일은 업무 시간대의 날짜다(DB 시간대의 날짜를 쓰면 자정~오전에 하루 어긋난다)
+    today = db.execute(select(local_date(func.now()))).scalar_one()
     assert isinstance(today, date)
     unit_price = rule.total_amount if complete else None
     document = QuoteDocument(

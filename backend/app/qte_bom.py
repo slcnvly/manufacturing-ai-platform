@@ -63,6 +63,7 @@ from app.models import (
 )
 from app.qte_cost import QuoteInputs, WorkInput, overhead_amount, overhead_basis
 from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
+from app.trace import local_date
 
 # Feature 이름 → 산식 변수 이름
 FEATURE_VARIABLES = {
@@ -297,7 +298,7 @@ def generate(
 
     inputs는 견적 구조에서만 쓴다. 없으면 회사 기본값(운반·설치는 "넣지 않음")으로 계산한다.
     """
-    on = db.execute(select(func.current_date())).scalar_one()
+    on = db.execute(select(local_date(func.now()))).scalar_one()  # 업무 시간대의 오늘
     assert isinstance(on, date)
     variables: dict[str, Decimal | None] = {
         **feature_variables(db, cad_file.id),
@@ -845,7 +846,7 @@ def recalculate(
     db: Session, settings: Settings, bom: GeneratedBom, inputs: QuoteInputs
 ) -> RuleQuote:
     """저장된 BOM 줄로 원가를 다시 계산해 새 행으로 쌓는다(앞 계산은 그대로 둔다)."""
-    on = db.execute(select(func.current_date())).scalar_one()
+    on = db.execute(select(local_date(func.now()))).scalar_one()  # 업무 시간대의 오늘
     assert isinstance(on, date)
     rows = db.execute(
         select(GeneratedBomLine, BomTemplateLine, Item)
