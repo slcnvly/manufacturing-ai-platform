@@ -9,6 +9,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'user.role_changed': '권한(역할) 변경',
   'user.deactivated': '사용자 비활성화',
   'user.password_reset': '관리자 비밀번호 재설정',
+  'user.login_unlocked': '로그인 잠금 해제',
+  'cli.user_login_unlocked': 'CLI 로그인 잠금 해제',
   'cli.admin_created': 'CLI 관리자 생성',
   'cli.password_reset': 'CLI 비밀번호 재설정',
   'cli.user_deactivated': 'CLI 계정 비활성화',

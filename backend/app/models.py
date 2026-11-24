@@ -86,6 +86,8 @@ class User(Base):
     # CLI로 만든 사용자는 작성자가 없다(NULL).
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    # 관리자가 로그인 잠금을 푼 시각. 이 시각까지의 실패는 잠금 판단에 세지 않는다.
+    login_unlocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(Base):

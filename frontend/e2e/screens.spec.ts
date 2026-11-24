@@ -543,11 +543,37 @@ test.describe('관리자', () => {
     await expect(drawer).toContainText('1.5배')
   })
 
-  test('23 사용자 관리·로그 관리·코드관리 (기존 화면)', async ({ page }) => {
+  test('23 사용자 관리(로그인 잠금 해제)·로그 관리·코드관리', async ({ page, playwright, baseURL }) => {
+    // 이번 실행 전용 계정을 만들고, 로그인하지 않은 다른 접속에서 틀린 비밀번호로 5번 두드려 잠근다
+    const lockedId = `lock${ctx.runId}`
+    const created = await page.request.post('/api/admin/users', {
+      headers: { 'X-CSRF-Protection': '1' },
+      data: { login_id: lockedId, display_name: '잠금 확인용', role: 'viewer', password: `Lock-Check-${ctx.runId}-pw` },
+    })
+    expect(created.ok()).toBeTruthy()
+    const visitor = await playwright.request.newContext({
+      baseURL,
+      ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === 'true',
+    })
+    for (let n = 0; n < 5; n += 1) {
+      const failed = await visitor.post('/api/auth/login', {
+        headers: { 'X-CSRF-Protection': '1' },
+        data: { login_id: lockedId, password: 'Wrong-Passphrase-000' },
+      })
+      expect(failed.status()).toBe(401)
+    }
+    await visitor.dispose()
+
     await page.goto('/adm-01')
     await expect(page.getByText('사용자 관리').first()).toBeVisible()
     await expect(row(page, 'e2e_admin')).toBeVisible()
+    await expect(row(page, 'e2e_admin').getByRole('button', { name: '잠금 해제' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '사용자 추가' })).toBeVisible()
+    await expect(row(page, lockedId)).toContainText('로그인 잠김')
+    await row(page, lockedId).getByRole('button', { name: '잠금 해제' }).click()
+    await expect(toast(page, /로그인 잠금을 풀었습니다/)).toBeVisible()
+    await expect(row(page, lockedId)).not.toContainText('로그인 잠김')
+    await expect(row(page, lockedId).getByRole('button', { name: '잠금 해제' })).toHaveCount(0)
     await page.goto('/mst-03')
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
   })

@@ -39,6 +39,7 @@ export interface UserRow {
   password_changed_at: string
   created_at: string
   updated_at: string
+  login_locked: boolean
 }
 
 export interface AuditLog {

@@ -77,6 +77,14 @@ export function UsersPage() {
       apiFetch<void>(`/admin/users/${id}/reset-password`, { method: 'POST', body: values }),
     onSuccess: () => done('임시 비밀번호를 설정했습니다. 해당 사용자의 기존 로그인은 모두 종료되었습니다.'),
   })
+  const unlock = useMutation({
+    mutationFn: (id: number) => apiFetch<void>(`/admin/users/${id}/unlock-login`, { method: 'POST' }),
+    onSuccess: () => done('로그인 잠금을 풀었습니다. 비밀번호는 그대로입니다.'),
+    onError: (error) => {
+      message.error(errorMessage(error))
+      void queryClient.invalidateQueries({ queryKey: USERS_KEY })
+    },
+  })
 
   const columns: TableColumnsType<UserRow> = [
     { title: '아이디', dataIndex: 'login_id' },
@@ -89,6 +97,7 @@ export function UsersPage() {
         <Space size={4} wrap>
           {u.is_active ? <Tag color="green">활성</Tag> : <Tag>비활성</Tag>}
           {u.must_change_password && <Tag color="orange">비밀번호 변경 필요</Tag>}
+          {u.login_locked && <Tag color="red">로그인 잠김</Tag>}
         </Space>
       ),
     },
@@ -113,6 +122,15 @@ export function UsersPage() {
           >
             비밀번호 재설정
           </Button>
+          {u.login_locked && (
+            <Button
+              size="small"
+              loading={unlock.isPending && unlock.variables === u.id}
+              onClick={() => unlock.mutate(u.id)}
+            >
+              잠금 해제
+            </Button>
+          )}
         </Space>
       ),
     },

@@ -23,6 +23,9 @@ docker compose exec backend python -m simulator.cad write --out .synthetic/cad  
 scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
 ```
 
+- **질문이 나오는 명령은 한 줄씩 입력합니다.** `up <회사> real`(백업 확인 `yes`), `admin`(비밀번호 두 번), `e2e-readonly`(실제 환경에서 아이디·비밀번호),
+  `reset-synthetic`(확인 `yes`)은 답을 기다립니다. 여러 줄을 한꺼번에 붙여 넣으면 다음 줄이 그 답으로 들어가 "중단했습니다"로 끝나고,
+  뒤의 명령은 서버가 꺼진 상태에서 실행됩니다. 앞 명령이 끝난 것을 보고 다음 줄을 넣습니다.
 - 화면: http://127.0.0.1:5173 — 로그인 화면에 회사와 데이터 종류가 크게 보입니다. 계정은 환경마다 따로라서,
   다른 환경에서 만든 계정으로는 "아이디 또는 비밀번호가 올바르지 않습니다"가 나옵니다. 그 환경에 `admin` 명령으로 새로 만듭니다.
 - **`docker compose up -d`를 그냥 치지 마세요.** Compose는 `COMPANY`·`DB_VOLUME` 같은 값을 "명령을 친 터미널의
@@ -93,6 +96,8 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
   `docker compose exec backend python -m app.cli reset-password --login-id admin`
   해당 사용자의 기존 로그인은 모두 종료됩니다.
 - **계정 비활성화**(임시 계정 정리 등): `docker compose exec backend python -m app.cli deactivate-user --login-id <아이디>`
+- **로그인 잠금 해제**(틀린 비밀번호가 쌓여 잠긴 계정): 사용자 관리 화면의 "잠금 해제" 버튼. 관리자 본인이 잠겼으면
+  `docker compose exec backend python -m app.cli unlock-user --login-id <아이디>`. 비밀번호와 세션은 그대로이고 감사 로그에 남습니다.
   기존 로그인이 모두 종료됩니다. 마지막 관리자도 비활성화할 수 있으므로(화면에서는 막힘) 필요하면 `create-admin`으로 다시 만듭니다.
 - CLI 작업도 감사 로그(로그 관리 화면)에 `CLI 관리자 생성`, `CLI 비밀번호 재설정`, `CLI 계정 비활성화`로 남습니다.
 

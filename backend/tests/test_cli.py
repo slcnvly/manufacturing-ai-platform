@@ -150,6 +150,32 @@ def test_deactivate_user_unknown_or_already_inactive(test_engine: Engine) -> Non
     assert len(audit_rows(test_engine, "cli.user_deactivated")) == 1
 
 
+def test_unlock_user_lets_locked_account_log_in(test_engine: Engine, client: TestClient) -> None:
+    """ADM-01: CLI 잠금 해제. 잠긴 계정이 바로 로그인되고 감사 로그가 남는다."""
+    create_user(test_engine, "temp-admin", role="admin")
+    for _ in range(get_settings().login_max_failures_per_account):
+        login(client, "temp-admin", "Wrong-Passphrase-000")
+    assert login(client, "temp-admin").status_code == 401
+
+    code, output = _run(test_engine, ["unlock-user", "--login-id", "Temp-Admin"])
+
+    assert code == 0 and "잠금을 풀었습니다" in output
+    assert login(client, "temp-admin").status_code == 200
+    [row] = audit_rows(test_engine, "cli.user_login_unlocked")
+    assert row["actor_user_id"] is None and row["after"] == {"failures": 5}
+
+
+def test_unlock_user_unknown_or_not_locked(test_engine: Engine) -> None:
+    """ADM-01 실패 경로: 없는 계정과 잠기지 않은 계정은 오류, 감사 로그를 남기지 않는다."""
+    create_user(test_engine, "temp-admin", role="admin")
+    ghost, ghost_out = _run(test_engine, ["unlock-user", "--login-id", "ghost"])
+    idle, idle_out = _run(test_engine, ["unlock-user", "--login-id", "temp-admin"])
+
+    assert (ghost, idle) == (1, 1)
+    assert "찾을 수 없습니다" in ghost_out and "잠겨 있지 않은" in idle_out
+    assert audit_rows(test_engine, "cli.user_login_unlocked") == []
+
+
 # --- NFKC 정규화: CLI ---
 
 HANGUL_PASSWORD = "가나다라마바사아자차카타파하한글"  # 15음절
