@@ -139,7 +139,24 @@ export async function choose(page: Page, scope: Locator | Page, label: string, t
   // 맨 위 항목이 골라지거나 목록이 다시 열린다(이름에 빈칸이 있는 항목에서 가끔 실패하던 원인).
   const searchable = await select.evaluate((el) => el.classList.contains('ant-select-show-search'))
   if (searchable) await page.keyboard.type(text)
-  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: text }).first().click()
+  const dropdown = page.locator('.ant-select-dropdown:visible')
+  const option = dropdown.locator('.ant-select-item-option').filter({ hasText: text }).first()
+  // 선택지를 눌렀는데 값이 들어가지 않고 목록만 열려 있는 일이 가끔 있다(2026-11-24: 46개 중 1개꼴로
+  // 세 번 실행에 두 번, 매번 다른 화면. 목록이 열리는 도중에 누른 클릭이 먹지 않는 것으로 본다).
+  // 값이 들어갈 때까지 다시 누른다. "고른 값이 칸에 들어갔다"는 확인 자체는 그대로다.
+  let attempt = 0
+  await expect(async () => {
+    attempt += 1
+    // 다시 시도할 때: 앞의 클릭이 늦게 먹어 이미 값이 들어갔으면 끝낸다(첫 시도에서는 보지 않는다.
+    // 고치는 창에서는 전의 값이 이미 들어 있고, "불합격" 칸에서 "합격"을 고르는 경우처럼 글자가 겹칠 수 있다)
+    if (attempt > 1 && (await dropdown.count()) === 0 && ((await select.textContent()) ?? '').includes(text)) return
+    if ((await dropdown.count()) === 0) {
+      await select.click()
+      if (searchable) await page.keyboard.type(text)
+    }
+    await option.click({ timeout: 5_000 })
+    await expect(select).toContainText(text, { timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   // 고른 값이 칸에 들어간 것을 먼저 확인한다
   await expect(select).toContainText(text)
   // 목록이 닫혀야 그 아래의 칸·버튼을 누를 수 있다. 느린 환경에서는 목록이 열린 채 남는 일이 있어
