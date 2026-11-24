@@ -93,7 +93,7 @@ def test_shp05_question_uses_only_the_scope_tools(
     assert [t["name"] for t in fake.requests[0].tools] == [
         t["name"] for t in TOOL_DEFINITIONS if t["name"] in SCOPES["SHP-05"].tools
     ]
-    assert len(fake.requests[0].tools) == 4
+    assert len(fake.requests[0].tools) == 5  # 2026-11-23: 문서 검색 도구가 묶음에 더해졌다
     assert [(c["tool_name"], c["status"]) for c in body["tool_calls"]] == [
         ("get_quote_breakdown", "unknown_tool"),
         ("summarize_claims", "ok"),

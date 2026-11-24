@@ -24,8 +24,10 @@ from typing import Any
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app import cad_vision
 from app.cad_extract import EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
 from app.cad_features import FEATURES
+from app.cad_pdf import EXIT_TOO_MANY_PAGES
 from app.config import Settings
 from app.models import (
     CadExtraction,
@@ -176,7 +178,51 @@ def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> Ste
     )
 
 
-def _extract_error(settings: Settings, result: StepResult) -> JobFailed | None:
+def extract_pdf(settings: Settings, pdf: Path, out_dir: Path, file_name: str) -> StepResult:
+    """PDF 도면: 글자 층을 읽어 규칙에 넣고 쪽을 그림으로 그린다(자식 프로세스, 추출과 같은 제한)"""
+    labels = out_dir.parent / "table_labels.json"
+    labels.write_text(json.dumps(settings.cad_table_labels, ensure_ascii=False), "utf-8")
+    return run_limited(
+        [
+            sys.executable,
+            "-m",
+            "app.cad_pdf",
+            "extract",
+            str(pdf),
+            str(out_dir),
+            "--file-name",
+            file_name,
+            "--max-pages",
+            str(settings.cad_pdf_max_pages),
+            "--scale",
+            str(settings.cad_pdf_render_scale),
+            "--cols",
+            str(settings.cad_vision_tile_cols),
+            "--rows",
+            str(settings.cad_vision_tile_rows),
+            "--table-labels",
+            str(labels),
+        ],
+        timeout_seconds=settings.cad_extract_timeout_seconds,
+        max_memory_mb=settings.cad_extract_max_memory_mb,
+        cwd=BACKEND_DIR,
+        env=child_env(),
+    )
+
+
+def _extract_error(
+    settings: Settings, result: StepResult, file_format: str = "dxf"
+) -> JobFailed | None:
+    if file_format == "pdf" and not result.timed_out:
+        if result.returncode == EXIT_READ_FAILED:
+            return JobFailed(
+                "read_failed", "PDF를 읽지 못했습니다(손상됐거나 암호가 걸려 있습니다)."
+            )
+        if result.returncode == EXIT_TOO_MANY_PAGES:
+            return JobFailed(
+                "pdf_too_many_pages",
+                f"PDF 쪽 수가 상한({settings.cad_pdf_max_pages}쪽)을 넘습니다.",
+            )
     if result.timed_out:
         return JobFailed(
             "extract_timeout",
@@ -224,7 +270,11 @@ def _map_model(db: Session, data_source: str, drawing_no: str | None) -> str | N
 
 
 def save_result(
-    db: Session, cad_file: CadFile, result: dict[str, Any], preview: str | None
+    db: Session,
+    cad_file: CadFile,
+    result: dict[str, Any],
+    preview: str | None,
+    preview_png: bytes | None = None,
 ) -> None:
     extraction = db.get(CadExtraction, cad_file.id)
     if extraction is None:
@@ -241,6 +291,7 @@ def save_result(
     extraction.preview_svg = preview
     extraction.preview_bytes = result.get("preview_bytes")
     extraction.preview_note = result.get("preview_note")
+    extraction.preview_png = preview_png
     extraction.created_at = func.now()
 
     extracted: dict[str, dict[str, Any]] = dict(result.get("features", {}))
@@ -261,12 +312,24 @@ def save_result(
     for definition in FEATURES:
         data = extracted.get(definition.name) or {}
         feature = existing.get(definition.name)
+        # 규칙이 읽은 값은 사람이 확정한 칸에도 따로 남긴다(Vision 값과 나란히 보여 주기 위해).
+        # 도면번호로 찾은 모델 코드(mapping)는 규칙이 도면에서 읽은 값이 아니다.
+        by_rule = data.get("source") != "mapping"
+        rule_text = data.get("value_text") if by_rule else None
+        rule_number = _value_number(data.get("value_number")) if by_rule else None
+        rule_confidence = data.get("confidence", "none") if by_rule else None
         if feature is not None and feature.status in HUMAN_STATUSES:
             feature.candidates = data.get("candidates", [])
+            feature.rule_value_text = rule_text
+            feature.rule_value_number = rule_number
+            feature.rule_confidence = rule_confidence
             continue
         if feature is None:
             feature = CadFeature(file_id=cad_file.id, name=definition.name)
             db.add(feature)
+        feature.rule_value_text = rule_text
+        feature.rule_value_number = rule_number
+        feature.rule_confidence = rule_confidence
         feature.value_text = data.get("value_text")
         feature.value_number = _value_number(data.get("value_number"))
         feature.source = data.get("source", "text_rule")
@@ -279,8 +342,75 @@ def save_result(
         feature.updated_at = func.now()
 
 
-def process_job(engine: Engine, settings: Settings, job_id: int) -> None:
-    """작업 하나를 처리한다(상태는 running이어야 한다). 결과는 작업 행에 기록한다."""
+def render_images(settings: Settings, dxf: Path, out_dir: Path) -> list[bytes]:
+    """DXF를 Vision용 그림 묶음으로 그린다(자식 프로세스). 실패하면 빈 목록."""
+    out_dir.mkdir()
+    step = run_limited(
+        [
+            sys.executable,
+            "-m",
+            "app.cad_render",
+            str(dxf),
+            str(out_dir),
+            "--cols",
+            str(settings.cad_vision_tile_cols),
+            "--rows",
+            str(settings.cad_vision_tile_rows),
+        ],
+        timeout_seconds=settings.cad_render_timeout_seconds,
+        max_memory_mb=settings.cad_render_max_memory_mb,
+        cwd=BACKEND_DIR,
+        env=child_env(),
+    )
+    if step.timed_out or step.returncode != 0:
+        logger.warning("cad render failed: code=%s timeout=%s", step.returncode, step.timed_out)
+        return []
+    return [path.read_bytes() for path in sorted(out_dir.glob("*.png"))]
+
+
+def apply_vision(
+    db: Session,
+    settings: Settings,
+    client: cad_vision.VisionClient | None,
+    file_id: int,
+    requested: bool,
+    images: list[bytes] | None,
+) -> None:
+    """Vision 결과를 규칙 결과에 합친다.
+
+    부르지 않았거나 실패했으면 저장해 둔 이전 Vision 값으로 맞춘다.
+
+    Vision이 없거나 실패해도 예외를 내지 않는다(규칙 결과만으로 처리를 끝낸다).
+    """
+    extraction = db.get(CadExtraction, file_id)
+    assert extraction is not None
+    features = {
+        f.name: f for f in db.scalars(select(CadFeature).where(CadFeature.file_id == file_id))
+    }
+    if requested:
+        outcome = cad_vision.run(db, settings, client, file_id, images or [])
+        if outcome.status == "ok":
+            extraction.drawing_kind = outcome.kind
+            cad_vision.merge(features, outcome.kind, outcome.values, settings)
+            return
+    if extraction.drawing_kind is not None:
+        cad_vision.merge(
+            features, extraction.drawing_kind, cad_vision.stored_readings(features), settings
+        )
+
+
+def process_job(
+    engine: Engine,
+    settings: Settings,
+    job_id: int,
+    vision_client: cad_vision.VisionClient | None = None,
+) -> None:
+    """작업 하나를 처리한다(상태는 running이어야 한다). 결과는 작업 행에 기록한다.
+
+    vision_client를 주지 않으면 설정에 따라 만든다(꺼져 있으면 None → 규칙 결과만).
+    """
+    if vision_client is None:
+        vision_client = cad_vision.default_client(settings)
     with Session(engine) as db:
         job = db.get(CadJob, job_id)
         assert job is not None
@@ -289,6 +419,7 @@ def process_job(engine: Engine, settings: Settings, job_id: int) -> None:
         assert cad_file is not None and content is not None
         file_id, file_name, file_format = cad_file.id, cad_file.file_name, cad_file.file_format
         data = content.content
+        vision_requested = job.vision_requested
     metrics: dict[str, int | None] = {}
     try:
         with tempfile.TemporaryDirectory(prefix="cad-") as work:
@@ -307,19 +438,39 @@ def process_job(engine: Engine, settings: Settings, job_id: int) -> None:
                 source.unlink()  # 원본 사본은 바로 지운다(변환 DXF도 작업 후 지워진다)
             out_dir = work_dir / "out"
             out_dir.mkdir()
-            step = extract(settings, dxf, out_dir, file_name)
+            if file_format == "pdf":
+                step = extract_pdf(settings, source, out_dir, file_name)
+            else:
+                step = extract(settings, dxf, out_dir, file_name)
             metrics["extract_ms"] = step.elapsed_ms
             metrics["extract_peak_rss_kb"] = step.peak_rss_kb
-            error = _extract_error(settings, step)
+            error = _extract_error(settings, step, file_format)
             if error is not None:
                 raise error
             result = json.loads((out_dir / "result.json").read_text("utf-8"))
             preview_path = out_dir / "preview.svg"
             preview = preview_path.read_text("utf-8") if preview_path.exists() else None
+            png_path = out_dir / "preview.png"
+            preview_png = png_path.read_bytes() if png_path.exists() else None
+            # Vision용 그림은 부를 수 있을 때만 쓴다(도면당 1회: 올릴 때와 "다시 처리"할 때).
+            # PDF는 추출 단계가 쪽 그림을 이미 만들어 두었다.
+            images: list[bytes] | None = None
+            if vision_requested and vision_client is not None:
+                if file_format == "pdf":
+                    images = [p.read_bytes() for p in sorted((out_dir / "images").glob("*.png"))]
+                else:
+                    images = render_images(settings, dxf, work_dir / "images")
         with Session(engine) as db:
             cad_file = db.get(CadFile, file_id)
             assert cad_file is not None
-            save_result(db, cad_file, result, preview)
+            save_result(db, cad_file, result, preview, preview_png)
+            db.flush()
+            apply_vision(db, settings, vision_client, file_id, vision_requested, images)
+            # 도면당 1회: Vision을 시도했으면(성공·실패·건너뜀 모두) 표시를 내린다.
+            # 다시 부르려면 "다시 처리"를 눌러야 한다.
+            finished_job = db.get(CadJob, job_id, populate_existing=True)
+            assert finished_job is not None
+            finished_job.vision_requested = False
             _finish(db, job_id, "succeeded", None, None, metrics)
             db.commit()
     except JobFailed as failure:

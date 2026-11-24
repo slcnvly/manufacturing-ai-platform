@@ -8,6 +8,7 @@
 #   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(테스트 전용 스택, 결과는 ~/kd-e2e/날짜/)
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
+#   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh reset-synthetic <회사>       그 회사의 가상 DB를 백업한 뒤 새로 만들어 생성기로 다시 채우기
 #
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
@@ -193,12 +194,17 @@ e2e() {
   fixtures="backend/.synthetic/e2e/${run_id}"
   mkdir -p "$out"
   password="$(new_test_password)"
+  # 브라우저 자동 테스트는 OpenAI를 부르지 않는다: 테스트 스택은 임베딩 모델이 비어 있어
+  # (compose의 E2E_RAG_EMBEDDING_MODEL) 문서 등록 화면이 "색인 대기"로 남는 경로를 확인한다.
   if [ -z "${KEEP_TEST_STACK:-}" ]; then trap test_stack_down EXIT; fi
   test_stack_up "$password"
   docker compose exec -T backend-e2e python -m simulator.orders write-files \
     --out ".synthetic/e2e/${run_id}/a" --key-prefix "EA${run_id}-" >/dev/null
   docker compose exec -T backend-e2e python -m simulator.orders write-files \
     --out ".synthetic/e2e/${run_id}/b" --key-prefix "EB${run_id}-" >/dev/null
+  # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다
+  docker compose exec -T backend-e2e python -m simulator.cad write \
+    --out ".synthetic/e2e/${run_id}/cad" >/dev/null
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
     docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
   rm -rf "$fixtures"
@@ -228,6 +234,18 @@ agent_eval() {
   if [ -z "${KEEP_TEST_STACK:-}" ]; then trap test_stack_down EXIT; fi
   test_stack_up "$(new_test_password)"
   docker compose exec -T backend-e2e python -m simulator.agent_eval_trace "$@"
+}
+
+doc_eval() {
+  # 문서 검색 평가. 테스트 전용 스택에서 돈다. 인자는 simulator.agent_eval_docs에 그대로 넘긴다.
+  #   scripts/dev.sh doc-eval list                   문항·정답·판정 기준 출력(모델 호출 없음)
+  #   scripts/dev.sh doc-eval run --real ...         가상 문서 색인 + 실제 모델 호출(비용 발생, 상한 필수)
+  load_test_env
+  # 테스트 스택은 기본으로 임베딩 모델이 비어 있다. 이 평가에서만 켠다.
+  export E2E_RAG_EMBEDDING_MODEL="${RAG_EMBEDDING_MODEL:-text-embedding-3-small}"
+  if [ -z "${KEEP_TEST_STACK:-}" ]; then trap test_stack_down EXIT; fi
+  test_stack_up "$(new_test_password)"
+  docker compose exec -T backend-e2e python -m simulator.agent_eval_docs "$@"
 }
 
 reset_synthetic() {
@@ -262,6 +280,7 @@ case "${1:-status}" in
   e2e) shift; e2e "$@" ;;
   quote-flow) shift; quote_flow "$@" ;;
   agent-eval) shift; agent_eval "$@" ;;
+  doc-eval) shift; doc_eval "$@" ;;
   backup) shift; backup "$@" ;;
   up) shift; up "$@" ;;
   admin)
@@ -269,5 +288,5 @@ case "${1:-status}" in
     docker compose exec backend python -m app.cli create-admin \
       --login-id "${2:?아이디가 필요합니다}" --display-name "${3:?표시 이름이 필요합니다}"
     ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac

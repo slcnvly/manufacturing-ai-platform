@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import app.companies
@@ -71,6 +72,34 @@ DEFAULT_INSPECTION_TYPES = (
     InspectionType("outgoing", "출하검사", "production_order", required_for_shipment=True),
 )
 DEFAULT_CLAIM_TYPES: Mapping[str, str] = {"quality": "품질", "delivery": "납기", "other": "기타"}
+DEFAULT_DOCUMENT_TYPES: Mapping[str, str] = {
+    "inspection_standard": "검사기준서",
+    "work_standard": "작업표준서",
+    "quality_manual": "품질 매뉴얼",
+    "shipping_standard": "출하 기준서",
+    "claim_procedure": "클레임 대응 절차서",
+    "other": "기타",
+}
+
+
+@dataclass(frozen=True)
+class SampleDocument:
+    """가상 문서 한 개(내용은 지어낸 것). file = 회사 폴더 documents/ 아래 파일 이름."""
+
+    doc_no: str
+    doc_type: str
+    title: str
+    revision: str
+    file: str
+
+
+def sample_document_text(company: str, file: str) -> str:
+    """회사 폴더의 가상 문서 본문. 설정된 회사의 폴더만 읽는다."""
+    package = importlib.import_module(f"app.companies.{company}")
+    assert package.__file__ is not None
+    return (Path(package.__file__).parent / "documents" / file).read_text(encoding="utf-8")
+
+
 DEFAULT_LEAD_TIME_KPIS = (
     LeadTimeKpi(
         "manufacturing",
@@ -110,6 +139,10 @@ class CompanyProfile:
     lead_time_kpis: tuple[LeadTimeKpi, ...] = DEFAULT_LEAD_TIME_KPIS
     # "포장 완료" = 이 공정의 종료 시각. 비어 있으면 공정 목록의 마지막 공정.
     packing_process_code: str = ""
+    # Agent가 찾아보는 문서의 종류(문서 등록 화면의 선택지)
+    document_types: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_DOCUMENT_TYPES))
+    # 가상 데이터 환경에 넣는 가상 문서 묶음(회사 폴더의 documents/ 아래 파일). 없으면 넣지 않는다.
+    sample_documents: tuple["SampleDocument", ...] = ()
 
 
 def final_process_code(profile: CompanyProfile) -> str | None:

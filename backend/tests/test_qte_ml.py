@@ -12,29 +12,57 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
 
 from app import qte_ml
-from app.config import get_settings
+from app.config import Settings, get_settings
+from app.db import get_engine
 from app.main import app
-from simulator.qte_ml import SEED, synthetic_rows
+from app.models import CadFeature, GeneratedBom, RuleQuote, User
+from simulator.qte_ml import SEED, NoBaselineError, rule_cost, synthetic_rows
 from simulator.qte_ml import main as train_command
+from tests.conftest import TEST_BASE_URL, truncate_all
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
 from tests.test_quote_flow import generate
+from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
 ROWS = 300
 
 
+def _scenario_settings(**update: Any) -> Settings:
+    return get_settings().model_copy(update={"company": scenario_company(), **update})
+
+
 @pytest.fixture(scope="module")
-def trained(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
+def training_data(test_engine: Engine) -> tuple[list[dict[str, Any]], list[Decimal], int]:
+    """시스템 규칙 원가 계산으로 만든 가상 학습 데이터(모듈에서 한 번).
+
+    가상 표준 BOM·단가가 있어야 하므로 가상 견적 흐름을 한 건 만든 뒤 계산하고, 표를 다시 비운다.
+    """
+    truncate_all(test_engine)
+    app.dependency_overrides[get_engine] = lambda: test_engine
+    try:
+        with TestClient(app, base_url=TEST_BASE_URL) as client:
+            generate(admin_client(lambda: client, test_engine), test_engine, 1)
+        with Session(test_engine) as db:
+            return synthetic_rows(db, _scenario_settings(), ROWS)
+    finally:
+        app.dependency_overrides.clear()
+        truncate_all(test_engine)
+
+
+@pytest.fixture(scope="module")
+def trained(
+    tmp_path_factory: pytest.TempPathFactory,
+    training_data: tuple[list[dict[str, Any]], list[Decimal], int],
+) -> tuple[Path, dict[str, Any]]:
     """가상 데이터로 한 번 학습한 모델(모듈 안에서 함께 쓴다)."""
     root = tmp_path_factory.mktemp("ml")
-    settings = get_settings().model_copy(
-        update={"ml_model_dir": str(root), "company": scenario_company()}
-    )
-    rows, targets = synthetic_rows(ROWS)
+    settings = _scenario_settings(ml_model_dir=str(root))
+    rows, targets, _skipped = training_data
     meta = qte_ml.train(
         rows, targets, qte_ml.model_dir(settings), data_kind="synthetic", source="테스트", seed=SEED
     )
@@ -64,29 +92,84 @@ def with_model(
     yield meta
 
 
-def test_qte05_synthetic_rows_are_deterministic_and_have_gaps() -> None:
-    """가상 학습 데이터는 고정 시드로 같은 결과이고, 일부 값은 일부러 비어 있다 (QTE-05)."""
-    rows, targets = synthetic_rows(200)
-    again_rows, again_targets = synthetic_rows(200)
-    assert rows == again_rows and targets == again_targets
-    assert all(t > 0 for t in targets) and len(rows) == 200
-    assert any(r["capacity_l"] is None for r in rows)
-    assert synthetic_rows(50, seed=1)[1] != synthetic_rows(50, seed=2)[1]
+def test_qte05_synthetic_rows_use_system_rule_cost_and_leave_no_data(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """가상 학습 데이터의 원가는 시스템 규칙 원가 계산 그대로이고 DB에 남지 않는다 (QTE-05).
+
+    고정 시드로 같은 결과, 규칙 원가가 나오지 않는 건(노즐 수 없음)은 0으로 채우지 않고 뺀다.
+    """
+    client = admin_client(make_client, test_engine)
+    generate(client, test_engine, 1)
+    settings = _scenario_settings()
+    counts = "SELECT (SELECT count(*) FROM cad_files) * 1000 + (SELECT count(*) FROM rule_quotes)"
+    before = scalar(test_engine, counts)
+    with Session(test_engine) as db:
+        rows, targets, skipped = synthetic_rows(db, settings, 80)
+        again = synthetic_rows(db, settings, 80)
+        other_seed = synthetic_rows(db, settings, 80, seed=2)
+    assert (rows, targets, skipped) == again and targets != other_seed[1]
+    assert skipped > 0 and len(rows) + skipped == 80 and len(targets) == len(rows)
+    assert all(r["nozzle_count"] is not None for r in rows)  # 규칙 원가가 안 나오는 건은 빠졌다
+    assert any(r["capacity_l"] is None for r in rows) and all(t > 0 for t in targets)
+    assert scalar(test_engine, counts) == before  # 계산에 쓴 가상 도면·원가는 저장하지 않는다
+
+    # 잡음을 끄면 정답 = 시스템이 그 도면에 낸 규칙 원가 합계와 정확히 같다
+    file_id = scalar(test_engine, "SELECT min(file_id) FROM generated_boms")
+    with Session(test_engine) as db:
+        features = {
+            f.name: f for f in db.scalars(select(CadFeature).where(CadFeature.file_id == file_id))
+        }
+        row: dict[str, Any] = {}
+        for name in qte_ml.INPUTS:
+            feature = features.get(name)
+            if feature is not None and feature.value_number is not None:
+                row[name] = feature.value_number
+            elif feature is not None and feature.value_text is not None:
+                row[name] = feature.value_text
+        stored = db.scalar(
+            select(RuleQuote.total_amount)
+            .join(GeneratedBom, GeneratedBom.id == RuleQuote.bom_id)
+            .where(GeneratedBom.file_id == file_id)
+            .order_by(RuleQuote.id.desc())
+        )
+        user_id = db.scalar(select(User.id))
+        assert user_id is not None and stored is not None and stored > 0
+        assert rule_cost(db, settings, user_id, 1, row) == stored
+        db.rollback()
+
+
+def test_qte05_training_data_needs_baseline_and_synthetic_environment(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """가상 표준 BOM·단가가 없거나 실제 환경이면 학습 데이터를 만들지 않는다 (QTE-05)."""
+    with Session(test_engine) as db:
+        with pytest.raises(NoBaselineError):
+            synthetic_rows(db, _scenario_settings(), 60)
+        with pytest.raises(ValueError, match="가상 데이터 환경"):
+            synthetic_rows(db, _scenario_settings(data_kind="real"), 60)
+    monkeypatch.setattr("app.db.get_engine", lambda: test_engine)
+    monkeypatch.setattr("app.config.get_settings", lambda: _scenario_settings())
+    assert train_command(["train", "--rows", "60"]) == 1
 
 
 def test_qte05_training_is_reproducible_and_reports_both_metrics(
-    trained: tuple[Path, dict[str, Any]], tmp_path: Path
+    trained: tuple[Path, dict[str, Any]],
+    training_data: tuple[list[dict[str, Any]], list[Decimal], int],
+    tmp_path: Path,
 ) -> None:
     """학습·검증 분리(고정 시드), 평균 오차율과 ±5% 안 비율을 둘 다 남긴다. 다시 학습해도 같다."""
     _root, meta = trained
-    assert (meta["rows_train"], meta["rows_valid"]) == (ROWS - ROWS // 5, ROWS // 5)
+    rows, targets, skipped = training_data
+    assert len(rows) == ROWS - skipped and skipped > 0
+    valid = len(rows) // 5
+    assert (meta["rows_train"], meta["rows_valid"]) == (len(rows) - valid, valid)
     mape, within = Decimal(meta["mape_percent"]), Decimal(meta["within_5_percent"])
     assert Decimal(0) < mape < Decimal(30) and Decimal(0) <= within <= Decimal(100)
     assert meta["data_kind"] == "synthetic" and meta["inputs"] == list(qte_ml.INPUTS)
     assert sum(Decimal(v) for v in meta["importance_percent"].values()) == pytest.approx(
         Decimal(100), abs=Decimal("0.5")
     )
-    rows, targets = synthetic_rows(ROWS)
     again = qte_ml.train(rows, targets, tmp_path, data_kind="synthetic", source="테스트", seed=SEED)
     assert again["mape_percent"] == meta["mape_percent"]
     assert again["model_sha256"] == meta["model_sha256"]

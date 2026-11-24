@@ -28,6 +28,7 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db, get_engine
+from app.hub_documents import EmbeddingClientFactory, get_embedding_client_factory
 from app.models import AgentModelRequest, AgentQuestion, AgentToolCall, User
 from app.permissions import ADMIN_ROLE, has_permission, require_permission
 
@@ -128,6 +129,8 @@ class QuestionSummaryOut(BaseModel):
 class QuestionOut(QuestionSummaryOut):
     tool_calls: list[ToolCallOut]
     usage: UsageOut
+    # 문서 검색으로 찾은 부분(문서번호·개정·제목·절·순서)과 답변의 숫자 가운데 그 부분에 있는 것
+    document_sources: list[dict[str, Any]]
 
 
 class QuestionPage(BaseModel):
@@ -198,6 +201,7 @@ def _detail(db: Session, question: AgentQuestion, user: User) -> QuestionOut:
             reasoning_tokens=usage[4],
             cost_usd=usage[5],
         ),
+        document_sources=list(question.document_sources),
     )
 
 
@@ -277,6 +281,7 @@ def ask_question(
     engine: Annotated[Engine, Depends(get_engine)],
     settings: Annotated[Settings, Depends(get_settings)],
     factory: Annotated[ModelClientFactory, Depends(get_model_client_factory)],
+    embedder: Annotated[EmbeddingClientFactory, Depends(get_embedding_client_factory)],
 ) -> Any:
     """질문 하나를 처리하고(동기, 최대 질문 시간 제한) 결과를 돌려준다(AGT-01)."""
     reason = availability(settings)
@@ -308,6 +313,7 @@ def ask_question(
         settings,
         ctx,
         allowed_tools=None if scope is None else frozenset(scope.tools),
+        embedder=embedder(settings),
     ).run(question)
     db.expire_all()
     loaded = _load(db, question.id)

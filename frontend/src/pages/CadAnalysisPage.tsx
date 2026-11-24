@@ -1,4 +1,4 @@
-// QTE-01 CAD도면분석: 도면(.dwg/.dxf) 업로드 → cad-worker가 변환·추출 → 처리 상태·Feature 요약.
+// QTE-01 CAD도면분석: 도면(.dwg/.dxf/.pdf) 업로드 → cad-worker가 변환·추출 → 처리 상태·Feature 요약.
 // 검토·수정은 QTE-02(객체 인식 결과 관리) 화면에서 한다.
 import { UploadOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -45,7 +45,8 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
     <Card size="small" title="도면 업로드">
       <Flex vertical gap={8}>
         <Typography.Text type="secondary">
-          .dwg 또는 .dxf, 20MB 이하. DWG는 LibreDWG로 DXF 변환 후 추출합니다(변환한 DXF는 저장하지 않음). 처리는
+          .dwg, .dxf 또는 .pdf, 20MB 이하(PDF는 10쪽 이하). DWG는 LibreDWG로 DXF 변환 후 추출합니다(변환한 DXF는
+          저장하지 않음). PDF는 글자 층이 있으면 글자를 읽고, 쪽을 그림으로 바꿔 Vision이 읽습니다. 처리는
           cad-worker(docker compose --profile cad)가 합니다.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
@@ -59,13 +60,13 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
             ]}
           />
           <Upload
-            accept=".dwg,.dxf"
+            accept=".dwg,.dxf,.pdf"
             maxCount={1}
             fileList={fileList}
             beforeUpload={(selected) => {
               const lower = selected.name.toLowerCase()
-              if (!lower.endsWith('.dwg') && !lower.endsWith('.dxf')) {
-                setLocalError('.dwg 또는 .dxf 파일만 올릴 수 있습니다.')
+              if (!lower.endsWith('.dwg') && !lower.endsWith('.dxf') && !lower.endsWith('.pdf')) {
+                setLocalError('.dwg, .dxf 또는 .pdf 파일만 올릴 수 있습니다.')
                 setFile(null)
               } else {
                 setLocalError(null)

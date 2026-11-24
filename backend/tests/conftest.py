@@ -93,6 +93,10 @@ def test_engine(test_database_url: str, migrated_test_database: None) -> Iterato
 @pytest.fixture(autouse=True)
 def clean_tables(test_engine: Engine) -> None:
     """각 테스트 전에 이번 작업의 테이블을 비운다(테스트 DB에서만 실행된다)."""
+    truncate_all(test_engine)
+
+
+def truncate_all(test_engine: Engine) -> None:
     from sqlalchemy import text
 
     with test_engine.begin() as connection:
@@ -100,13 +104,14 @@ def clean_tables(test_engine: Engine) -> None:
             text(
                 "TRUNCATE kpi_targets, quality_standards, work_standards, system_settings, "
                 "work_conditions, notification_reads, notifications, notification_rules, "
-                "training_exports, "
+                "training_exports, rag_embedding_requests, rag_chunks, rag_documents, "
                 "claims, shipments, inspections, process_results, material_usages, "
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "
                 "agent_tool_calls, agent_model_requests, agent_questions, "
                 "quote_documents, rule_quote_lines, rule_quotes, "
                 "generated_bom_lines, generated_boms, "
+                "cad_vision_runs, "
                 "cad_feature_edits, cad_features, cad_extractions, cad_jobs, cad_file_contents, "
                 "cad_files, "
                 "quote_history, drawing_order_links, drawing_revisions, drawings, quote_rates, "
