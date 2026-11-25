@@ -6,6 +6,9 @@
 - 머리글이 정의와 다르면 그 시트는 가져오지 않는다(무엇이 다른지 알려 준다).
 - ✎ 칸이 모두 빈 줄은 "답 없음"이다. 오류가 아니고 아무것도 바꾸지 않는다.
 - 이 모듈은 DB를 보지 않는다. 금액은 Decimal, 인원·일수도 Decimal(반나절 = 0.5).
+- 표는 두 가지다: 처음 만든 6장(SHEETS)과, 도면 → 견적서에 꼭 필요한 것만 남긴 3장(SHORT_SHEETS).
+  3장짜리는 ✎ 표시 대신 색으로 구분하고(회색 = 미리 채움, 노란색 = 회사가 적음), 예시 줄이 없다.
+  시트 이름이 서로 달라 한 파일에 어느 쪽이 들어 있든 읽는다.
 """
 
 import hashlib
@@ -76,10 +79,14 @@ class Column:
     header: str
     field: str
     price: bool = False
+    # 회사가 적는 칸인가. None이면 머리글의 ✎ 표시로 정한다(줄인 표는 색으로 구분해 표시가 없다)
+    fill: bool | None = None
+    # 인쇄·화면에서 숨기는 칸(견적 이력을 만들 때만 쓰는 값)
+    hidden: bool = False
 
     @property
     def company(self) -> bool:
-        return self.header.startswith(COMPANY_MARK)
+        return self.header.startswith(COMPANY_MARK) if self.fill is None else self.fill
 
 
 @dataclass(frozen=True)
@@ -212,7 +219,68 @@ SHEETS: tuple[Sheet, ...] = (
     ),
 )
 SHEET_ORDER = [s.name for s in SHEETS]
-SHEET_BY_NAME = {s.name: s for s in SHEETS}
+
+# ---- 줄인 표(3장): 도면 → 견적서에 꼭 필요한 것만. 미리 채운 칸은 회색, 회사가 적는 칸은 노란색
+SHORT_PAIRS = "① 견적과 도면 짝"
+SHORT_WORK = "② 제작 작업량 기준"
+SHORT_PARTS = "③ 단가 없는 구매품·제어반"
+UNKNOWN_SIZE = "(크기 모름)"
+UNKNOWN_WORDS = {"모름", "모르겠음", "?"}
+
+SHORT_SHEETS: tuple[Sheet, ...] = (
+    Sheet(
+        SHORT_PAIRS,
+        "① 견적과 도면의 짝",
+        (
+            Column("받은 견적서 파일 이름", "file_name", fill=False),
+            Column("견적 날짜", "quote_date", fill=False),
+            Column("설비 이름", "product_name", fill=False),
+            Column("용량", "capacity", fill=False),
+            Column("견적 합계(원)", "quote_amount", price=True, fill=False, hidden=True),
+            Column("이 견적에 쓴 도면 파일 이름(여러 개면 쉼표)", "drawings", fill=True),
+            Column("최종 판인가요(예/아니오)", "is_final", fill=True),
+            Column("수주하셨나요(예/아니오/모름)", "is_ordered", fill=True),
+        ),
+        ("file_name",),
+    ),
+    Sheet(
+        SHORT_WORK,
+        "② 제작 작업량 기준",
+        (
+            Column("설비 종류", "family", fill=False),
+            Column("크기 구간", "size", fill=False),
+            Column("작업 종류(견적서에 적힌 이름)", "work_name", fill=False),
+            Column("인원(견적서 값)", "quote_persons", fill=False),
+            Column("일수(견적서 값)", "quote_days", fill=False),
+            Column("하루 단가(원, 견적서 값)", "quote_rate", price=True, fill=False),
+            Column("어느 견적서", "source_file", fill=False),
+            Column("견적 날짜", "source_date", fill=False),
+            Column("다른 견적서의 값", "other_values", fill=False),
+            Column("보통 인원(명)", "persons", fill=True),
+            Column("보통 일수(일)", "days", fill=True),
+            Column("보통 하루 단가(원)", "rate", price=True, fill=True),
+            Column("비고", "memo", fill=True),
+        ),
+        ("family", "size", "work_name"),
+    ),
+    Sheet(
+        SHORT_PARTS,
+        "③ 단가가 없는 구매품·제어반",
+        (
+            Column("품목 이름", "name", fill=False),
+            Column("규격(도면에 적힌 글자)", "spec", fill=False),
+            Column("나온 도면 수", "count", fill=False),
+            Column("단가(원)", "price", price=True, fill=True),
+            Column("구매처(선택)", "vendor", fill=True),
+            Column("비고", "memo", fill=True),
+        ),
+        ("name", "spec"),
+    ),
+)
+SHORT_SHEET_ORDER = [s.name for s in SHORT_SHEETS]
+ALL_SHEETS: tuple[Sheet, ...] = SHEETS + SHORT_SHEETS
+ALL_SHEET_ORDER = SHEET_ORDER + SHORT_SHEET_ORDER
+SHEET_BY_NAME = {s.name: s for s in ALL_SHEETS}
 
 
 def normalize(value: object) -> str:
@@ -220,7 +288,7 @@ def normalize(value: object) -> str:
     return _SPACES.sub(" ", unicodedata.normalize("NFKC", str(value))).strip()
 
 
-_SHEET_BY_NORMALIZED = {normalize(s.name): s for s in SHEETS}
+_SHEET_BY_NORMALIZED = {normalize(s.name): s for s in ALL_SHEETS}
 
 
 def _blank(value: object) -> bool:
@@ -570,7 +638,144 @@ def _parse_answers(row: RequestRow, sheet: Sheet) -> None:
     }
 
 
+def size_range(text: str | None) -> tuple[Decimal | None, Decimal | None]:
+    """크기 구간 글자 → (이상, 미만) 용량(L). "500L 이상 2,000L 미만", "500L 미만", "10,000L 이상".
+
+    비었거나 "(크기 모름)"이면 구간 없음(모든 크기). 읽을 수 없으면 CellError.
+    """
+    if text is None or normalize(text) == UNKNOWN_SIZE:
+        return None, None
+    flat = text.replace(",", "").replace(" ", "")
+    low = re.search(r"(\d+(?:\.\d+)?)L이상", flat)
+    high = re.search(r"(\d+(?:\.\d+)?)L미만", flat)
+    if low is None and high is None:
+        raise CellError('크기 구간은 "500L 이상 2,000L 미만"처럼 적어 주세요.')
+    size_min = Decimal(low[1]) if low else None
+    size_max = Decimal(high[1]) if high else None
+    if size_min is not None and size_max is not None and size_max <= size_min:
+        raise CellError("크기 구간의 끝은 시작보다 커야 합니다.")
+    return size_min, size_max
+
+
+def head_count(value: object) -> Decimal | None:
+    """인원 칸: 숫자이거나 "기술자 1, 보조 2" 같은 글자. 글자면 안의 숫자를 더한다(없으면 없음)."""
+    if _blank(value):
+        return None
+    if isinstance(value, int | float | Decimal) and not isinstance(value, bool):
+        return number(value, maximum=Decimal(1000))
+    found = re.findall(r"\d+(?:\.\d+)?", str(value))
+    if not found:
+        return None
+    total = sum((Decimal(n) for n in found), Decimal(0))
+    if total > 1000:
+        raise CellError("값이 너무 큽니다.")
+    return total
+
+
+def work_code(name: str) -> str:
+    """작업 종류 이름(회사가 쓴 그대로)에서 만든 코드. 같은 이름이면 같은 코드다."""
+    key = re.sub(r"\s+", "", name).upper()
+    return "W-" + hashlib.sha256(key.encode()).hexdigest()[:10].upper()
+
+
+def _parse_short_pairs(row: RequestRow, sheet: Sheet) -> None:
+    file_name = _cell(row, sheet, "file_name", text_of)
+    if file_name is None and not row.errors:
+        row.error(_header(sheet, "file_name"), "견적서 파일 이름이 비어 있습니다.")
+    quote_date = _cell(row, sheet, "quote_date", day)
+    amount = _cell(row, sheet, "quote_amount", number)
+    drawings_text = _cell(row, sheet, "drawings", lambda v: text_of(v, 5000))
+    drawings = [n.strip() for n in _SPLIT.split(drawings_text or "") if n.strip()]
+    if len(set(drawings)) != len(drawings):
+        row.error(_header(sheet, "drawings"), "같은 도면 파일 이름을 두 번 적었습니다.")
+    if any(len(n) > MAX_TEXT for n in drawings) or len(drawings) > 50:
+        row.error(_header(sheet, "drawings"), "도면 파일 이름이 너무 길거나 너무 많습니다.")
+
+    def ordered(value: object) -> bool | None:
+        text = text_of(value)
+        return None if text is None or text in UNKNOWN_WORDS else yes_no(text)
+
+    is_final = _cell(row, sheet, "is_final", yes_no)
+    is_ordered = _cell(row, sheet, "is_ordered", ordered)
+    row.values = {
+        "file_name": file_name,
+        "quote_no": None,
+        "quote_date": quote_date.isoformat() if quote_date else None,
+        "drawings": drawings,
+        "is_final": is_final,
+        "is_ordered": is_ordered,
+        "memo": None,
+        # 견적 이력에 없는 견적을 만들 때 쓰는 값(견적 합계는 숨긴 칸에 있다)
+        "seed": {
+            "quote_no": None,
+            "quote_date": quote_date.isoformat() if quote_date else None,
+            "quote_amount": num_text(amount),
+        },
+        "answered": bool(drawings) or is_final is not None or is_ordered is not None,
+    }
+
+
+def _parse_short_work(row: RequestRow, sheet: Sheet) -> None:
+    family = _cell(row, sheet, "family", lambda v: text_of(v, 50))
+    size_text = _cell(row, sheet, "size", lambda v: text_of(v, 50))
+    name = _cell(row, sheet, "work_name", lambda v: text_of(v, 100))
+    size_min: Decimal | None = None
+    size_max: Decimal | None = None
+    try:
+        size_min, size_max = size_range(size_text)
+    except CellError as exc:
+        row.error(_header(sheet, "size"), str(exc))
+    quote_persons = _cell(row, sheet, "quote_persons", head_count)
+    quote_days = _cell(row, sheet, "quote_days", lambda v: number(v, maximum=Decimal(10000)))
+    quote_rate = _cell(row, sheet, "quote_rate", number)
+    persons = _cell(row, sheet, "persons", lambda v: number(v, maximum=Decimal(1000)))
+    days = _cell(row, sheet, "days", lambda v: number(v, maximum=Decimal(10000)))
+    rate = _cell(row, sheet, "rate", number)
+    usual = persons is not None and days is not None
+    if (persons is None) != (days is None):
+        row.error(_header(sheet, "persons"), "보통 인원과 보통 일수를 둘 다 적어 주세요.")
+    # 보통 값을 적었으면 그 값, 아니면 견적서 값. 견적서에 인원이 없는 작업은 1명으로 본다
+    final_days = days if usual else quote_days
+    final_persons = persons if usual else (quote_persons or (Decimal(1) if quote_days else None))
+    answered = final_days is not None and final_persons is not None
+    if answered and (family is None or name is None):
+        row.error(_header(sheet, "work_name"), "설비 종류 또는 작업 종류가 비어 있습니다.")
+    row.values = {
+        "family": family,
+        "size": size_text,
+        "size_min": num_text(size_min),
+        "size_max": num_text(size_max),
+        "work_name": name,
+        "work_code": work_code(name) if name else None,
+        "persons": num_text(final_persons),
+        "days": num_text(final_days),
+        "rate": num_text(rate if rate is not None else quote_rate),
+        # 보통 값을 적어 준 줄만 바로 쓰는 기준이 된다. 견적서 값만 있는 줄은 후보(쓰지 않음)다
+        "confirmed": usual,
+        "memo": _cell(row, sheet, "memo", lambda v: text_of(v, 1000)),
+        "answered": answered,
+    }
+
+
+def _parse_short_parts(row: RequestRow, sheet: Sheet) -> None:
+    name = _cell(row, sheet, "name", lambda v: text_of(v, 100))
+    price = _cell(row, sheet, "price", number)
+    if price is not None and name is None:
+        row.error(_header(sheet, "name"), "품목 이름이 비어 있습니다.")
+    row.values = {
+        "name": name,
+        "spec": _cell(row, sheet, "spec", text_of),
+        "price": num_text(price),
+        "vendor": _cell(row, sheet, "vendor", lambda v: text_of(v, 200)),
+        "memo": _cell(row, sheet, "memo", lambda v: text_of(v, 500)),
+        "answered": price is not None,
+    }
+
+
 _PARSERS = {
+    SHORT_PAIRS: _parse_short_pairs,
+    SHORT_WORK: _parse_short_work,
+    SHORT_PARTS: _parse_short_parts,
     PAIRS: _parse_pairs,
     RATES: _parse_rates,
     WORK: _parse_work,
@@ -630,7 +835,7 @@ def file_seed(file_name: str) -> str:
 def build_workbook(rows_by_sheet: dict[str, list[dict[str, Any]]]) -> bytes:
     """같은 구조의 표를 만든다(가상 자료·테스트용). 줄은 칸 이름 → 값."""
     workbook = Workbook(write_only=True)
-    for sheet in SHEETS:
+    for sheet in ALL_SHEETS:
         if sheet.name not in rows_by_sheet:
             continue
         worksheet = workbook.create_sheet(sheet.name)

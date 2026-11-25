@@ -3,7 +3,8 @@
 모두 지어낸 값이다(실제 회사의 견적·단가·원가가 아니다). 구조는 app/request_form.py의 정의 그대로다.
 
   python -m simulator.request_table --out <폴더>
-      → 가상_자료요청_표_보낸것.xlsx, 가상_자료요청_표_채운것.xlsx
+      → 가상_자료요청_표_보낸것.xlsx, 가상_자료요청_표_채운것.xlsx (6장짜리)
+        가상_견적자료_요청_보낸것.xlsx, 가상_견적자료_요청_채운것.xlsx (줄인 3장짜리)
         (데이터통합관리의 "자료 요청 표 가져오기"에 둘을 함께 올려 본다)
   --drawing <도면 파일 이름> 을 주면(여러 번 가능) 견적 1·2번의 도면으로 그 이름을 적는다
         (시스템에 올라와 있는 가상 도면의 이름을 주면 "시스템 계산 vs 최종 견적"에 잡힌다).
@@ -14,7 +15,18 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from app.request_form import ANSWERS, COSTS, OPTIONS, PAIRS, RATES, WORK, build_workbook
+from app.request_form import (
+    ANSWERS,
+    COSTS,
+    OPTIONS,
+    PAIRS,
+    RATES,
+    SHORT_PAIRS,
+    SHORT_PARTS,
+    SHORT_WORK,
+    WORK,
+    build_workbook,
+)
 
 Rows = dict[str, list[dict[str, Any]]]
 
@@ -138,6 +150,91 @@ def filled_rows(drawings: Sequence[str] = ()) -> Rows:
     return rows
 
 
+# ---- 줄인 표(3장). 같은 가상 견적을 쓰되 1번 견적은 두 판(파일 두 개)이다.
+SHORT_QUOTES: tuple[tuple[str, str, str, str, int], ...] = (
+    ("가상 견적서 VQ-S-01.pdf", "2026-03-02", "가상 반응기", "1,000L", 31_000_000),
+    ("가상 견적서 VQ-S-01-수정.pdf", "2026-03-05", "가상 반응기", "1,000L", 30_000_000),
+    ("가상 견적서 VQ-S-02.pdf", "2026-04-11", "가상 저장탱크", "2,000L", 42_000_000),
+    ("가상 견적서 VQ-S-03.pdf", "2026-05-20", "가상 혼합탱크", "500L", 18_500_000),
+)
+SHORT_SIZES = ("500L 미만", "500L 이상 2,000L 미만", "2,000L 이상 10,000L 미만")
+
+
+def short_sent_rows() -> Rows:
+    """회사에 보내는 줄인 표: 미리 채운 칸(회색)만 있다."""
+    work: list[dict[str, Any]] = [
+        {
+            "family": "가상 반응기",
+            "size": SHORT_SIZES[1],
+            "work_name": "가상 WELDING",
+            "quote_persons": "가상 기술자 1, 보조 2",
+            "quote_days": 10,
+            "quote_rate": 480_000,
+            "source_file": SHORT_QUOTES[1][0],
+            "source_date": SHORT_QUOTES[1][1],
+        },
+        {
+            "family": "가상 반응기",
+            "size": SHORT_SIZES[1],
+            "work_name": "가상 ASSEMBLING",
+            "quote_persons": "가상 기술자 1, 보조 1",
+            "quote_days": 5,
+            "quote_rate": 400_000,
+            "source_file": SHORT_QUOTES[1][0],
+            "source_date": SHORT_QUOTES[1][1],
+        },
+        # 견적서에 금액만 있던 작업: 이름만 미리 채워져 있다
+        {"family": "가상 반응기", "size": SHORT_SIZES[1], "work_name": "가상 DESIGN"},
+        # 견적서에 없는 크기 구간: 빈 줄
+        {"family": "가상 반응기", "size": SHORT_SIZES[0], "work_name": "가상 WELDING"},
+        {"family": "가상 반응기", "size": SHORT_SIZES[2], "work_name": "가상 WELDING"},
+    ]
+    return {
+        SHORT_PAIRS: [
+            {
+                "file_name": file_name,
+                "quote_date": day,
+                "product_name": product,
+                "capacity": capacity,
+                "quote_amount": amount,
+            }
+            for file_name, day, product, capacity, amount in SHORT_QUOTES
+        ],
+        SHORT_WORK: work,
+        SHORT_PARTS: [
+            {"name": "가상 사이트 글라스", "spec": "가상 SIGHT GLASS Ø150", "count": 12},
+            {"name": "가상 제어반", "spec": "가상 제어반(35KW)", "count": 3},
+            {"name": "가상 바텀 밸브", "spec": "가상 25A", "count": 7},
+        ],
+    }
+
+
+def short_filled_rows(drawings: Sequence[str] = ()) -> Rows:
+    """회사가 노란 칸을 채워 돌려준 줄인 표(가상 값). 일부 줄은 답 없이 둔다."""
+    names = list(drawings) or list(DEFAULT_DRAWINGS)
+    rows = short_sent_rows()
+    pairs = rows[SHORT_PAIRS]
+    pairs[0].update(is_final="아니오", is_ordered="아니오")
+    pairs[1].update(drawings=f"{names[0]}, 가상-부품-01.dwg", is_final="예", is_ordered="예")
+    pairs[2].update(drawings=names[-1], is_final="예", is_ordered="모름")
+    work = rows[SHORT_WORK]
+    work[0].update(persons=3, days=4, memo="가상: 보통은 4일")  # 견적서와 다른 보통 값
+    work[2].update(persons=1, days=2, rate=300_000)  # 빈칸 채우기
+    work[3].update(persons=2, days=2.5)  # 견적서에 없던 크기 구간
+    parts = rows[SHORT_PARTS]
+    parts[0].update(price=180_000, vendor="가상 상사")
+    parts[1].update(price="1,500,000", memo="가상: 인버터 1대 기준")
+    return rows
+
+
+def short_sent_workbook() -> bytes:
+    return build_workbook(short_sent_rows())
+
+
+def short_filled_workbook(drawings: Sequence[str] = ()) -> bytes:
+    return build_workbook(short_filled_rows(drawings))
+
+
 def sent_workbook() -> bytes:
     return build_workbook(sent_rows())
 
@@ -157,7 +254,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "가상_자료요청_표_보낸것.xlsx").write_bytes(sent_workbook())
     (out / "가상_자료요청_표_채운것.xlsx").write_bytes(filled_workbook(args.drawing))
-    print(f"가상 자료 요청 표 2개를 만들었습니다: {out}")
+    (out / "가상_견적자료_요청_보낸것.xlsx").write_bytes(short_sent_workbook())
+    (out / "가상_견적자료_요청_채운것.xlsx").write_bytes(short_filled_workbook(args.drawing))
+    print(f"가상 자료 요청 표 4개(6장짜리 2개, 줄인 3장짜리 2개)를 만들었습니다: {out}")
     return 0
 
 
