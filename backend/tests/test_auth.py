@@ -284,7 +284,8 @@ def test_change_password_revokes_other_sessions_keeps_current(
 
 @pytest.mark.parametrize(
     ("length", "expected"),
-    [(14, 400), (15, 204), (128, 204), (129, 400)],
+    # 최소 10자(2026-11-25 사용자 결정, 그전에는 15자), 최대 128자
+    [(9, 400), (10, 204), (128, 204), (129, 400)],
 )
 def test_password_length_policy(
     client: TestClient, test_engine: Engine, length: int, expected: int
@@ -332,8 +333,9 @@ def test_length_is_counted_after_normalization(client: TestClient, test_engine: 
     create_user(test_engine, "alice")
     login_ok(client, "alice")
     # 조합형 14음절은 코드포인트가 28개 이상이지만 정규화하면 14자이므로 거부된다.
-    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
-    assert len(nfd_14) > 15
+    # 조합형으로는 10자를 넘지만 정규화하면 9자다(최소 10자에 못 미친다)
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:9])
+    assert len(nfd_14) > 10
 
     response = client.post(
         "/auth/password",

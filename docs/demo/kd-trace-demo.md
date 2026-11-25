@@ -7,7 +7,7 @@
 
 ```bash
 scripts/dev.sh up kyungdong synthetic        # 가상 데이터 환경으로 켜기
-scripts/dev.sh admin admin 관리자             # 이 환경에 관리자가 없으면(비밀번호 15자 이상)
+scripts/dev.sh admin admin 관리자             # 이 환경에 관리자가 없으면(비밀번호 10자 이상)
 docker compose exec backend python -m simulator.eto   # 가상 수주 80건과 그에 이어진 입고·공정·검사·출하·클레임
 ```
 

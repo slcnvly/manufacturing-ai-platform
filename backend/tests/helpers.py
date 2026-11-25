@@ -13,7 +13,7 @@ from app.models import User
 from app.security import hash_password
 
 CSRF = {"X-CSRF-Protection": "1"}
-TEST_PASSWORD = "Test-Only-Passphrase-01"  # 23자, 정책(15~128자) 충족
+TEST_PASSWORD = "Test-Only-Passphrase-01"  # 23자, 정책(10~128자) 충족
 
 
 def create_user(

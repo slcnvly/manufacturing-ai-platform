@@ -96,7 +96,7 @@
 5. **배포 값 파일**: 서버에서 `deploy/kyungdong/prod.env.example`을 `prod.env`로 복사해 채운다(DB 비밀번호는 서버에서 새로 만든다, 도메인, 이미지 꼬리표, OpenAI 키). 권한 600. 이 파일은 저장소·채팅·메일에 올리지 않는다.
 6. **도메인 연결**: 도메인의 A 레코드를 탄력적 IP로. 퍼진 것을 확인한 뒤 다음 단계(인증서 발급이 도메인을 확인한다).
 7. **기동**: `docker compose -f docker-compose.prod.yml --env-file deploy/kyungdong/prod.env up -d`. backend 로그에 "운영 설정 검사 통과" → migration → 표식 확인 순서가 보여야 한다.
-8. **관리자 계정**: `docker compose … exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>`(비밀번호는 그 자리에서 두 번 입력, 15자 이상). 남에게 넘겨줄 계정은 `--must-change-password`를 붙인다(첫 로그인에서 비밀번호를 바꿔야 다른 화면을 쓸 수 있다).
+8. **관리자 계정**: `docker compose … exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>`(비밀번호는 그 자리에서 두 번 입력, 10자 이상). 남에게 넘겨줄 계정은 `--must-change-password`를 붙인다(첫 로그인에서 비밀번호를 바꿔야 다른 화면을 쓸 수 있다).
 9. **(가상 환경만) 가상 데이터 채우기**: `python -m simulator.eto`, `python -m simulator.orders seed-master`, `python -m simulator.rag_docs seed`. 도면·견적 흐름(`simulator.quote_flow`)은 https 주소로 불러야 한다(`FLOW_BASE_URL=https://<도메인>/api`).
 10. **백업을 서버 밖으로**: 서버의 cron으로 하루 한 번 `aws s3 sync /var/backups/mes s3://<버킷>/db/`(서버 역할의 권한으로). 디스크 스냅샷은 Data Lifecycle Manager로 하루 한 번, 7일 보관.
 11. **점검**(7절)과 **예산 알림** 설정.

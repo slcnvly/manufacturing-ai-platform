@@ -41,8 +41,11 @@ class Settings(BaseSettings):
     session_idle_timeout_minutes: int = Field(default=30, gt=0)
     session_absolute_timeout_hours: int = Field(default=12, gt=0)
 
-    # 비밀번호 길이 정책(NIST SP 800-63B-4 단일 인증 요소 기준). NFKC 정규화 후 길이로 센다.
-    password_min_length: int = Field(default=15, gt=0)
+    # 비밀번호 길이 정책. NFKC 정규화 후 길이로 센다.
+    # 최소 10자(사용자 결정 2026-11-25).
+    # 그전에는 NIST SP 800-63B-4의 단일 인증 요소 기준인 15자였다.
+    # 화면의 안내(frontend/src/pages/passwordRules.ts의 PASSWORD_MIN)도 같은 값으로 맞춘다.
+    password_min_length: int = Field(default=10, gt=0)
     password_max_length: int = Field(default=128, gt=0)
 
     # /docs, /redoc, /openapi.json 공개 여부. 기본값 false. 로컬 개발에서만 true로 둔다.
