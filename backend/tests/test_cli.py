@@ -13,6 +13,14 @@ from app.config import get_settings
 from tests.helpers import audit_rows, audit_text, create_user, login, login_ok
 
 NEW_PASSWORD = "Cli-Entered-Passphrase-01"
+HANDOVER_ARGV = [
+    "create-admin",
+    "--login-id",
+    "handover",
+    "--display-name",
+    "관리자",
+    "--must-change-password",
+]
 
 
 def _getpass(*answers: str) -> Callable[[str], str]:
@@ -55,6 +63,44 @@ def test_create_admin(test_engine: Engine, client: TestClient) -> None:
     assert row["actor_user_id"] is None
     assert row["request_id"]
     assert NEW_PASSWORD not in audit_text(test_engine)
+
+
+def test_create_admin_must_change_password(test_engine: Engine, client: TestClient) -> None:
+    """ADM-01: 넘겨줄 관리자 계정은 첫 로그인에서 비밀번호를 바꿔야 다른 API를 쓸 수 있다."""
+    code, output = _run(
+        test_engine,
+        HANDOVER_ARGV,
+        NEW_PASSWORD,
+        NEW_PASSWORD,
+    )
+
+    assert code == 0
+    assert "첫 로그인에서 비밀번호를 바꿔야 합니다" in output
+    assert NEW_PASSWORD not in output
+    me = login(client, "handover", NEW_PASSWORD).json()
+    assert me["role"] == "admin"
+    assert me["must_change_password"] is True
+    [row] = audit_rows(test_engine, "cli.admin_created")
+    assert row["after"]["must_change_password"] is True
+
+    # 실패 경로: 바꾸기 전에는 다른 API가 막힌다
+    blocked = client.get("/admin/users")
+    assert blocked.status_code == 403
+    assert blocked.json()["code"] == "password_change_required"
+
+
+def test_create_admin_must_change_password_rejects_bad_password(test_engine: Engine) -> None:
+    """ADM-01: 옵션을 줘도 비밀번호 규칙은 그대로다(계정이 만들어지지 않는다)."""
+    code, output = _run(
+        test_engine,
+        HANDOVER_ARGV,
+        "x" * 14,
+        "x" * 14,
+    )
+
+    assert code == 1
+    assert "15자 이상" in output
+    assert _user_count(test_engine) == 0
 
 
 @pytest.mark.parametrize(
