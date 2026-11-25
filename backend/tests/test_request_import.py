@@ -274,11 +274,13 @@ def test_second_upload_updates_instead_of_duplicating(
 ) -> None:
     """HUB-01: 고쳐서 다시 올리면 같은 줄을 고친다(쌓지 않는다). 빈 칸은 기존 값을 지우지 않는다."""
     client = admin_client(make_client, test_engine)
-    first = _upload(client, filled_workbook()).json()
+    # 같은 파일 = 같은 바이트. 엑셀에는 만든 시각이 들어가므로 두 번 만들면 다른 파일이다
+    content = filled_workbook()
+    first = _upload(client, content).json()
     assert first["sent_file_compared"] is False
     assert _confirm(client, first["id"], SHEET_ORDER).status_code == 200
     # 같은 파일을 그대로 다시 올릴 수 없다
-    assert _upload(client, filled_workbook()).status_code == 409
+    assert _upload(client, content).status_code == 409
 
     rows = filled_rows()
     rows[PAIRS][0].update(is_ordered="아니요", drawings=None)  # 도면 칸을 비웠다
