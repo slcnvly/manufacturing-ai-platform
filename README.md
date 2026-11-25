@@ -21,7 +21,7 @@ scripts/dev.sh doc-eval list              # 문서 검색 평가 문항·정답�
 docker compose exec backend python -m simulator.cad write --out .synthetic/cad   # 가상 도면 파일(DXF 2개, PDF 2개) 만들기
 docker compose exec backend python -m simulator.request_table --out .synthetic/request   # 가상 자료 요청 표(보낸 것·채운 것) — 데이터통합관리 > 자료 요청 표 가져오기에 올려 본다
 # 도면 Vision(그림으로 바꿔 모델이 읽기)은 기본으로 꺼져 있다. 켜려면 .env에 CAD_VISION_ENABLED=true (.env.example 참고)
-scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
+scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 10자 이상, 두 번 입력)
 ```
 
 - **질문이 나오는 명령은 한 줄씩 입력합니다.** `up <회사> real`(백업 확인 `yes`), `admin`(비밀번호 두 번), `e2e-readonly`(실제 환경에서 아이디·비밀번호),
@@ -87,7 +87,7 @@ docker compose up --build
 
 ```bash
 docker compose exec backend python -m app.cli create-admin --login-id admin --display-name 관리자
-# 새 비밀번호: (15자 이상 128자 이하, 조합 규칙 없음. 긴 문장형을 권장)
+# 새 비밀번호: (10자 이상 128자 이하, 조합 규칙 없음. 긴 문장형을 권장)
 # 새 비밀번호 확인:
 ```
 

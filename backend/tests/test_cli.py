@@ -94,20 +94,34 @@ def test_create_admin_must_change_password_rejects_bad_password(test_engine: Eng
     code, output = _run(
         test_engine,
         HANDOVER_ARGV,
-        "x" * 14,
-        "x" * 14,
+        "x" * 9,
+        "x" * 9,
     )
 
     assert code == 1
-    assert "15자 이상" in output
+    assert "10자 이상" in output
     assert _user_count(test_engine) == 0
+
+
+def test_create_admin_accepts_exactly_minimum_length(
+    test_engine: Engine, client: TestClient
+) -> None:
+    """ADM-01: 최소 길이는 10자다. 딱 10자는 받고(경계), 그 비밀번호로 로그인된다."""
+    assert get_settings().password_min_length == 10
+    ten = "Ab3-ten-ch"
+    assert len(ten) == 10
+    code, _ = _run(
+        test_engine, ["create-admin", "--login-id", "root", "--display-name", "관리자"], ten, ten
+    )
+    assert code == 0
+    assert login(client, "root", ten).status_code == 200
 
 
 @pytest.mark.parametrize(
     ("answers", "message"),
     [
         ((NEW_PASSWORD, NEW_PASSWORD + "x"), "일치하지 않습니다"),
-        (("x" * 14, "x" * 14), "15자 이상"),
+        (("x" * 9, "x" * 9), "10자 이상"),
     ],
 )
 def test_create_admin_rejects_bad_password(
@@ -246,7 +260,9 @@ def test_cli_hangul_password_nfc_nfd(
 
 
 def test_cli_counts_length_after_normalization(test_engine: Engine) -> None:
-    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
+    # 조합형으로는 10자를 넘지만 정규화하면 9자다(최소 10자에 못 미친다)
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:9])
+    assert len(nfd_14) > 10
 
     code, output = _run(
         test_engine,
@@ -256,7 +272,7 @@ def test_cli_counts_length_after_normalization(test_engine: Engine) -> None:
     )
 
     assert code == 1
-    assert "15자 이상" in output
+    assert "10자 이상" in output
 
 
 def test_ensure_test_user_creates_reactivates_and_logs_no_password(
@@ -305,7 +321,7 @@ def test_ensure_test_user_refuses_outside_rules(
     ok = [*base, "--login-id", "e2e_x1", "--role", "viewer"]
     monkeypatch.setenv("E2E_PASSWORD", "short")
     code, output = _run(test_engine, ok)
-    assert code == 1 and "15자 이상" in output
+    assert code == 1 and "10자 이상" in output
     monkeypatch.delenv("E2E_PASSWORD")
     code, output = _run(test_engine, ok)
     assert code == 1 and "E2E_PASSWORD" in output

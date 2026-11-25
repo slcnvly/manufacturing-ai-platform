@@ -84,7 +84,7 @@ def test_create_user_rejects_duplicate_unknown_role_short_password_bad_id(
     assert (
         admin.post(
             "/admin/users",
-            json={**NEW_USER, "login_id": "dave", "password": "x" * 14},
+            json={**NEW_USER, "login_id": "dave", "password": "x" * 9},
             headers=CSRF,
         ).status_code
         == 400
@@ -233,7 +233,7 @@ def test_admin_cannot_reset_own_password_or_use_short_password(
         headers=CSRF,
     )
     short = admin.post(
-        f"/admin/users/{target_id}/reset-password", json={"new_password": "x" * 14}, headers=CSRF
+        f"/admin/users/{target_id}/reset-password", json={"new_password": "x" * 9}, headers=CSRF
     )
 
     assert own.status_code == 400
@@ -270,8 +270,9 @@ def test_hangul_password_admin_create_and_reset_nfc_nfd(
 
 
 def test_admin_create_counts_length_after_normalization(admin: TestClient) -> None:
-    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:14])
-    assert len(nfd_14) > 15
+    # 조합형으로는 10자를 넘지만 정규화하면 9자다(최소 10자에 못 미친다)
+    nfd_14 = unicodedata.normalize("NFD", HANGUL_PASSWORD[:9])
+    assert len(nfd_14) > 10
 
     response = admin.post("/admin/users", json={**NEW_USER, "password": nfd_14}, headers=CSRF)
 
