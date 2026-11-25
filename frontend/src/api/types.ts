@@ -473,6 +473,66 @@ export interface QuoteWorkStandardList {
   items: QuoteWorkStandard[]
 }
 
+// QTE-05 견적 이력과 "시스템 계산 vs 최종 견적"(backend/app/qte_history_api.py). 금액은 권한이 없으면 null
+export interface QuoteHistoryItem {
+  id: number
+  quote_no: string
+  quote_date: string
+  customer_name: string | null
+  model_name: string | null
+  drawing_no: string | null
+  source_file_name: string | null
+  is_final: boolean | null
+  is_ordered: boolean | null
+  drawings: { file_name: string; cad_file_id: number | null }[]
+  quote_amount: string | null
+  actual_cost: string | null
+  actual_material_cost: string | null
+  actual_outsourcing_cost: string | null
+  actual_labor_cost: string | null
+  has_actual_cost: boolean
+  data_source: DataKind
+  updated_at: string
+}
+
+export interface QuoteHistoryPage {
+  items: QuoteHistoryItem[]
+  total: number
+  page: number
+  page_size: number
+  prices_visible: boolean
+  can_edit: boolean
+}
+
+export interface QuoteAccuracyRow {
+  id: number
+  quote_no: string
+  quote_date: string
+  is_final: boolean | null
+  is_ordered: boolean | null
+  status: 'compared' | 'no_drawing' | 'no_calculation' | 'multiple' | 'zero_amount'
+  status_label: string
+  drawing_file_name: string | null
+  quote_amount: string | null
+  system_amount: string | null
+  error_percent: string | null
+}
+
+export interface QuoteAccuracy {
+  summary: {
+    answer_count: number
+    compared_count: number
+    mean_abs_error_percent: string | null
+    within_5_percent: string | null
+    within_10_percent: string | null
+    excluded: Record<string, number>
+    unmarked_count: number
+  }
+  items: QuoteAccuracyRow[]
+  prices_visible: boolean
+  data_kind: DataKind
+}
+
 // QTE-03 옵션·제어반 가격 기준(backend/app/qte_options_api.py)
 export interface QuoteOptionPrice {
   id: number
