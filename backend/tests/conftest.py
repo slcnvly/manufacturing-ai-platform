@@ -115,6 +115,7 @@ def truncate_all(test_engine: Engine) -> None:
                 "cad_vision_runs, "
                 "cad_feature_edits, cad_features, cad_extractions, cad_jobs, cad_file_contents, "
                 "cad_files, "
+                "quote_history_drawings, "
                 "quote_history, drawing_order_links, drawing_revisions, drawings, quote_rates, "
                 "bom_template_lines, bom_templates, product_models, processes, locations, "
                 "code_values, baseline_import_rows, baseline_import_sheets, "

@@ -60,6 +60,7 @@ EXPECTED_TABLES = [
     "quality_standards",
     "quote_documents",
     "quote_history",
+    "quote_history_drawings",
     "quote_option_prices",
     "quote_rates",
     "quote_work_standards",

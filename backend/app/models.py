@@ -701,6 +701,18 @@ class QuoteHistory(Base):
         CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
         CheckConstraint("quote_amount >= 0", name="quote_amount_non_negative"),
         CheckConstraint("actual_cost IS NULL OR actual_cost >= 0", name="actual_cost_non_negative"),
+        CheckConstraint(
+            "actual_material_cost IS NULL OR actual_material_cost >= 0",
+            name="actual_material_cost_non_negative",
+        ),
+        CheckConstraint(
+            "actual_outsourcing_cost IS NULL OR actual_outsourcing_cost >= 0",
+            name="actual_outsourcing_cost_non_negative",
+        ),
+        CheckConstraint(
+            "actual_labor_cost IS NULL OR actual_labor_cost >= 0",
+            name="actual_labor_cost_non_negative",
+        ),
         Index("ix_quote_history_quote_date", "quote_date"),
     )
 
@@ -709,6 +721,8 @@ class QuoteHistory(Base):
     quote_date: Mapped[date] = mapped_column(Date)
     order_no: Mapped[str | None] = mapped_column(String(100))
     is_ordered: Mapped[bool | None] = mapped_column(Boolean)
+    # 같은 건의 여러 판 가운데 마지막(최종) 판인가. 모르면 NULL
+    is_final: Mapped[bool | None] = mapped_column(Boolean)
     customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
     model_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("product_models.id"))
     drawing_no: Mapped[str | None] = mapped_column(String(100))
@@ -716,7 +730,11 @@ class QuoteHistory(Base):
     total_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
     main_dimensions: Mapped[str | None] = mapped_column(String(200))
     quote_amount: Mapped[Decimal] = mapped_column(Numeric)
+    # 실제 원가의 합계. 내역 세 칸이 모두 있으면 그 합이다
     actual_cost: Mapped[Decimal | None] = mapped_column(Numeric)
+    actual_material_cost: Mapped[Decimal | None] = mapped_column(Numeric)
+    actual_outsourcing_cost: Mapped[Decimal | None] = mapped_column(Numeric)
+    actual_labor_cost: Mapped[Decimal | None] = mapped_column(Numeric)
     source_file_name: Mapped[str | None] = mapped_column(String(500))
     remarks: Mapped[str | None] = mapped_column(Text)
     data_source: Mapped[str] = mapped_column(String(16))
@@ -725,6 +743,23 @@ class QuoteHistory(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QuoteHistoryDrawing(Base):
+    """견적 이력 1건에 이어진 도면 파일(QTE-05). 한 견적에 여러 개.
+
+    file_name은 회사가 적어 준 이름 그대로다. 같은 이름의 도면이 시스템에 올라와 있으면
+    cad_file_id로 잇는다(없으면 NULL — 이름만 남는다).
+    """
+
+    __tablename__ = "quote_history_drawings"
+    __table_args__ = (UniqueConstraint("quote_history_id", "file_name"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_history_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("quote_history.id"))
+    file_name: Mapped[str] = mapped_column(String(500))
+    cad_file_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # ------------------------------------------------------- CAD 도면 분석 (QTE-01, QTE-02)
