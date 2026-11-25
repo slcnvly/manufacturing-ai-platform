@@ -96,7 +96,7 @@
 5. **배포 값 파일**: 서버에서 `deploy/kyungdong/prod.env.example`을 `prod.env`로 복사해 채운다(DB 비밀번호는 서버에서 새로 만든다, 도메인, 이미지 꼬리표, OpenAI 키). 권한 600. 이 파일은 저장소·채팅·메일에 올리지 않는다.
 6. **도메인 연결**: 도메인의 A 레코드를 탄력적 IP로. 퍼진 것을 확인한 뒤 다음 단계(인증서 발급이 도메인을 확인한다).
 7. **기동**: `docker compose -f docker-compose.prod.yml --env-file deploy/kyungdong/prod.env up -d`. backend 로그에 "운영 설정 검사 통과" → migration → 표식 확인 순서가 보여야 한다.
-8. **관리자 계정**: `docker compose … exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>`(비밀번호는 그 자리에서 두 번 입력, 15자 이상).
+8. **관리자 계정**: `docker compose … exec backend python -m app.cli create-admin --login-id <아이디> --display-name <이름>`(비밀번호는 그 자리에서 두 번 입력, 15자 이상). 남에게 넘겨줄 계정은 `--must-change-password`를 붙인다(첫 로그인에서 비밀번호를 바꿔야 다른 화면을 쓸 수 있다).
 9. **(가상 환경만) 가상 데이터 채우기**: `python -m simulator.eto`, `python -m simulator.orders seed-master`, `python -m simulator.rag_docs seed`. 도면·견적 흐름(`simulator.quote_flow`)은 https 주소로 불러야 한다(`FLOW_BASE_URL=https://<도메인>/api`).
 10. **백업을 서버 밖으로**: 서버의 cron으로 하루 한 번 `aws s3 sync /var/backups/mes s3://<버킷>/db/`(서버 역할의 권한으로). 디스크 스냅샷은 Data Lifecycle Manager로 하루 한 번, 7일 보관.
 11. **점검**(7절)과 **예산 알림** 설정.
@@ -140,9 +140,21 @@
 - 인증서: 브로커는 인증서·개인 키 파일을 직접 읽는다(`IOT_CERT_DIR`). Caddy가 받은 인증서를 그대로 쓸 수 없어(저장 위치와 갱신 주기가 다르다) 따로 받아 둔다 [가정: 방법은 계정이 온 뒤 정한다 — 같은 도메인의 인증서를 하루 한 번 복사하고 브로커를 다시 띄우는 작은 작업]. **AWS에서 해 보지 못했다.**
 - 보안 그룹에서 8883은 공장의 공인 주소에만 연다.
 
-## 9. 아직 안 한 것
+## 9. AWS에 올린 결과 (2026-11-25, 가상 데이터 시연용)
 
-- AWS에서의 실제 배포(계정 없음). 위 순서는 로컬에서 같은 이미지·같은 구성으로 확인한 것까지다.
-- 서버 지표·로그 모으기(CloudWatch)와 장애 알림. 지금은 `docker compose logs`와 예산 알림뿐이다.
+주소·자원 ID·지우는 명령은 저장소에 두지 않는다(저장소 밖 배포 기록 폴더).
+
+- 안 A 그대로 올렸다: 서버 1대(t3.large, gp3 50GB), 고정 공인 주소, 서버 역할(Session Manager·CloudWatch 에이전트·백업 버킷), 월 약 85 USD.
+- 접속 도메인을 받지 못해 **공인 주소에서 만들어지는 무료 이름(sslip.io)** 으로 인증서를 받았다 [가정]. 도메인을 받으면 배포 값의 주소 두 줄만 바꾼다.
+- 이미지는 S3를 거치지 않고 SSH로 바로 옮겼다(`docker save | ssh … docker load`). SSH(22)는 작업자 주소에만 열었다(5절 2번의 "열지 않는다"와 다르다).
+- 확인한 것: 운영 설정 검사 통과 → migration → 표식 순서, https·보안 헤더·API 문서 404, 로그인 5회 실패 뒤 잠금과 접속 주소 기록, 백업 → S3 → 새 DB로 복원(표 수·행 수 같음), **공개 주소로 읽기 전용 화면 점검 45개 통과**.
+- 장애 알림: 서버 상태·CPU·디스크·메모리 경보 4개를 메일로.
+- 올리다가 고친 것: 앞단 프록시 설정이 `TLS_MODE`가 비어 있으면 뜨지 않았다(로컬 확인은 자체 서명으로만 했다). compose가 값이 있을 때만 `tls` 줄을 만들게 바꿨다.
+- 알게 된 것: 가상 견적 흐름 생성기(`simulator.quote_flow`)는 도면 처리기가 떠 있으면 같은 작업을 다퉈 "처리가 끝나지 않았습니다"로 멈춘다. 다시 실행하면 이어서 간다. 고치지 않았다.
+
+## 10. 아직 안 한 것
+
+- 백업을 S3로 **매일** 복사하는 예약(1회만 올렸다), 디스크 스냅샷 일정, Session Manager 접속 시험.
+- 서버 로그 모으기(지표와 경보만 있다).
 - 무중단 배포. 배포할 때 수십 초 끊긴다.
-- 브로커 인증서 자동 갱신, 배포 주소용 읽기 전용 점검 옵션.
+- 브로커 인증서 자동 갱신, 배포 주소용 읽기 전용 점검 옵션(지금은 환경변수로 주소를 넘겨 실행한다).

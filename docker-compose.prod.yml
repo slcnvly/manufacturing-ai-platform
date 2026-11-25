@@ -126,7 +126,8 @@ services:
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?SITE_ADDRESS is required (the public domain, e.g. mes.example.com)}
-      TLS_MODE: ${TLS_MODE:-}
+      # TLS_MODE가 있을 때만 "tls <값>" 줄을 만든다(비어 있으면 공인 인증서 자동 발급)
+      TLS_DIRECTIVE: ${TLS_MODE:+tls ${TLS_MODE}}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
