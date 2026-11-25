@@ -73,13 +73,15 @@ export function QuoteHistoryTab() {
         .split('\n')
         .map((line) => line.trim())
         .filter(Boolean)
-      // 금액 칸은 금액 열람 권한이 있을 때만 보낸다(없으면 서버가 금액을 그대로 둔다)
+      // 금액 칸은 금액 열람 권한이 있을 때만 보낸다(없으면 서버가 금액을 그대로 둔다).
+      // 세 칸을 모두 적었으면 합계는 서버가 더한다: 합계 칸에 남아 있던 값은 보내지 않는다
+      const parts = [text(v.actual_material_cost), text(v.actual_outsourcing_cost), text(v.actual_labor_cost)]
       const costs = visible
         ? {
-            actual_material_cost: text(v.actual_material_cost),
-            actual_outsourcing_cost: text(v.actual_outsourcing_cost),
-            actual_labor_cost: text(v.actual_labor_cost),
-            actual_cost: text(v.actual_cost),
+            actual_material_cost: parts[0],
+            actual_outsourcing_cost: parts[1],
+            actual_labor_cost: parts[2],
+            actual_cost: parts.every((p) => p !== null) ? null : text(v.actual_cost),
           }
         : {}
       return apiFetch<QuoteHistoryItem>(`/qte/quote-history/${editing?.id}`, {
@@ -224,7 +226,7 @@ export function QuoteHistoryTab() {
                   <InputNumber<string> stringMode min="0" style={{ width: 140 }} />
                 </Form.Item>
               </Flex>
-              <Form.Item name="actual_cost" label="합계만 알 때의 합계(원)" extra="세 칸을 모두 적으면 합계는 그 합으로 저장됩니다. 이 칸은 비워 두세요.">
+              <Form.Item name="actual_cost" label="합계만 알 때의 합계(원)" extra="세 칸을 모두 적으면 합계는 그 합으로 저장됩니다(이 칸의 값은 쓰지 않습니다).">
                 <InputNumber<string> stringMode min="0" style={{ width: 200 }} />
               </Form.Item>
             </>

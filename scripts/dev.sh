@@ -209,6 +209,10 @@ e2e() {
   # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다
   docker compose exec -T backend-e2e python -m simulator.cad write \
     --out ".synthetic/e2e/${run_id}/cad" >/dev/null
+  # 가상 자료 요청 표(보낸 것·채운 것). 견적 1·2번의 도면으로 가상 견적 흐름의 첫 도면 이름을 적는다
+  docker compose exec -T backend-e2e python -m simulator.request_table \
+    --out ".synthetic/e2e/${run_id}/request" \
+    --drawing "VQD-$(TZ=Asia/Seoul date +%y)-0001_vessel.dxf" >/dev/null
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
     docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
   rm -rf "$fixtures"
@@ -335,6 +339,8 @@ e2e_prod() {
   prod_compose exec -T backend python -m simulator.orders write-files \
     --out "/tmp/fixtures/b" --key-prefix "EB${run_id}-" >/dev/null
   prod_compose exec -T backend python -m simulator.cad write --out "/tmp/fixtures/cad" >/dev/null
+  prod_compose exec -T backend python -m simulator.request_table --out "/tmp/fixtures/request" \
+    --drawing "VQD-$(TZ=Asia/Seoul date +%y)-0001_vessel.dxf" >/dev/null
   prod_compose cp backend:/tmp/fixtures/. "$fixtures" >/dev/null
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="$fixtures" \
     prod_compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?

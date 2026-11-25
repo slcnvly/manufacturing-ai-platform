@@ -234,6 +234,8 @@ export interface BaselineBatch {
   cancelled_at: string | null
   can_exclude_error_rows: boolean
   prices_visible: boolean
+  // 자료 요청 표: 보낸 표를 함께 올려 미리 채운 칸을 대조했는가
+  sent_file_compared: boolean
   sheets: BaselineSheet[]
   skipped_sheets: { sheet: string; reason: string }[]
 }
