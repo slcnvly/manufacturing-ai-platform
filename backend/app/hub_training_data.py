@@ -7,8 +7,8 @@
                   수정 이력(처음 값 → 고친 값)이 함께 나간다.
 - quote_cost_pairs 견적과 실제 원가의 짝(견적 이력). 실제 원가가 있어야 짝이 된다.
                   금액이므로 내보내기는 금액 열람 권한 역할만.
-- drawing_answers 도면 확인표 정답. 받을 표가 아직 없다(현업 확인표가 오면 만든다).
-                  0건으로만 보여 준다.
+- drawing_answers 도면 확인표 정답. 자료 요청 표의 도면 확인 시트로 받는다(app/request_import.py).
+                  칸 1개 = 도면 파일 × 항목. "모름"으로 답한 칸은 정답이 없는 칸이다.
 빠진 칸 비율 = 값이 없는 칸 ÷ 전체 칸(종류마다 정의가 다르다, 화면에 적는다). 칸이 0이면 값 없음.
 내보내기: 엑셀 1개(데이터 시트 + 안내 시트)를 만들고 종류별 버전 번호·행 수·파일 해시를 기록한다.
 파일은 서버에 보관하지 않는다. 내보낸 사실은 감사 로그에도 남는다.
@@ -36,6 +36,7 @@ from app.auth_deps import CurrentUser
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
+    CadDrawingAnswer,
     CadFeature,
     CadFeatureEdit,
     CadFile,
@@ -274,6 +275,75 @@ def _quote_rows(db: Session) -> tuple[Sequence[str], list[Sequence[Any]]]:
     return headers, rows
 
 
+ANSWER_SIDE_LABELS = {
+    "rule": "프로그램",
+    "vision": "AI",
+    "both": "둘 다 맞음",
+    "neither": "둘 다 틀림",
+    "unknown": "모름",
+}
+
+
+def _answer_stats(db: Session) -> Stats:
+    """도면 확인표 정답. "모름"은 정답이 없는 칸, "둘 다 틀림"인데 맞는 값이 없으면 빠진 칸이다."""
+    by_side: dict[str, int] = {
+        side: n
+        for side, n in db.execute(
+            select(CadDrawingAnswer.correct_side, func.count()).group_by(
+                CadDrawingAnswer.correct_side
+            )
+        ).all()
+    }
+    total = sum(by_side.values())
+    unknown = by_side.get("unknown", 0)
+    no_value = (
+        db.scalar(
+            select(func.count())
+            .select_from(CadDrawingAnswer)
+            .where(
+                CadDrawingAnswer.correct_side == "neither",
+                CadDrawingAnswer.correct_value.is_(None),
+            )
+        )
+        or 0
+    )
+    return Stats(
+        ready_count=total - unknown,
+        pending_count=unknown,
+        missing_cells=unknown + no_value,
+        cell_count=total,
+        edit_count=None,
+        last_changed_at=db.scalar(select(func.max(CadDrawingAnswer.updated_at))),
+    )
+
+
+def _answer_rows(db: Session) -> tuple[Sequence[str], list[Sequence[Any]]]:
+    rows: list[Sequence[Any]] = [
+        (
+            a.drawing_file,
+            a.feature_label,
+            a.rule_value,
+            a.vision_value,
+            ANSWER_SIDE_LABELS[a.correct_side],
+            a.correct_value,
+            a.memo,
+        )
+        for a in db.scalars(
+            select(CadDrawingAnswer).order_by(CadDrawingAnswer.drawing_file, CadDrawingAnswer.id)
+        )
+    ]
+    headers = (
+        "도면 파일",
+        "항목",
+        "프로그램이 읽은 값",
+        "AI가 읽은 값",
+        "맞는 쪽",
+        "둘 다 틀렸을 때의 맞는 값",
+        "메모",
+    )
+    return headers, rows
+
+
 KINDS: tuple[Kind, ...] = (
     Kind(
         "drawing_values",
@@ -301,13 +371,14 @@ KINDS: tuple[Kind, ...] = (
     Kind(
         "drawing_answers",
         "도면 확인표 정답",
-        "현업이 도면을 보고 적어 준 정답. 추출 정확도를 재는 기준이 된다. 받을 표가 아직 없다",
+        "현업이 도면을 보고 적어 준 정답(프로그램이 읽은 값과 AI가 읽은 값 가운데 맞는 쪽). "
+        "추출 정확도를 재는 기준이 된다. 자료 요청 표의 도면 확인 시트로 받는다",
         "정답이 있는 칸",
-        "정답이 없는 칸",
-        "-",
+        "모름으로 답한 칸",
+        "빠진 칸 = 모름으로 답한 칸 + 둘 다 틀림인데 맞는 값이 없는 칸 ÷ 받은 칸",
         False,
-        None,
-        None,
+        _answer_stats,
+        _answer_rows,
     ),
 )
 KIND_BY_KEY = {kind.key: kind for kind in KINDS}

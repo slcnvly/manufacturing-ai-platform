@@ -40,6 +40,7 @@ DATA_SOURCE_TABLES = (
     "quote_history",
     "baseline_import_batches",
     "cad_files",
+    "cad_drawing_answers",
     "generated_boms",
     "quote_documents",
     "equipment_telemetry",

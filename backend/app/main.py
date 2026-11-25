@@ -27,6 +27,7 @@ from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_documents import router as hub_documents_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
+from app.hub_request_import import router as hub_request_import_router
 from app.hub_training_data import router as hub_training_data_router
 from app.inb_data_quality import router as inb_data_quality_router
 from app.inb_lot_history import router as inb_lot_history_router
@@ -119,6 +120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hub_documents_router)
     application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
+    application.include_router(hub_request_import_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)
     application.include_router(qte_bom_router)

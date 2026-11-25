@@ -23,6 +23,7 @@ EXPECTED_TABLES = [
     "baseline_import_sheets",
     "bom_template_lines",
     "bom_templates",
+    "cad_drawing_answers",
     "cad_extractions",
     "cad_feature_edits",
     "cad_features",

@@ -112,7 +112,7 @@ def truncate_all(test_engine: Engine) -> None:
                 "quote_work_standards, quote_option_prices, "
                 "quote_documents, rule_quote_lines, rule_quotes, "
                 "generated_bom_lines, generated_boms, "
-                "cad_vision_runs, "
+                "cad_vision_runs, cad_drawing_answers, "
                 "cad_feature_edits, cad_features, cad_extractions, cad_jobs, cad_file_contents, "
                 "cad_files, "
                 "quote_history_drawings, "

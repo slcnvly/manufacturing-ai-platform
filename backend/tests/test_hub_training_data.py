@@ -59,7 +59,8 @@ def test_hub05_empty_shows_zero_and_blocks_export(
         assert kind["ready_count"] == 0 and kind["missing_percent"] is None
         assert kind["exportable"] is False and kind["blocked_reason"]
     answers = _kind(body, "drawing_answers")
-    assert answers["available"] is False  # 받을 표가 아직 없다
+    # 2026-11-25: 자료 요청 표의 도면 확인 시트로 받게 되어 "받을 표 없음"이 아니다(0건일 뿐이다)
+    assert answers["available"] is True and answers["cell_count"] == 0
     assert client.get(f"{URL}/drawing_values/export").status_code == 409
     assert client.get(f"{URL}/drawing_answers/export").status_code == 409
     assert client.get(f"{URL}/no_such/export").status_code == 404

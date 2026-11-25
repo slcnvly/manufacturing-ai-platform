@@ -350,6 +350,7 @@ class BaselineImportBatch(Base):
     __table_args__ = (
         CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
         CheckConstraint("status IN ('preview', 'completed', 'cancelled')", name="status"),
+        CheckConstraint("form_kind IN ('baseline', 'request')", name="form_kind"),
         Index(
             "uq_baseline_import_batches_active_sha256",
             "file_sha256",
@@ -365,6 +366,10 @@ class BaselineImportBatch(Base):
     file_sha256: Mapped[str] = mapped_column(String(64))
     data_source: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16))
+    # 양식 종류: baseline = 기초데이터 양식, request = 자료 요청 표(app/request_form.py)
+    form_kind: Mapped[str] = mapped_column(String(16), server_default="baseline")
+    # 자료 요청 표를 올릴 때 함께 올린 "보낸 표"의 SHA-256(대조하지 않았으면 NULL)
+    sent_file_sha256: Mapped[str | None] = mapped_column(String(64))
     # 가져오지 않은 시트 [{"sheet": 이름, "reason": 문구}]
     skipped_sheets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
@@ -1143,11 +1148,52 @@ class QuoteWorkStandard(Base):
     persons: Mapped[Decimal] = mapped_column(Numeric)
     days: Mapped[Decimal] = mapped_column(Numeric)
     rate_code: Mapped[str] = mapped_column(String(100))
+    # 자료 요청 표에서 온 건별 작업량이면 그 견적(기준 후보: is_active = false로 들어온다)
+    source_quote_history_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("quote_history.id")
+    )
     sort_order: Mapped[int] = mapped_column(Integer, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     data_source: Mapped[str] = mapped_column(String(16))
     created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+CAD_ANSWER_SIDES = ("rule", "vision", "both", "neither", "unknown")
+
+
+class CadDrawingAnswer(Base):
+    """도면 확인표 정답(HUB-05, QTE-02).
+
+    회사가 "프로그램이 읽은 값 / AI가 읽은 값" 가운데 맞는 쪽을 골라 준 것이다.
+    칸 1개 = 도면 파일 × 항목. correct_side: rule = 프로그램, vision = AI, both = 둘 다 맞음,
+    neither = 둘 다 틀림(맞는 값은 correct_value), unknown = 모름.
+    """
+
+    __tablename__ = "cad_drawing_answers"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint(
+            "correct_side IN ('rule', 'vision', 'both', 'neither', 'unknown')", name="correct_side"
+        ),
+        UniqueConstraint("drawing_file", "feature_label"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    drawing_file: Mapped[str] = mapped_column(String(500))
+    cad_file_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    feature_label: Mapped[str] = mapped_column(String(100))
+    rule_value: Mapped[str | None] = mapped_column(String(500))
+    vision_value: Mapped[str | None] = mapped_column(String(500))
+    correct_side: Mapped[str] = mapped_column(String(16))
+    correct_value: Mapped[str | None] = mapped_column(String(500))
+    memo: Mapped[str | None] = mapped_column(String(1000))
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
