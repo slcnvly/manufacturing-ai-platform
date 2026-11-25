@@ -63,8 +63,8 @@ from app.models import BaselineImportBatch, BaselineImportRow, BaselineImportShe
 from app.order_excel import FileRejected, check_file_name, inspect_container, safe_file_name
 from app.permissions import can_view_prices, require_permission
 from app.request_form import (
+    ALL_SHEET_ORDER,
     SHEET_BY_NAME,
-    SHEET_ORDER,
     RequestWorkbook,
     mark_prefill_changes,
     parse_workbook,
@@ -93,7 +93,7 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
 class RequestConfirm(BaseModel):
-    sheets: list[str] = Field(min_length=1, max_length=len(SHEET_ORDER))
+    sheets: list[str] = Field(min_length=1, max_length=len(ALL_SHEET_ORDER))
     exclude_error_rows: bool = False
 
 
@@ -110,7 +110,9 @@ def _headers(sheet_name: str) -> tuple[list[str], list[str]]:
 
 
 def _order(sheet_name: str) -> int:
-    return SHEET_ORDER.index(sheet_name) if sheet_name in SHEET_ORDER else len(SHEET_ORDER)
+    if sheet_name in ALL_SHEET_ORDER:
+        return ALL_SHEET_ORDER.index(sheet_name)
+    return len(ALL_SHEET_ORDER)
 
 
 def _out(db: Session, batch_id: int, current: CurrentUser) -> BaselineBatchOut:
@@ -224,7 +226,7 @@ def upload_request_file(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="같은 파일이 이미 업로드되어 있습니다."
         ) from None
-    for name in SHEET_ORDER:
+    for name in ALL_SHEET_ORDER:
         rows = data.sheets.get(name)
         if not rows:
             continue
