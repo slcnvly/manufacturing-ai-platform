@@ -118,6 +118,34 @@ DEFAULT_LEAD_TIME_KPIS = (
 )
 
 
+# 규칙 원가의 구조(QTE-03). process_hours = 자재 + 공정 표준 공수 임률 + 외주 + 간접비율,
+# quote_structure = 견적서 구조(본체·제어반·옵션·운반·설치·관리비·이윤).
+CostStructure = Literal["process_hours", "quote_structure"]
+# 관리비·이윤을 곱하는 바탕과 끝자리 처리(견적 구조에서만 쓴다)
+OverheadBase = Literal["body", "body_transport", "fabrication"]
+OverheadRounding = Literal["none", "floor_10000", "ceil_1000000"]
+OVERHEAD_BASES: dict[str, str] = {
+    "body": "본체만",
+    "body_transport": "본체 + 운반·설치",
+    "fabrication": "제작비만",
+}
+OVERHEAD_ROUNDINGS: dict[str, str] = {
+    "none": "그대로",
+    "floor_10000": "만 원 미만 버림",
+    "ceil_1000000": "백만 원 올림",
+}
+
+
+@dataclass(frozen=True)
+class QuoteOverheadDefaults:
+    """관리비·이윤의 회사 기본값. 견적마다 바꿀 수 있다(바꾼 값은 그 원가 계산에 함께 남는다)."""
+
+    admin_percent: Decimal = Decimal(0)
+    profit_percent: Decimal = Decimal(0)
+    base: OverheadBase = "body"
+    rounding: OverheadRounding = "none"
+
+
 @dataclass(frozen=True)
 class CompanyProfile:
     code: str
@@ -143,6 +171,9 @@ class CompanyProfile:
     document_types: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_DOCUMENT_TYPES))
     # 가상 데이터 환경에 넣는 가상 문서 묶음(회사 폴더의 documents/ 아래 파일). 없으면 넣지 않는다.
     sample_documents: tuple["SampleDocument", ...] = ()
+    # 규칙 원가의 구조와 관리비·이윤 기본값. 설정값 QTE_COST_STRUCTURE로 구조를 덮어쓸 수 있다.
+    cost_structure: CostStructure = "process_hours"
+    overhead_defaults: QuoteOverheadDefaults = QuoteOverheadDefaults()
 
 
 def final_process_code(profile: CompanyProfile) -> str | None:
@@ -178,6 +209,11 @@ def load_profile(code: str) -> CompanyProfile:
 
 def profile_for(settings: "Settings") -> CompanyProfile:
     return load_profile(settings.company)
+
+
+def cost_structure(settings: "Settings") -> CostStructure:
+    """이 실행 환경의 규칙 원가 구조: 설정값이 있으면 그 값, 없으면 회사 프로필 값."""
+    return settings.qte_cost_structure or profile_for(settings).cost_structure
 
 
 def _process_map_override(settings: "Settings") -> dict[str, str | None]:

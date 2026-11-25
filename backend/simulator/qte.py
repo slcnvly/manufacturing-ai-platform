@@ -10,6 +10,7 @@
 
 import argparse
 import sys
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -33,6 +34,77 @@ SYNTHETIC_FORMULAS: dict[tuple[str, str], tuple[str | None, str | None]] = {
     ),
     ("VB-R1000", "노즐"): ("nozzle_count * 0.5", None),
 }
+
+
+# 가상 옵션·제어반 가격 기준(견적 구조). 모두 지어낸 값이다. 화면과 같은 API로 넣는다
+# (simulator.quote_flow.ensure_options).
+SYNTHETIC_PANEL = "VO-CP-STD"
+SYNTHETIC_AGITATOR = "VO-AG-01"
+SYNTHETIC_LOADCELL = "VO-LC"
+SYNTHETIC_OPTIONS: tuple[dict[str, str], ...] = (
+    {
+        "code": SYNTHETIC_PANEL,
+        "name": "가상 제어반(기본)",
+        "category": "control_panel",
+        "pricing": "fixed",
+        "amount": "1500000",
+        "condition": "가상 기준: 인버터 1대, 조작반 1면",
+    },
+    {
+        "code": SYNTHETIC_AGITATOR,
+        "name": "가상 교반기",
+        "category": "body_part",
+        "pricing": "fixed",
+        "amount": "2000000",
+        "condition": "가상 기준: 교반기가 있는 도면",
+    },
+    {
+        "code": "VO-JK",
+        "name": "가상 자켓 추가",
+        "category": "option",
+        "pricing": "percent_of_body",
+        "amount": "30",
+        "condition": "가상 기준: 자재·제작 금액의 30%",
+    },
+    {
+        "code": SYNTHETIC_LOADCELL,
+        "name": "가상 로드셀",
+        "category": "option",
+        "pricing": "per_unit",
+        "amount": "700000",
+        "unit": "개",
+        "condition": "가상 기준: 다리 수만큼",
+    },
+)
+
+
+# 가상 제작 작업량 기준(견적 구조). 모두 지어낸 값이다. 1인 1일 단가는 가상 양식의 임률
+# (VP-CUT, VP-WELD)을 쓴다. 용량 1,500L를 경계로 일수가 다르고, 용량을 모를 때 쓰는 줄이 따로 있다.
+SYNTHETIC_WORK_STANDARDS: tuple[dict[str, Any], ...] = tuple(
+    {
+        "work_type_code": code,
+        "work_type_name": name,
+        "product_family": family,
+        "size_min": size_min,
+        "size_max": size_max,
+        "persons": persons,
+        "days": days,
+        "rate_code": rate_code,
+        "sort_order": order,
+    }
+    for order, (code, name, rate_code, persons) in enumerate(
+        (
+            ("VW-CUT", "가상 절단·벤딩", "VP-CUT", "1"),
+            ("VW-WELD", "가상 용접·조립", "VP-WELD", "2"),
+        ),
+        start=1,
+    )
+    for family, size_min, size_max, days in (
+        ("반응기", None, "1500", "2" if code == "VW-CUT" else "4"),
+        ("반응기", "1500", None, "3" if code == "VW-CUT" else "6"),
+        (None, None, None, "2.5" if code == "VW-CUT" else "5"),
+    )
+)
 
 
 def seed_formulas(db: Session, settings: Settings) -> int:

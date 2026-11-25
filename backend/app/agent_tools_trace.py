@@ -431,7 +431,17 @@ KIND_NAMES = {
     "labor": "공정(사내)",
     "outsource": "외주 가공",
     "indirect": "간접비",
+    # 견적 구조의 줄(app/qte_bom.py)
+    "purchase": "구매품·부속",
+    "fabrication": "제작(작업)",
+    "control_panel": "제어반",
+    "transport": "운반·설치",
+    "admin": "일반관리비",
+    "profit": "기업이윤",
+    "option": "추가 옵션(합계 밖)",
 }
+# "공정 줄"로 보는 종류: 공정 공수 구조의 임률·외주, 견적 구조의 제작 작업
+PROCESS_KINDS = ("labor", "outsource", "fabrication")
 
 
 def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
@@ -483,7 +493,8 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
             CadFeature.file_id == document.file_id, CadFeature.name == "drawing_no"
         )
     )
-    priced = [(line, line.amount) for line in lines if line.amount is not None]
+    # 비중·순위는 합계에 들어가는 줄로만 계산한다(추가 옵션은 합계 밖이라 줄 목록에만 보인다)
+    priced = [(line, line.amount) for line in lines if line.amount is not None and line.in_total]
     total = sum((amount for _line, amount in priced), Decimal(0))
     missing = [
         {"description": line.description, "missing": line.missing}
@@ -525,7 +536,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
         for line, amount in priced:
             by_kind[line.kind] = by_kind.get(line.kind, Decimal(0)) + amount
         ranked = [line for line, _amount in sorted(priced, key=lambda p: (-p[1], p[0].line_no))]
-        process_lines = [line for line in ranked if line.kind in ("labor", "outsource")]
+        process_lines = [line for line in ranked if line.kind in PROCESS_KINDS]
         payload.update(
             {
                 "unit_price_amount": None
@@ -534,9 +545,9 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                 "total_amount": (
                     None if document.total_amount is None else str(document.total_amount)
                 ),
-                # 금액이 있는 줄의 합(간접비 포함). 줄 금액이 빠져 있으면 실제 원가보다 작다
+                # 합계에 들어가는 줄 가운데 금액이 있는 줄의 합. 줄 금액이 빠져 있으면 실제보다 작다
                 "priced_line_total_amount": str(total),
-                "share_basis": "금액이 있는 줄의 합에서 차지하는 비율(%)",
+                "share_basis": "합계에 들어가는 줄 가운데 금액이 있는 줄의 합에서 차지하는 비율(%)",
                 "by_kind": [
                     {
                         "kind": KIND_NAMES.get(kind, kind),
@@ -573,7 +584,8 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                         "kind": KIND_NAMES.get(line.kind, line.kind),
                         "description": line.description,
                         "amount": None if line.amount is None else str(line.amount),
-                        "share_percent": share(line.amount),
+                        "share_percent": share(line.amount) if line.in_total else None,
+                        "in_total": line.in_total,
                     }
                     for line in lines
                 ],

@@ -4,15 +4,18 @@
 // 원가(단가·금액)는 관리자·생산·견적 역할만 볼 수 있다(서버도 403).
 // 견적서: 규칙 원가 합계 × 수량. 불완전한 원가·확인 필요 메모는 견적서에도 그대로 표시한다.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, InputNumber, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, InputNumber, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
-import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteDocument, RuleQuote, RuleQuoteLine } from '../api/types'
+import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteBreakdown, QuoteDocument, QuoteInputs, RuleQuote, RuleQuoteLine } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
+import { QteOptionPricesTab } from './QteOptionPricesTab'
+import { QteWorkStandardsTab } from './QteWorkStandardsTab'
+import { useOptionPrices, useWorkStandards } from './qteOptionPrices'
 
 const BOM_KEY = ['qte', 'bom'] as const
 
@@ -26,7 +29,19 @@ const QUANTITY_SOURCE: Record<BomLine['quantity_source'], string> = {
   base: '기준 수량',
   missing: '계산 못 함',
 }
-const KIND: Record<RuleQuoteLine['kind'], string> = { material: '자재', labor: '임률', outsource: '외주', indirect: '간접비' }
+const KIND: Record<RuleQuoteLine['kind'], string> = {
+  material: '자재',
+  labor: '임률',
+  outsource: '외주',
+  indirect: '간접비',
+  purchase: '구매품',
+  fabrication: '제작',
+  control_panel: '제어반',
+  transport: '운반·설치',
+  admin: '관리비',
+  profit: '이윤',
+  option: '옵션',
+}
 
 function formatNumber(value: string | null, digits = 3): string {
   if (value === null) return '-'
@@ -217,6 +232,32 @@ export function QteBomPage() {
   )
 }
 
+// 견적서의 금액 구성(견적 구조): 본체와 그 안의 항목, 운반·설치, 일반관리비, 기업이윤, 합계. 추가 옵션은 합계 밖.
+function QuoteBreakdownTable({ breakdown }: { breakdown: QuoteBreakdown }) {
+  const amount = (value: string | null | undefined) => (value === null || value === undefined ? '미확정' : formatAmount(value))
+  const items = breakdown.items ?? []
+  const rows: { key: string; label: string; amount: string; level: 0 | 1; strong?: boolean }[] = [
+    { key: 'body', label: '본체', amount: amount(breakdown.body_amount), level: 0, strong: true },
+    ...items.filter((i) => i.in_body).map((i) => ({ key: i.code, label: i.label, amount: amount(i.amount), level: 1 as const })),
+    ...items.filter((i) => !i.in_body).map((i) => ({ key: i.code, label: i.label, amount: amount(i.amount), level: 0 as const })),
+    { key: 'total', label: '합계(1대)', amount: amount(breakdown.total_amount), level: 0, strong: true },
+    ...(breakdown.options ?? []).map((o, index) => ({ key: `option-${index}`, label: `${o.label} (합계 밖)`, amount: amount(o.amount), level: 0 as const })),
+  ]
+  return (
+    <Table
+      style={{ marginTop: 8, maxWidth: 520 }}
+      size="small"
+      rowKey="key"
+      pagination={false}
+      dataSource={rows}
+      columns={[
+        { title: '금액 구성(1대 기준)', key: 'label', render: (_, r) => <span style={{ paddingLeft: r.level * 16, fontWeight: r.strong ? 600 : 400 }}>{r.label}</span> },
+        { title: '금액(원)', key: 'amount', align: 'right', width: 160, render: (_, r) => <span style={{ fontWeight: r.strong ? 600 : 400 }}>{r.amount}</span> },
+      ]}
+    />
+  )
+}
+
 function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrite: boolean; synthetic: boolean }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
@@ -276,11 +317,142 @@ function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrit
                 { key: 'by', label: '작성', children: `${dayjs(d.created_at).format('YYYY-MM-DD HH:mm')} · ${d.created_by}` },
               ]}
             />
+            {d.breakdown.items && d.breakdown.items.length > 0 && <QuoteBreakdownTable breakdown={d.breakdown} />}
             {d.notes.length > 0 && <Alert style={{ marginTop: 8 }} type={d.cost_status === 'incomplete' ? 'warning' : 'info'} showIcon title={d.notes[0]} description={d.notes.slice(1).join(' · ') || undefined} />}
             {d.remarks && <Typography.Paragraph style={{ marginTop: 8, marginBottom: 0 }}>비고: {d.remarks}</Typography.Paragraph>}
           </Card>
         ))}
       </Flex>
+    </Card>
+  )
+}
+
+// 견적 구조의 견적별 입력: 운반·설치 금액, 일반관리비·기업이윤(비율, 곱하는 바탕, 끝자리 처리).
+// 저장하면 서버가 원가를 다시 계산해 새 계산으로 쌓는다(앞 계산은 남는다).
+function QuoteInputsForm({ quote }: { quote: RuleQuote }) {
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const [form] = Form.useForm<QuoteInputs>()
+  const optionPrices = useOptionPrices()
+  // 쓰는 가격 기준만 고를 수 있다(이미 고른 것은 쓰지 않음으로 바뀌었어도 이름이 보이게 남긴다)
+  const chosen = new Set((quote.inputs.selections ?? []).map((s) => s.option_id))
+  const optionChoices = (optionPrices.data?.items ?? [])
+    .filter((o) => o.is_active || chosen.has(o.id))
+    .map((o) => ({ value: o.id, label: `${optionPrices.data?.categories.find((c) => c.code === o.category)?.label ?? ''} · ${o.name}`, disabled: !o.is_active }))
+  const workStandards = useWorkStandards()
+  const workChoices = [...new Map((workStandards.data?.items ?? []).map((s) => [s.work_type_code, s.work_type_name])).entries()].map(([value, label]) => ({ value, label }))
+  const save = useMutation({
+    mutationFn: (body: QuoteInputs) => apiFetch<RuleQuote>(`/qte/boms/${quote.bom_id}/quote`, { method: 'PUT', body }),
+    onSuccess: (body) => {
+      queryClient.setQueryData(['qte', 'quote', quote.bom_id], body)
+      message.success('원가를 다시 계산했습니다.')
+    },
+    onError: (e) => message.error(errorMessage(e)),
+  })
+  // 작업량을 고치지 않았고 지금 값이 기준 제안값이면 작업량을 보내지 않는다(서버가 다시 제안값으로 계산).
+  const submit = (v: QuoteInputs, useSuggestion: boolean) =>
+    save.mutate({
+      transport_amount: v.transport_amount === null || v.transport_amount === undefined ? null : String(v.transport_amount),
+      admin_percent: String(v.admin_percent),
+      profit_percent: String(v.profit_percent),
+      overhead_base: v.overhead_base,
+      overhead_rounding: v.overhead_rounding,
+      selections: (v.selections ?? []).filter((s) => s && s.option_id).map((s) => ({ option_id: s.option_id, quantity: String(s.quantity ?? 1) })),
+      work:
+        useSuggestion || (quote.inputs.work_source === 'suggested' && !form.isFieldTouched('work'))
+          ? null
+          : (v.work ?? []).map((w) => ({ work_type_code: w.work_type_code, persons: String(w.persons), days: String(w.days) })),
+    })
+  return (
+    <Card size="small" type="inner" title="견적별 입력">
+      <Form
+        form={form}
+        layout="inline"
+        key={quote.quote_id}
+        initialValues={quote.inputs}
+        onFinish={(v) => submit(v, false)}
+        style={{ rowGap: 8 }}
+      >
+        <Form.Item name="transport_amount" label="운반·설치(원)" tooltip="없으면 0을 넣습니다. 비워 두면 합계를 계산하지 않습니다.">
+          <InputNumber<string> stringMode min="0" precision={0} style={{ width: 150 }} placeholder="없으면 0" />
+        </Form.Item>
+        <Form.Item name="admin_percent" label="일반관리비(%)" rules={[{ required: true, message: '0~100' }]}>
+          <InputNumber<string> stringMode min="0" max="100" style={{ width: 90 }} />
+        </Form.Item>
+        <Form.Item name="profit_percent" label="기업이윤(%)" rules={[{ required: true, message: '0~100' }]}>
+          <InputNumber<string> stringMode min="0" max="100" style={{ width: 90 }} />
+        </Form.Item>
+        <Form.Item name="overhead_base" label="곱하는 바탕" rules={[{ required: true }]}>
+          <Select style={{ width: 170 }} options={quote.overhead_bases.map((c) => ({ value: c.code, label: c.label }))} />
+        </Form.Item>
+        <Form.Item name="overhead_rounding" label="끝자리" rules={[{ required: true }]}>
+          <Select style={{ width: 150 }} options={quote.overhead_roundings.map((c) => ({ value: c.code, label: c.label }))} />
+        </Form.Item>
+        <div style={{ flexBasis: '100%' }}>
+          <Typography.Text type="secondary">
+            제작 작업량(인원 × 일수){quote.inputs.work_source === 'suggested' ? ' — 지금 값은 작업량 기준의 제안값입니다. 고치면 넣은 값으로 계산합니다.' : ' — 넣은 값으로 계산했습니다.'}
+          </Typography.Text>
+          <Form.List name="work">
+            {(fields, { add, remove }) => (
+              <Flex vertical gap={6} style={{ marginTop: 6 }}>
+                {fields.map((field) => (
+                  <Space key={field.key} align="baseline">
+                    <Form.Item name={[field.name, 'work_type_code']} rules={[{ required: true, message: '고르세요' }]} style={{ marginBottom: 0 }}>
+                      <Select aria-label="작업 종류" placeholder="작업 종류" style={{ width: 220 }} options={workChoices} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'persons']} rules={[{ required: true, message: '인원' }]} style={{ marginBottom: 0 }}>
+                      <InputNumber<string> stringMode min="0" aria-label="인원" suffix="명" style={{ width: 100 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'days']} rules={[{ required: true, message: '일수' }]} style={{ marginBottom: 0 }}>
+                      <InputNumber<string> stringMode min="0" aria-label="일수" suffix="일" style={{ width: 100 }} />
+                    </Form.Item>
+                    <Button size="small" onClick={() => remove(field.name)}>
+                      빼기
+                    </Button>
+                  </Space>
+                ))}
+                <Space>
+                  <Button onClick={() => add({ persons: '1', days: '1' })} disabled={workChoices.length === 0}>
+                    작업 추가
+                  </Button>
+                  {quote.inputs.work_source === 'entered' && (
+                    <Button onClick={() => submit(form.getFieldsValue(true) as QuoteInputs, true)} loading={save.isPending}>
+                      기준 제안값으로 되돌려 계산
+                    </Button>
+                  )}
+                </Space>
+              </Flex>
+            )}
+          </Form.List>
+        </div>
+        <div style={{ flexBasis: '100%' }}>
+          <Form.List name="selections">
+            {(fields, { add, remove }) => (
+              <Flex vertical gap={6}>
+                {fields.map((field) => (
+                  <Space key={field.key} align="baseline">
+                    <Form.Item name={[field.name, 'option_id']} rules={[{ required: true, message: '고르세요' }]} style={{ marginBottom: 0 }}>
+                      <Select aria-label="옵션·제어반" placeholder="옵션·제어반·부속" style={{ width: 320 }} options={optionChoices} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'quantity']} style={{ marginBottom: 0 }} tooltip="수량 × 단가 방식에서만 쓰입니다">
+                      <InputNumber<string> stringMode min="0.001" aria-label="수량" style={{ width: 90 }} />
+                    </Form.Item>
+                    <Button size="small" onClick={() => remove(field.name)}>
+                      빼기
+                    </Button>
+                  </Space>
+                ))}
+                <Button style={{ alignSelf: 'flex-start' }} onClick={() => add({ quantity: '1' })} disabled={optionChoices.length === 0}>
+                  옵션·제어반 추가
+                </Button>
+              </Flex>
+            )}
+          </Form.List>
+        </div>
+        <Button type="primary" htmlType="submit" loading={save.isPending}>
+          다시 계산
+        </Button>
+      </Form>
     </Card>
   )
 }
@@ -303,7 +475,18 @@ export function QteCostPage() {
     { title: '항목', key: 'desc', render: (_, l) => `${l.description} (${l.target_code})` },
     { title: '기준 수량', key: 'basis', width: 150, render: (_, l) => (l.basis_quantity === null ? '-' : `${formatNumber(l.basis_quantity)} ${l.basis_unit ?? ''}`) },
     { title: '단가', key: 'price', width: 150, render: (_, l) => (l.unit_price === null ? '-' : `${formatAmount(l.unit_price)} ${l.price_unit ?? ''}`) },
-    { title: '금액(원)', key: 'amount', width: 130, align: 'right', render: (_, l) => formatAmount(l.amount) },
+    {
+      title: '금액(원)',
+      key: 'amount',
+      width: 150,
+      align: 'right',
+      render: (_, l) => (
+        <Space size={4}>
+          {!l.in_total && <Tag>합계 밖</Tag>}
+          {formatAmount(l.amount)}
+        </Space>
+      ),
+    },
     {
       title: '빠진 입력값·확인',
       key: 'missing',
@@ -321,9 +504,9 @@ export function QteCostPage() {
     },
   ]
   const q = quote.data
-  return (
-    <>
-      <Typography.Title level={4}>견적자동산출(규칙 원가)</Typography.Title>
+  // 견적 구조인 환경에서만(서버가 알려 준다) 가격 기준 탭을 보여 준다. 금액 권한이 없으면 서버가 403을 준다.
+  const optionPrices = useOptionPrices()
+  const costTab = (
       <Flex vertical gap={16}>
         {select}
         {bom.data && !pricesVisible && <Alert type="warning" showIcon title="단가·원가는 관리자·생산·견적 역할만 볼 수 있습니다." />}
@@ -347,7 +530,11 @@ export function QteCostPage() {
                     label: '합계 상태',
                     children: q.status === 'complete' ? <Tag color="green">완전</Tag> : <Tag color="orange">불완전(빠진 입력값 있음)</Tag>,
                   },
-                  { key: 'subtotal', label: '소계(자재+임률+외주)', children: q.subtotal_amount === null ? '불완전' : `${formatAmount(q.subtotal_amount)} 원` },
+                  {
+                    key: 'subtotal',
+                    label: q.structure === 'quote_structure' ? '본체' : '소계(자재+임률+외주)',
+                    children: q.subtotal_amount === null ? '불완전' : `${formatAmount(q.subtotal_amount)} 원`,
+                  },
                   {
                     key: 'total',
                     label: '합계',
@@ -365,12 +552,28 @@ export function QteCostPage() {
                   },
                 ]}
               />
+              {q.structure === 'quote_structure' && me.permissions.QTE === 'write' && bom.data.status !== 'no_template' && <QuoteInputsForm quote={q} />}
               <Table<RuleQuoteLine> rowKey="line_no" size="small" columns={columns} dataSource={q.lines} pagination={false} scroll={{ x: 1000 }} locale={{ emptyText: '계산한 줄이 없습니다.' }} />
             </Flex>
           </Card>
         )}
         {bom.data && pricesVisible && q && <QuoteDocuments bomId={q.bom_id} canWrite={me.permissions.QTE === 'write'} synthetic={q.data_source === 'synthetic'} />}
       </Flex>
+  )
+  return (
+    <>
+      <Typography.Title level={4}>견적자동산출(규칙 원가)</Typography.Title>
+      {optionPrices.data?.enabled ? (
+        <Tabs
+          items={[
+            { key: 'cost', label: '원가 계산', children: costTab },
+            { key: 'options', label: '옵션·제어반 가격', children: <QteOptionPricesTab canWrite={me.permissions.QTE === 'write'} /> },
+            { key: 'work', label: '작업량 기준', children: <QteWorkStandardsTab canWrite={me.permissions.QTE === 'write'} /> },
+          ]}
+        />
+      ) : (
+        costTab
+      )}
     </>
   )
 }

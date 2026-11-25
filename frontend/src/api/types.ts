@@ -422,7 +422,7 @@ export interface GeneratedBom {
 
 export interface RuleQuoteLine {
   line_no: number
-  kind: 'material' | 'labor' | 'outsource' | 'indirect'
+  kind: 'material' | 'labor' | 'outsource' | 'indirect' | 'purchase' | 'fabrication' | 'control_panel' | 'transport' | 'admin' | 'profit' | 'option'
   target_code: string
   description: string
   basis_quantity: string | null
@@ -430,12 +430,80 @@ export interface RuleQuoteLine {
   unit_price: string | null
   price_unit: string | null
   amount: string | null
+  // false = 합계에 넣지 않는 줄(추가 옵션)
+  in_total: boolean
   missing: string[]
   notes: string[]
 }
 
+// 견적 구조의 견적별 입력(backend/app/qte_cost.py QuoteInputs). 금액·비율은 Decimal 문자열
+export interface QuoteInputs {
+  transport_amount: string | null
+  admin_percent: string
+  profit_percent: string
+  overhead_base: string
+  overhead_rounding: string
+  // 고른 옵션·제어반·부속(가격 기준 id, 수량)
+  selections?: { option_id: number; quantity: string }[]
+  // 제작 작업량(작업 종류, 인원, 일수). null로 보내면 작업량 기준의 제안값으로 계산한다
+  work?: { work_type_code: string; persons: string; days: string }[] | null
+  // 서버가 알려 주는 값: 이 계산의 작업량이 기준 제안값인가, 넣은 값인가
+  work_source?: 'suggested' | 'entered'
+}
+
+// QTE-03 제작 작업량 기준(backend/app/qte_work_api.py)
+export interface QuoteWorkStandard {
+  id: number
+  work_type_code: string
+  work_type_name: string
+  product_family: string | null
+  size_min: string | null
+  size_max: string | null
+  persons: string
+  days: string
+  rate_code: string
+  sort_order: number
+  is_active: boolean
+  data_source: DataKind
+  updated_at: string
+}
+
+export interface QuoteWorkStandardList {
+  enabled: boolean
+  items: QuoteWorkStandard[]
+}
+
+// QTE-03 옵션·제어반 가격 기준(backend/app/qte_options_api.py)
+export interface QuoteOptionPrice {
+  id: number
+  code: string
+  name: string
+  category: 'control_panel' | 'body_part' | 'option'
+  pricing: 'fixed' | 'per_unit' | 'percent_of_body'
+  amount: string
+  unit: string | null
+  condition: string | null
+  is_active: boolean
+  data_source: DataKind
+  updated_at: string
+}
+
+export interface QuoteOptionPriceList {
+  enabled: boolean
+  items: QuoteOptionPrice[]
+  categories: { code: string; label: string }[]
+  pricings: { code: string; label: string }[]
+}
+
 export interface RuleQuote {
   bom_id: number
+  quote_id: number
+  // process_hours = 자재 + 공정 공수 임률 + 외주 + 간접비, quote_structure = 견적서 구조
+  structure: 'process_hours' | 'quote_structure'
+  // 견적 구조에서만 값이 있다
+  inputs: Partial<QuoteInputs>
+  overhead_bases: { code: string; label: string }[]
+  overhead_roundings: { code: string; label: string }[]
   data_source: DataKind
   status: 'complete' | 'incomplete'
   price_date: string
@@ -448,8 +516,17 @@ export interface RuleQuote {
 }
 
 // QTE-03 견적서(backend/app/qte_quote_doc_api.py)
+// 견적 구조 견적서의 금액 구성(1대 기준). 금액을 못 구한 항목은 null
+export interface QuoteBreakdown {
+  body_amount?: string | null
+  items?: { code: string; label: string; amount: string | null; in_body: boolean }[]
+  options?: { label: string; amount: string | null }[]
+  total_amount?: string | null
+}
+
 export interface QuoteDocument {
   id: number
+  breakdown: QuoteBreakdown
   quote_no: string
   bom_id: number
   file_id: number

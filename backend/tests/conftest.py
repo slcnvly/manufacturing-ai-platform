@@ -109,6 +109,7 @@ def truncate_all(test_engine: Engine) -> None:
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "
                 "agent_tool_calls, agent_model_requests, agent_questions, "
+                "quote_work_standards, quote_option_prices, "
                 "quote_documents, rule_quote_lines, rule_quotes, "
                 "generated_bom_lines, generated_boms, "
                 "cad_vision_runs, "

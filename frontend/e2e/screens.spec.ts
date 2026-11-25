@@ -649,9 +649,44 @@ test.describe('관리자', () => {
     await expect(page.getByRole('heading', { name: '견적자동산출(규칙 원가)' })).toBeVisible()
     await expect(page.getByText(/규칙 원가 · 단가 기준일/).first()).toBeVisible()
     await expect(page.getByText('가상 데이터: 가상 단가·임률로 계산한 원가입니다.').first()).toBeVisible()
+    // 견적 구조(QTE-03): 운반·설치, 일반관리비·기업이윤 줄과 견적별 입력. 값을 바꿔 다시 계산한다
+    const inputs = page.locator('.ant-card').filter({ hasText: '견적별 입력' }).last()
+    await expect(inputs.getByLabel('곱하는 바탕')).toBeVisible()
+    await expect(page.getByRole('cell', { name: '운반·설치', exact: true }).first()).toBeVisible()
+    await expect(page.getByRole('cell', { name: '관리비', exact: true })).toBeVisible()
+    await inputs.getByLabel('운반·설치(원)').fill('700000')
+    await inputs.getByRole('button', { name: '다시 계산' }).click()
+    await expect(page.getByText('원가를 다시 계산했습니다.')).toBeVisible()
+    await expect(page.getByRole('cell', { name: '700,000', exact: true })).toBeVisible()
+    // 가상 견적 흐름이 고른 제어반 줄이 다시 계산한 뒤에도 남아 있다
+    await expect(page.getByRole('cell', { name: '제어반', exact: true }).first()).toBeVisible()
+    // 옵션·제어반 가격 탭: 가상 가격 기준이 보이고, 새 기준을 추가할 수 있다
+    await page.getByRole('tab', { name: '옵션·제어반 가격' }).click()
+    await expect(page.getByText('가상 데이터: 지어낸 가격 기준입니다.')).toBeVisible()
+    await expect(row(page, 'VO-CP-STD')).toContainText('가상 제어반(기본)')
+    await page.getByRole('button', { name: '가격 기준 추가' }).click()
+    const dialog = page.getByRole('dialog')
+    const code = `E2E-OPT-${Date.now() % 100000}`
+    await dialog.getByLabel('코드').fill(code)
+    await dialog.getByLabel('이름').fill('화면 테스트 옵션')
+    await dialog.getByLabel('금액(원)').fill('123000')
+    await dialog.getByRole('button', { name: '저장' }).click()
+    await expect(row(page, code)).toContainText('123,000원')
+    // 작업량 기준 탭: 가상 기준이 보이고, 원가 계산에는 제작 줄(인원 × 일수)이 있다
+    await page.getByRole('tab', { name: '작업량 기준' }).click()
+    await expect(page.getByText('가상 데이터: 지어낸 작업량 기준입니다.')).toBeVisible()
+    await expect(page.getByText('가상 용접·조립 (VW-WELD)').first()).toBeVisible()
+    await page.getByRole('tab', { name: '원가 계산' }).click()
+    await expect(page.getByRole('cell', { name: '제작', exact: true }).first()).toBeVisible()
+    await expect(page.getByText(/제작 · 가상 용접·조립 · 2명 × \d+(\.\d+)?일/)).toBeVisible()
     const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
     await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
     await expect(quote).toContainText('금액(원)')
+    // 견적서 양식(견적 구조): 본체와 그 안의 항목, 운반·설치, 관리비·이윤이 나뉘어 보인다
+    await expect(quote).toContainText('금액 구성(1대 기준)')
+    for (const label of ['본체', '원재료비', '제작비', '제어반', '운반·설치', '일반관리비 10%', '기업이윤 5%', '합계(1대)']) {
+      await expect(quote.getByRole('cell', { name: label, exact: true }).first()).toBeVisible()
+    }
   })
 
   test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {

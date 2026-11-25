@@ -16,6 +16,13 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.company import (
+    OVERHEAD_BASES,
+    OVERHEAD_ROUNDINGS,
+    OverheadBase,
+    OverheadRounding,
+    cost_structure,
+)
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -26,13 +33,22 @@ from app.models import (
     GeneratedBomLine,
     Item,
     Process,
+    QuoteOptionPrice,
     RuleQuote,
     RuleQuoteLine,
     User,
 )
 from app.permissions import can_view_prices, require_permission
-from app.qte_bom import ConfigError, generate, validate_formula
+from app.qte_bom import (
+    ConfigError,
+    generate,
+    latest_quote,
+    recalculate,
+    validate_formula,
+    work_standards,
+)
 from app.qte_cad import FILE_NOT_FOUND, _detail
+from app.qte_cost import QuoteInputs, WorkInput
 from app.qte_formula import FormulaError
 
 router = APIRouter(prefix="/qte", tags=["qte"])
@@ -41,6 +57,10 @@ BOM_NOT_FOUND = "생성한 BOM이 없습니다."
 LINE_NOT_FOUND = "표준 BOM 상세 줄을 찾을 수 없습니다."
 PRICE_FORBIDDEN = "단가·원가는 관리자·생산·견적 역할만 볼 수 있습니다."
 CONFIG_ERROR = "BOM·원가 설정값 형식이 올바르지 않습니다. 관리자에게 문의하세요."
+NOT_QUOTE_STRUCTURE = "이 환경의 원가 계산은 견적별 입력(운반·설치, 관리비·이윤)을 쓰지 않습니다."
+MAX_AMOUNT = Decimal("1000000000000")
+BAD_WORK = "작업 종류 가운데 작업량 기준에 없는 것, 또는 두 번 넣은 것이 있습니다."
+BAD_SELECTION = "고른 옵션·제어반 가운데 없거나 쓰지 않는 것, 또는 두 번 고른 것이 있습니다."
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -101,12 +121,52 @@ class QuoteLineOut(BaseModel):
     unit_price: str | None
     price_unit: str | None
     amount: str | None
+    in_total: bool
     missing: list[str]
     notes: list[str]
 
 
+class SelectionIn(BaseModel):
+    """고른 옵션·제어반·부속 한 줄. 수량은 "수량 × 단가" 방식에서만 쓴다."""
+
+    option_id: int = Field(ge=1)
+    quantity: Decimal = Field(default=Decimal(1), gt=0, le=100_000)
+
+
+class WorkIn(BaseModel):
+    """제작 작업 한 줄: 작업 종류(작업량 기준의 코드), 인원, 일수."""
+
+    work_type_code: str = Field(min_length=1, max_length=50)
+    persons: Decimal = Field(ge=0, le=1000)
+    days: Decimal = Field(ge=0, le=10_000)
+
+
+class QuoteInputsIn(BaseModel):
+    """견적 구조의 견적별 입력. 금액·비율은 Decimal(문자열로 보내도 된다)."""
+
+    transport_amount: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    admin_percent: Decimal = Field(ge=0, le=100)
+    profit_percent: Decimal = Field(ge=0, le=100)
+    overhead_base: OverheadBase
+    overhead_rounding: OverheadRounding
+    selections: list[SelectionIn] = Field(default_factory=list, max_length=50)
+    # 제작 작업량. 보내지 않으면(null) 작업량 기준의 제안값으로 계산한다
+    work: list[WorkIn] | None = Field(default=None, max_length=50)
+
+
+class ChoiceOut(BaseModel):
+    code: str
+    label: str
+
+
 class QuoteOut(BaseModel):
     bom_id: int
+    quote_id: int
+    structure: str
+    # 견적 구조에서 이 계산에 쓴 입력과 고를 수 있는 값. 공정 공수 구조에서는 비어 있다.
+    inputs: dict[str, Any]
+    overhead_bases: list[ChoiceOut]
+    overhead_roundings: list[ChoiceOut]
     data_source: str
     status: str
     price_date: date
@@ -150,7 +210,8 @@ def _bom_out(db: Session, bom: GeneratedBom, role: str) -> BomOut:
         .where(GeneratedBomLine.bom_id == bom.id)
         .order_by(GeneratedBomLine.line_no)
     ).all()
-    quote_status = db.scalar(select(RuleQuote.status).where(RuleQuote.bom_id == bom.id))
+    latest = latest_quote(db, bom.id)
+    quote_status = latest.status if latest else None
     return BomOut(
         id=bom.id,
         file_id=bom.file_id,
@@ -254,15 +315,101 @@ def get_bom(file_id: int, current: ReadUser, db: Db) -> BomOut:
     return _bom_out(db, bom, current.user.role)
 
 
+def _choices(labels: dict[str, str]) -> list[ChoiceOut]:
+    return [ChoiceOut(code=code, label=label) for code, label in labels.items()]
+
+
 @router.get("/boms/{bom_id}/quote")
 def get_quote(bom_id: int, current: ReadUser, db: Db) -> QuoteOut:
     # 권한 검사를 존재 확인보다 먼저 한다(권한 없는 역할에 BOM 존재 여부도 알려주지 않음)
     if not can_view_prices(current.user.role):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=PRICE_FORBIDDEN)
     bom = db.get(GeneratedBom, bom_id)
-    quote = db.scalar(select(RuleQuote).where(RuleQuote.bom_id == bom_id))
+    quote = latest_quote(db, bom_id)
     if bom is None or quote is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=BOM_NOT_FOUND)
+    return _quote_out(db, bom, quote)
+
+
+@router.put("/boms/{bom_id}/quote")
+def recalculate_quote(
+    bom_id: int,
+    body: QuoteInputsIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> QuoteOut:
+    """견적별 입력(운반·설치, 관리비·이윤)으로 원가를 다시 계산한다.
+
+    앞 계산은 지우지 않고 새 행을 쌓는다.
+    """
+    if not can_view_prices(current.user.role):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=PRICE_FORBIDDEN)
+    bom = db.get(GeneratedBom, bom_id, with_for_update=True)
+    if bom is None or latest_quote(db, bom_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=BOM_NOT_FOUND)
+    if cost_structure(settings) != "quote_structure":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_QUOTE_STRUCTURE)
+    inputs = QuoteInputs(
+        transport_amount=body.transport_amount,
+        admin_percent=body.admin_percent,
+        profit_percent=body.profit_percent,
+        overhead_base=body.overhead_base,
+        overhead_rounding=body.overhead_rounding,
+        selections=tuple((s.option_id, s.quantity) for s in body.selections),
+        work=None
+        if body.work is None
+        else tuple(WorkInput(w.work_type_code, w.persons, w.days) for w in body.work),
+    )
+    if body.work is not None:
+        codes = [w.work_type_code for w in body.work]
+        known = {s.work_type_code for s in work_standards(db, bom.data_source, active_only=False)}
+        if len(set(codes)) != len(codes) or set(codes) - known:
+            raise HTTPException(status_code=422, detail=BAD_WORK)
+    chosen = [s.option_id for s in body.selections]
+    usable = set(
+        db.scalars(
+            select(QuoteOptionPrice.id).where(
+                QuoteOptionPrice.id.in_(chosen),
+                QuoteOptionPrice.data_source == bom.data_source,
+                QuoteOptionPrice.is_active,
+            )
+        )
+    )
+    if len(set(chosen)) != len(chosen) or set(chosen) - usable:
+        raise HTTPException(status_code=422, detail=BAD_SELECTION)
+    try:
+        quote = recalculate(db, settings, bom, inputs)
+    except ConfigError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=CONFIG_ERROR
+        ) from exc
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="rule_quote.recalculated",
+        target_type="generated_bom",
+        target_id=bom_id,
+        actor_user_id=current.user.id,
+        # 금액·비율은 감사 로그에 남기지 않는다(원가 정보)
+        after={
+            "rule_quote_id": quote.id,
+            "status": quote.status,
+            "overhead_base": inputs.overhead_base,
+            "overhead_rounding": inputs.overhead_rounding,
+            "transport_entered": inputs.transport_amount is not None,
+        },
+    )
+    db.commit()
+    db.refresh(quote)
+    return _quote_out(db, bom, quote)
+
+
+def _quote_out(db: Session, bom: GeneratedBom, quote: RuleQuote) -> QuoteOut:
+    bom_id = bom.id
+    structured = quote.structure == "quote_structure"
     lines = db.scalars(
         select(RuleQuoteLine)
         .where(RuleQuoteLine.quote_id == quote.id)
@@ -271,6 +418,11 @@ def get_quote(bom_id: int, current: ReadUser, db: Db) -> QuoteOut:
     review_notes = list(dict.fromkeys(note for line in lines for note in line.notes))
     return QuoteOut(
         bom_id=bom_id,
+        quote_id=quote.id,
+        structure=quote.structure,
+        inputs=quote.inputs,
+        overhead_bases=_choices(OVERHEAD_BASES) if structured else [],
+        overhead_roundings=_choices(OVERHEAD_ROUNDINGS) if structured else [],
         needs_review=bool(review_notes),
         review_notes=review_notes,
         data_source=bom.data_source,
@@ -290,6 +442,7 @@ def get_quote(bom_id: int, current: ReadUser, db: Db) -> QuoteOut:
                 unit_price=_num(line.unit_price),
                 price_unit=line.price_unit,
                 amount=_num(line.amount),
+                in_total=line.in_total,
                 missing=line.missing,
                 notes=line.notes,
             )

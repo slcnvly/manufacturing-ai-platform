@@ -984,11 +984,19 @@ class RuleQuote(Base):
     """
 
     __tablename__ = "rule_quotes"
-    __table_args__ = (CheckConstraint("status IN ('complete', 'incomplete')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('complete', 'incomplete')", name="status"),
+        CheckConstraint("structure IN ('process_hours', 'quote_structure')", name="structure"),
+        Index("ix_rule_quotes_bom_id", "bom_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"), unique=True)
+    # 입력을 바꿔 다시 계산하면 새 행을 쌓는다(앞 계산을 지우지 않는다). 최신 = id가 가장 큰 행.
+    bom_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("generated_boms.id"))
     status: Mapped[str] = mapped_column(String(16))
+    # 계산 구조와 그때의 견적 입력(운반·설치 금액, 관리비·이윤 비율·바탕·끝자리 등)
+    structure: Mapped[str] = mapped_column(String(20), server_default="process_hours")
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     price_date: Mapped[date] = mapped_column(Date)
     subtotal_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     total_amount: Mapped[Decimal | None] = mapped_column(Numeric)
@@ -998,11 +1006,20 @@ class RuleQuote(Base):
 
 
 class RuleQuoteLine(Base):
-    """규칙 원가 상세(자재·임률·외주·간접비). 금액을 못 구하면 amount NULL + missing."""
+    """규칙 원가 상세. 금액을 못 구하면 amount NULL + missing.
+
+    공정 공수 구조: 자재·임률·외주·간접비.
+    견적 구조: 자재·구매품·제작·제어반·운반설치·관리비·이윤·옵션.
+    옵션 줄은 합계에 넣지 않는다(in_total = false).
+    """
 
     __tablename__ = "rule_quote_lines"
     __table_args__ = (
-        CheckConstraint("kind IN ('material', 'labor', 'outsource', 'indirect')", name="kind"),
+        CheckConstraint(
+            "kind IN ('material', 'labor', 'outsource', 'indirect', 'purchase', 'fabrication', "
+            "'control_panel', 'transport', 'admin', 'profit', 'option')",
+            name="kind",
+        ),
         UniqueConstraint("quote_id", "line_no"),
     )
 
@@ -1018,9 +1035,86 @@ class RuleQuoteLine(Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
     price_unit: Mapped[str | None] = mapped_column(String(50))
     amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    in_total: Mapped[bool] = mapped_column(Boolean, server_default="true")
     missing: Mapped[list[Any]] = mapped_column(JSONB)
     # 계산은 했지만 확인이 필요한 사항(예: 외주 공정 지정 없음)
     notes: Mapped[list[Any]] = mapped_column(JSONB)
+
+
+QUOTE_OPTION_CATEGORIES = ("control_panel", "body_part", "option")
+QUOTE_OPTION_PRICINGS = ("fixed", "per_unit", "percent_of_body")
+
+
+class QuoteOptionPrice(Base):
+    """옵션·제어반 가격 기준(QTE-03, 견적 구조). 열람·등록은 permissions.can_view_prices 역할만.
+
+    category: control_panel = 제어반(본체에 더한다), body_part = 교반기·부속(본체에 더한다),
+      option = 추가 옵션(합계에 넣지 않고 따로 보여 준다).
+    pricing: fixed = 정액(amount 원), per_unit = 수량 × 단가(amount 원/unit),
+      percent_of_body = 본체의 amount %.
+    지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    """
+
+    __tablename__ = "quote_option_prices"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("category IN ('control_panel', 'body_part', 'option')", name="category"),
+        CheckConstraint("pricing IN ('fixed', 'per_unit', 'percent_of_body')", name="pricing"),
+        CheckConstraint("amount >= 0", name="amount_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(20))
+    pricing: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    # 가격을 정하는 기준(사람이 읽는 한 줄)
+    condition: Mapped[str | None] = mapped_column(String(500))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QuoteWorkStandard(Base):
+    """제작 작업량 기준(QTE-03, 견적 구조): 작업 종류 × 제품 종류 × 크기 구간 → 인원·일수(제안값).
+
+    제작비 = Σ 작업 종류별 인원 × 일수 × 1인 1일 단가(단가 기준의 임률, 대상 코드 = rate_code).
+    기준은 제안값이고 견적 담당이 견적마다 고친다.
+    product_family가 비면 모든 제품, 크기(용량 L) 구간은 size_min 이상 size_max 미만(비면 열림).
+    지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    """
+
+    __tablename__ = "quote_work_standards"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("persons >= 0 AND days >= 0", name="quantity_non_negative"),
+        CheckConstraint(
+            "size_min IS NULL OR size_max IS NULL OR size_max > size_min", name="size_range"
+        ),
+        Index("ix_quote_work_standards_work_type_code", "work_type_code"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    work_type_code: Mapped[str] = mapped_column(String(50))
+    work_type_name: Mapped[str] = mapped_column(String(100))
+    product_family: Mapped[str | None] = mapped_column(String(50))
+    size_min: Mapped[Decimal | None] = mapped_column(Numeric)
+    size_max: Mapped[Decimal | None] = mapped_column(Numeric)
+    persons: Mapped[Decimal] = mapped_column(Numeric)
+    days: Mapped[Decimal] = mapped_column(Numeric)
+    rate_code: Mapped[str] = mapped_column(String(100))
+    sort_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class QuoteDocument(Base):
@@ -1052,6 +1146,9 @@ class QuoteDocument(Base):
     needs_review: Mapped[bool] = mapped_column(Boolean)
     # 견적서에 함께 보이는 사유(빠진 입력값 요약, 확인 필요 메모)
     notes: Mapped[list[Any]] = mapped_column(JSONB)
+    # 견적 구조의 금액 구성(1대 기준): 본체와 그 안의 항목, 운반·설치, 관리비, 이윤, 합계 밖 옵션.
+    # 공정 공수 구조의 견적서는 빈 값이다.
+    breakdown: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     valid_until: Mapped[date] = mapped_column(Date)
     remarks: Mapped[str | None] = mapped_column(String(500))
     data_source: Mapped[str] = mapped_column(String(16))

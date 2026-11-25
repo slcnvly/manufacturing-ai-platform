@@ -17,13 +17,18 @@ BOM
 - 외주: 외주 공정(설정 QTE_OUTSOURCED_PROCESS_CODES)마다 17 외주 가공 단가(대상 코드 = 공정 코드).
   외주 공정은 임률 대신 외주 가공비로 계산한다. 외주 공정이 없으면 0원 줄("외주 공정 없음").
 - 간접비: 17 간접비율(%) × (자재 + 임률 + 외주 소계).
+- 위는 "공정 공수" 구조다. 회사 설정이 "견적 구조"(app.company.cost_structure)면
+  임률·외주·간접비 줄 대신 제작(작업 종류별 인원 × 일수 × 임률, 작업량 기준의 제안값을
+  견적마다 고친다), 부속·제어반(옵션·제어반 가격 기준), 운반·설치(견적마다 넣는 금액),
+  일반관리비, 기업이윤 줄을 만들고 추가 옵션은 합계 밖에 둔다(app/qte_cost.py). 소계 = 본체.
+  입력을 바꿔 다시 계산하면 새 행으로 쌓는다(recalculate). 최신 계산 = latest_quote.
 - 빠진 입력값은 0으로 계산하지 않는다. 그 줄은 금액 NULL + 사유, 하나라도 있으면 합계 NULL(불완전).
 - 단가 선택: 기준일에 유효한 행 중 시작일이 가장 늦은 행(docs/decisions.md KD-1 [가정]).
 - 금액 반올림: 줄 금액마다 설정 단위·방식으로 반올림, 합계는 반올림한 줄 금액의 합.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -31,7 +36,14 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.company import process_map, profile_for, resolve_process
+from app.company import (
+    OVERHEAD_BASES,
+    OVERHEAD_ROUNDINGS,
+    cost_structure,
+    process_map,
+    profile_for,
+    resolve_process,
+)
 from app.config import Settings
 from app.models import (
     BomTemplate,
@@ -43,11 +55,15 @@ from app.models import (
     Item,
     Process,
     ProductModel,
+    QuoteOptionPrice,
     QuoteRate,
+    QuoteWorkStandard,
     RuleQuote,
     RuleQuoteLine,
 )
+from app.qte_cost import QuoteInputs, WorkInput, overhead_amount, overhead_basis
 from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
+from app.trace import local_date
 
 # Feature 이름 → 산식 변수 이름
 FEATURE_VARIABLES = {
@@ -271,9 +287,18 @@ def _bom_line(
     return line
 
 
-def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -> GeneratedBom:
-    """BOM과 규칙 원가를 만들어 저장한다(commit은 호출한 쪽)."""
-    on = db.execute(select(func.current_date())).scalar_one()
+def generate(
+    db: Session,
+    settings: Settings,
+    cad_file: CadFile,
+    user_id: int,
+    inputs: QuoteInputs | None = None,
+) -> GeneratedBom:
+    """BOM과 규칙 원가를 만들어 저장한다(commit은 호출한 쪽).
+
+    inputs는 견적 구조에서만 쓴다. 없으면 회사 기본값(운반·설치는 "넣지 않음")으로 계산한다.
+    """
+    on = db.execute(select(local_date(func.now()))).scalar_one()  # 업무 시간대의 오늘
     assert isinstance(on, date)
     variables: dict[str, Decimal | None] = {
         **feature_variables(db, cad_file.id),
@@ -335,7 +360,7 @@ def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -
                 note=line.note,
             )
         )
-    _quote(db, settings, bom, lines, on)
+    _quote(db, settings, bom, lines, on, inputs)
     db.flush()
     return bom
 
@@ -343,12 +368,38 @@ def generate(db: Session, settings: Settings, cad_file: CadFile, user_id: int) -
 # ---------------------------------------------------------------- 원가
 
 
+# 같은 단위의 다른 표기(단가 단위와 표준 BOM 단위를 견줄 때만 쓴다)
+UNIT_SYNONYMS = {"개": "ea", "매": "장"}
+
+
+def unit_key(unit: str) -> str:
+    key = unit.strip().lower()
+    return UNIT_SYNONYMS.get(key, key)
+
+
+def is_purchase(settings: Settings, item: Item) -> bool:
+    """구매품(모터·밸브처럼 사 오는 것)인가: 자재 형태가 설정한 말로 시작한다."""
+    prefix = settings.qte_purchase_form_prefix
+    return bool(prefix) and (item.material_form or "").strip().startswith(prefix)
+
+
 def _material_line(
-    db: Session, settings: Settings, line: _Line, data_source: str, on: date
+    db: Session,
+    settings: Settings,
+    line: _Line,
+    data_source: str,
+    on: date,
+    structure: str = "process_hours",
 ) -> dict[str, Any]:
+    """자재 줄. 견적 구조에서는 구매품을 따로 센다(kind = purchase, 본체의 구매품비).
+
+    단가 단위가 원/kg이면 중량 × 단가, 원/<표준 BOM 단위>(장·m·EA …)면 수량 × 단가다.
+    "장" 단가를 kg당으로 바꾸지 않는다(장 수는 표준 BOM의 수량 산식이 낸다).
+    """
     code = line.item.item_code
+    purchase = structure == "quote_structure" and is_purchase(settings, line.item)
     out: dict[str, Any] = {
-        "kind": "material",
+        "kind": "purchase" if purchase else "material",
         "target_code": code,
         "description": f"{line.template_line.part} · {line.item.item_name}"[:200],
         "missing": [],
@@ -365,7 +416,7 @@ def _material_line(
         out.update(basis_quantity=line.weight, basis_unit="kg")
         if line.weight is None:
             out["missing"].append("빠진 입력값: 중량(부피 산식·밀도)")
-    elif per is not None and per == line.template_line.unit.strip().lower():
+    elif per is not None and unit_key(per) == unit_key(line.template_line.unit):
         out.update(basis_quantity=line.quantity, basis_unit=line.template_line.unit)
         if line.quantity is None:
             out["missing"].append("빠진 입력값: 수량")
@@ -525,11 +576,13 @@ def _outsource_lines(
     return rows
 
 
-def _quote(
-    db: Session, settings: Settings, bom: GeneratedBom, lines: list[_Line], on: date
-) -> None:
-    source = bom.data_source
-    rows: list[dict[str, Any]] = [_material_line(db, settings, line, source, on) for line in lines]
+def _direct_rows(
+    db: Session, settings: Settings, lines: list[_Line], source: str, on: date
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(자재 줄, 임률·외주 줄). 두 구조가 함께 쓴다."""
+    structure = cost_structure(settings)
+    materials = [_material_line(db, settings, line, source, on, structure) for line in lines]
+    rows: list[dict[str, Any]] = []
     process_ids = {line.template_line.main_process_id for line in lines}
     processes = (
         db.scalars(
@@ -554,6 +607,290 @@ def _quote(
         rows += _outsource_lines(
             db, settings, [p for p in mapped if p.process_code in outsourced], source, on
         )
+    return materials, rows
+
+
+def _sum(rows: list[dict[str, Any]]) -> Decimal | None:
+    """줄 금액의 합. 금액 없는 줄이 하나라도 있으면 None(0으로 치지 않는다)."""
+    if any(r.get("amount") is None for r in rows):
+        return None
+    return sum((r["amount"] for r in rows), Decimal(0))
+
+
+def work_standards(
+    db: Session, source: str, *, active_only: bool = True
+) -> list[QuoteWorkStandard]:
+    query = select(QuoteWorkStandard).where(QuoteWorkStandard.data_source == source)
+    if active_only:
+        query = query.where(QuoteWorkStandard.is_active)
+    return list(db.scalars(query.order_by(QuoteWorkStandard.sort_order, QuoteWorkStandard.id)))
+
+
+def suggest_work(db: Session, bom: GeneratedBom) -> tuple[WorkInput, ...]:
+    """작업량 기준에서 이 BOM에 맞는 제안값(작업 종류마다 한 줄).
+
+    제품 종류 = 표준 BOM의 모델 제품군, 크기 = 도면의 용량(L).
+    제품 종류가 적힌 줄이 안 적힌 줄보다, 크기 구간이 있는 줄이 없는 줄보다 먼저다.
+    크기를 모르면 구간이 없는 줄만 맞는다.
+    """
+    family = None
+    if bom.template_id is not None:
+        family = db.scalar(
+            select(ProductModel.product_family)
+            .join(BomTemplate, BomTemplate.model_id == ProductModel.id)
+            .where(BomTemplate.id == bom.template_id)
+        )
+    size_text = bom.variables.get("capacity_l")
+    size = Decimal(size_text) if size_text else None
+    best: dict[str, tuple[tuple[bool, bool], QuoteWorkStandard]] = {}
+    for row in work_standards(db, bom.data_source):
+        if row.product_family is not None and row.product_family != family:
+            continue
+        bounded = row.size_min is not None or row.size_max is not None
+        if bounded and (
+            size is None
+            or (row.size_min is not None and size < row.size_min)
+            or (row.size_max is not None and size >= row.size_max)
+        ):
+            continue
+        rank = (row.product_family is not None, bounded)
+        if row.work_type_code not in best or rank > best[row.work_type_code][0]:
+            best[row.work_type_code] = (rank, row)
+    return tuple(WorkInput(code, row.persons, row.days) for code, (_rank, row) in best.items())
+
+
+def _fabrication_rows(
+    db: Session, settings: Settings, inputs: QuoteInputs, source: str, on: date, entered: bool
+) -> list[dict[str, Any]]:
+    """제작 줄: 작업 종류마다 인원 × 일수(md) × 1인 1일 단가(단가 기준의 임률)."""
+    origin = "입력" if entered else "기준 제안"
+    if not inputs.work:
+        reason = "넣은 작업이 없습니다" if entered else "맞는 작업량 기준이 없습니다"
+        return [
+            {
+                "kind": "fabrication",
+                "target_code": "-",
+                "description": "제작 · 작업량 없음",
+                "missing": [f"빠진 입력값: 제작 작업량({reason})"],
+            }
+        ]
+    known: dict[str, QuoteWorkStandard] = {}
+    for standard in work_standards(db, source, active_only=False):
+        known.setdefault(standard.work_type_code, standard)
+    rows: list[dict[str, Any]] = []
+    for work in inputs.work:
+        reference = known.get(work.work_type_code)
+        name = reference.work_type_name if reference else work.work_type_code
+        row: dict[str, Any] = {
+            "kind": "fabrication",
+            "target_code": work.work_type_code,
+            "description": f"제작 · {name} · {work.persons.normalize():f}명 × "
+            f"{work.days.normalize():f}일({origin})"[:200],
+            "basis_quantity": work.persons * work.days,
+            "basis_unit": "md",
+            "missing": [],
+        }
+        rows.append(row)
+        if reference is None:
+            row["missing"].append(
+                f"빠진 입력값: 작업량 기준에 없는 작업 종류({work.work_type_code})"
+            )
+            continue
+        rate = find_rate(db, settings.qte_rate_type_labor, reference.rate_code, source, on)
+        if rate is None:
+            row["missing"].append(f"빠진 입력값: 임률(17, {reference.rate_code})")
+            continue
+        row.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
+        per = price_per(rate.price_unit)
+        if per == "md":
+            amount = row["basis_quantity"] * rate.unit_price
+        elif per == "h":
+            amount = row["basis_quantity"] * settings.qte_labor_hours_per_day * rate.unit_price
+        else:
+            row["missing"].append(f"임률 단위({rate.price_unit})가 원/md 또는 원/h가 아닙니다.")
+            continue
+        row["amount"] = round_amount(settings, amount)
+    return rows
+
+
+OPTION_KIND = {"control_panel": "control_panel", "body_part": "purchase", "option": "option"}
+OPTION_LABEL = {"control_panel": "제어반", "body_part": "부속", "option": "추가 옵션"}
+
+
+def _option_rows(
+    db: Session,
+    settings: Settings,
+    inputs: QuoteInputs,
+    source: str,
+    category: str,
+    body: Decimal | None = None,
+) -> list[dict[str, Any]]:
+    """고른 옵션·제어반·부속 가운데 이 종류의 줄. 본체의 % 방식은 body가 있어야 계산한다."""
+    rows: list[dict[str, Any]] = []
+    for option_id, quantity in inputs.selections:
+        option = db.get(QuoteOptionPrice, option_id)
+        if option is None or option.data_source != source:
+            if category == "option":  # 없는 기준은 한 번만(옵션 묶음에서) 알린다
+                rows.append(
+                    {
+                        "kind": "option",
+                        "target_code": str(option_id),
+                        "description": "옵션·제어반 가격 기준을 찾을 수 없습니다",
+                        "missing": [f"빠진 입력값: 옵션·제어반 가격 기준(id {option_id})"],
+                    }
+                )
+            continue
+        if option.category != category:
+            continue
+        row: dict[str, Any] = {
+            "kind": OPTION_KIND[category],
+            "target_code": option.code,
+            "description": f"{OPTION_LABEL[category]} · {option.name}"[:200],
+            "unit_price": option.amount,
+            "in_total": category != "option",
+            "missing": [],
+            "notes": [] if option.is_active else ["쓰지 않는 가격 기준입니다(확인 필요)."],
+        }
+        if option.pricing == "fixed":
+            row.update(price_unit="원", basis_quantity=Decimal(1), basis_unit="식")
+            row["amount"] = round_amount(settings, option.amount)
+        elif option.pricing == "per_unit":
+            unit = option.unit or "개"
+            row.update(price_unit=f"원/{unit}", basis_quantity=quantity, basis_unit=unit)
+            row["amount"] = round_amount(settings, quantity * option.amount)
+        else:  # percent_of_body
+            row.update(price_unit="%", basis_quantity=body, basis_unit="원(본체)")
+            if body is None:
+                row["missing"].append("본체 금액이 불완전해 계산하지 않았습니다.")
+            else:
+                row["amount"] = round_amount(settings, body * option.amount / Decimal(100))
+        rows.append(row)
+    return rows
+
+
+def _structured_rows(
+    db: Session,
+    settings: Settings,
+    inputs: QuoteInputs,
+    source: str,
+    materials: list[dict[str, Any]],
+    work: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], Decimal | None]:
+    """견적 구조의 줄과 본체 금액.
+
+    본체 = 자재 + 구매품 + 제작(작업 종류별 인원 × 일수 × 임률) + 부속 + 제어반.
+    그 뒤에 운반·설치, 관리비, 이윤 줄. 추가 옵션은 맨 뒤에 따로(합계 밖).
+    부속·제어반·옵션의 "본체의 %" 방식은 자재 + 구매품 + 제작 금액에 곱한다.
+    """
+    made = _sum(materials + work)
+    parts = _option_rows(db, settings, inputs, source, "body_part", made)
+    panels = _option_rows(db, settings, inputs, source, "control_panel", made)
+    body = _sum(materials + work + parts + panels)
+    transport: dict[str, Any] = {
+        "kind": "transport",
+        "target_code": "-",
+        "description": "운반·설치",
+        "missing": [],
+    }
+    if inputs.transport_amount is None:
+        transport["missing"].append("빠진 입력값: 운반·설치 금액(없으면 0을 넣습니다)")
+    else:
+        transport["amount"] = round_amount(settings, inputs.transport_amount)
+    rows = [*materials, *work, *parts, *panels, transport]
+    basis = overhead_basis(
+        inputs.overhead_base,
+        body=body,
+        fabrication=_sum(work),
+        transport=transport.get("amount"),
+    )
+    base_label = OVERHEAD_BASES[inputs.overhead_base]
+    for kind, label, percent in (
+        ("admin", "일반관리비", inputs.admin_percent),
+        ("profit", "기업이윤", inputs.profit_percent),
+    ):
+        if percent == 0:  # 비율 0 = 그 줄이 없는 견적
+            continue
+        row: dict[str, Any] = {
+            "kind": kind,
+            "target_code": "-",
+            "description": f"{label} · {OVERHEAD_ROUNDINGS[inputs.overhead_rounding]}",
+            "unit_price": percent,
+            "price_unit": "%",
+            "basis_quantity": basis,
+            "basis_unit": f"원({base_label})",
+            "missing": [],
+        }
+        if basis is None:
+            row["missing"].append(f"곱하는 바탕({base_label})이 불완전해 계산하지 않았습니다.")
+        else:
+            row["amount"] = round_amount(
+                settings, overhead_amount(basis, percent, inputs.overhead_rounding)
+            )
+        rows.append(row)
+    rows += _option_rows(db, settings, inputs, source, "option", made)
+    return rows, body
+
+
+def default_inputs(settings: Settings) -> QuoteInputs:
+    return QuoteInputs.defaults(profile_for(settings).overhead_defaults)
+
+
+def latest_quote(db: Session, bom_id: int) -> RuleQuote | None:
+    """그 BOM의 가장 최근 원가 계산."""
+    return db.scalars(
+        select(RuleQuote).where(RuleQuote.bom_id == bom_id).order_by(RuleQuote.id.desc()).limit(1)
+    ).first()
+
+
+def recalculate(
+    db: Session, settings: Settings, bom: GeneratedBom, inputs: QuoteInputs
+) -> RuleQuote:
+    """저장된 BOM 줄로 원가를 다시 계산해 새 행으로 쌓는다(앞 계산은 그대로 둔다)."""
+    on = db.execute(select(local_date(func.now()))).scalar_one()  # 업무 시간대의 오늘
+    assert isinstance(on, date)
+    rows = db.execute(
+        select(GeneratedBomLine, BomTemplateLine, Item)
+        .join(BomTemplateLine, BomTemplateLine.id == GeneratedBomLine.template_line_id)
+        .join(Item, Item.id == GeneratedBomLine.item_id)
+        .where(GeneratedBomLine.bom_id == bom.id)
+        .order_by(GeneratedBomLine.line_no)
+    ).all()
+    lines = [
+        _Line(template_line, item, quantity=line.quantity, weight=line.weight_kg)
+        for line, template_line, item in rows
+    ]
+    return _quote(db, settings, bom, lines, on, inputs)
+
+
+def _quote(
+    db: Session,
+    settings: Settings,
+    bom: GeneratedBom,
+    lines: list[_Line],
+    on: date,
+    inputs: QuoteInputs | None = None,
+) -> RuleQuote:
+    source = bom.data_source
+    structure = cost_structure(settings)
+    used_inputs: dict[str, Any] = {}
+    if structure == "quote_structure":
+        # 견적 구조: 제작비는 공정 표준 공수가 아니라 작업 종류별 인원 × 일수로 계산한다
+        inputs = inputs or default_inputs(settings)
+        entered = inputs.work is not None
+        rows: list[dict[str, Any]] = []
+        subtotal: Decimal | None = None
+        if lines:
+            materials = [
+                _material_line(db, settings, line, source, on, structure) for line in lines
+            ]
+            if not entered:
+                inputs = replace(inputs, work=suggest_work(db, bom))
+            work = _fabrication_rows(db, settings, inputs, source, on, entered)
+            rows, subtotal = _structured_rows(db, settings, inputs, source, materials, work)
+        used_inputs = {**inputs.as_json(), "work_source": "entered" if entered else "suggested"}
+        return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
+    materials, work = _direct_rows(db, settings, lines, source, on)
+    rows = materials + work
     direct_complete = bool(rows) and all(r.get("amount") is not None for r in rows)
     subtotal = sum((r["amount"] for r in rows), Decimal(0)) if direct_complete else None
     if lines:
@@ -576,13 +913,30 @@ def _quote(
             else:
                 out["amount"] = round_amount(settings, subtotal * rate.unit_price / Decimal(100))
             rows.append(out)
-    complete = bool(rows) and all(r.get("amount") is not None for r in rows)
+    return _save_quote(db, settings, bom, on, structure, used_inputs, rows, subtotal)
+
+
+def _save_quote(
+    db: Session,
+    settings: Settings,
+    bom: GeneratedBom,
+    on: date,
+    structure: str,
+    inputs: dict[str, Any],
+    rows: list[dict[str, Any]],
+    subtotal: Decimal | None,
+) -> RuleQuote:
+    """합계는 합계에 넣는 줄(in_total)만 더한다. 그 줄 가운데 금액 없는 줄이 있으면 불완전."""
+    counted = [r for r in rows if r.get("in_total", True)]
+    complete = bool(counted) and all(r.get("amount") is not None for r in counted)
     quote = RuleQuote(
         bom_id=bom.id,
         status="complete" if complete else "incomplete",
         price_date=on,
+        structure=structure,
+        inputs=inputs,
         subtotal_amount=subtotal,
-        total_amount=sum((r["amount"] for r in rows), Decimal(0)) if complete else None,
+        total_amount=sum((r["amount"] for r in counted), Decimal(0)) if complete else None,
         settings_snapshot=settings_snapshot(settings),
     )
     db.add(quote)
@@ -601,14 +955,17 @@ def _quote(
                 unit_price=row.get("unit_price"),
                 price_unit=row.get("price_unit"),
                 amount=row.get("amount"),
+                in_total=row.get("in_total", True),
                 missing=row["missing"],
                 notes=row.get("notes", []),
             )
         )
+    return quote
 
 
 def settings_snapshot(settings: Settings) -> dict[str, Any]:
     return {
+        "cost_structure": cost_structure(settings),
         "amount_quantum": str(settings.qte_amount_quantum),
         "amount_rounding": settings.qte_amount_rounding,
         "labor_hours_per_day": str(settings.qte_labor_hours_per_day),

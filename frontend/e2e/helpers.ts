@@ -147,6 +147,9 @@ export async function choose(page: Page, scope: Locator | Page, label: string, t
   let attempt = 0
   await expect(async () => {
     attempt += 1
+    // 2026-11-25 조사: 다시 누르기를 끄고 전체를 두 번, 한 목록을 80번 눌러도 재현되지 않았다(화면 결함의
+    // 증거 없음. 다른 무거운 작업과 겹쳐 돌 때만 본 현상이다). 다시 생기면 원인을 좁힐 수 있게 기록한다.
+    if (attempt > 1) console.warn(`[choose] 첫 클릭으로 값이 들어가지 않아 다시 누름: ${label} = ${text} (${attempt}번째)`)
     // 다시 시도할 때: 앞의 클릭이 늦게 먹어 이미 값이 들어갔으면 끝낸다(첫 시도에서는 보지 않는다.
     // 고치는 창에서는 전의 값이 이미 들어 있고, "불합격" 칸에서 "합격"을 고르는 경우처럼 글자가 겹칠 수 있다)
     if (attempt > 1 && (await dropdown.count()) === 0 && ((await select.textContent()) ?? '').includes(text)) return

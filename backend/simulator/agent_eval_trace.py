@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from app import business_settings
 from app.agent_numbers import normalize_number
+from app.agent_tools_trace import PROCESS_KINDS
 from app.company import final_process_code, profile_for
 from app.config import Settings
 from app.kpi_lead_time import lead_times
@@ -149,11 +150,11 @@ def _quote_facts(db: Session, row: Any) -> QuoteFacts:
         db,
         "SELECT l.kind, l.amount FROM rule_quote_lines l JOIN quote_documents d"
         " ON d.rule_quote_id = l.quote_id WHERE d.quote_no = :q AND l.amount IS NOT NULL"
-        " ORDER BY l.amount DESC, l.line_no",
+        " AND l.in_total ORDER BY l.amount DESC, l.line_no",
         q=row.quote_no,
     )
     line_sum = sum((line.amount for line in lines), Decimal(0))
-    process = [line.amount for line in lines if line.kind in ("labor", "outsource")]
+    process = [line.amount for line in lines if line.kind in PROCESS_KINDS]
     if not lines or not process or line_sum <= 0:
         raise SystemExit(f"견적 {row.quote_no}에 금액이 있는 공정 줄이 없습니다.")
     by_kind: dict[str, Decimal] = {}

@@ -61,7 +61,10 @@ def test_qte03_full_flow_drawing_to_quote_document(
     assert re.fullmatch(r"QT-\d{8}-\d{5}", document["quote_no"])
     with test_engine.connect() as connection:
         stored = connection.execute(
-            text("SELECT total_amount, valid_until - created_at::date FROM quote_documents")
+            text(  # 작성일은 업무 시간대(한국)의 날짜
+                "SELECT total_amount, valid_until - (created_at AT TIME ZONE 'Asia/Seoul')::date "
+                "FROM quote_documents"
+            )
         ).one()
     assert stored[0] == unit * 3 and stored[1] == 30
     audits = audit_rows(test_engine, "quote_document.created")
