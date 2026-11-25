@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from simulator.quote_flow import FlowError, run
+from simulator.quote_flow import FlowError, run, wait_for_job
 from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, count, override_settings, role_client, seed_master
 from tests.test_eto_simulator import scenario_company
@@ -52,6 +52,39 @@ class ClientCaller:
                 return response.status_code, None
             raise FlowError(f"{method} {path} 가 {response.status_code}로 실패했습니다.")
         return response.status_code, response.json() if response.content else None
+
+
+class JobCaller:
+    """도면 상세 조회만 흉내 낸다: 적어 둔 처리 상태를 차례로 돌려준다(마지막 값은 계속)."""
+
+    def __init__(self, statuses: list[str]) -> None:
+        self.statuses = statuses
+        self.calls = 0
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> tuple[int, Any]:
+        status = self.statuses[min(self.calls, len(self.statuses) - 1)]
+        self.calls += 1
+        return 200, {"job_status": status}
+
+
+def test_flow_waits_while_worker_is_processing_the_drawing() -> None:
+    """QTE-01: 도면 처리기가 먼저 가져가 '처리 중'이면 끝날 때까지 기다린다."""
+    slept: list[float] = []
+    api = JobCaller(["running", "running", "succeeded"])
+    detail = wait_for_job(api, 1, poll=1.0, sleep=slept.append)
+    assert detail["job_status"] == "succeeded" and api.calls == 3 and slept == [1.0, 1.0]
+    # 실패로 끝난 작업은 기다리지 않고 그대로 돌려준다(부르는 쪽이 오류로 멈춘다)
+    failed = JobCaller(["failed"])
+    assert wait_for_job(failed, 1, sleep=slept.append)["job_status"] == "failed"
+    assert failed.calls == 1
+
+
+def test_flow_stops_waiting_after_timeout() -> None:
+    """QTE-01: 끝나지 않으면 정한 시간 뒤에 그때의 상태를 돌려준다(끝없이 기다리지 않는다)."""
+    slept: list[float] = []
+    api = JobCaller(["running"])
+    detail = wait_for_job(api, 1, timeout=3.0, poll=1.0, sleep=slept.append)
+    assert detail["job_status"] == "running" and slept == [1.0, 1.0, 1.0]
 
 
 def generate(client: TestClient, engine: Engine, count_: int = 4) -> list[str]:
