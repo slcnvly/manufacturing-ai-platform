@@ -294,7 +294,8 @@ test.describe('관리자', () => {
     for (const name of ['사람이 확정한 도면 값', '견적과 실제 원가의 짝', '도면 확인표 정답']) {
       await expect(row(page, name).first()).toBeVisible()
     }
-    await expect(row(page, '도면 확인표 정답').first()).toContainText('받을 표 없음')
+    // 도면 확인표 정답은 자료 요청 표의 도면 확인 시트로 받는다(받기 전에는 0건)
+    await expect(row(page, '도면 확인표 정답').first()).toContainText('정답이 있는 칸')
     // 가상 도면·견적 흐름이 확정한 도면 값이 있으므로 내보낼 수 있다
     const drawing = row(page, '사람이 확정한 도면 값').first()
     await expect(drawing).toContainText('확정·수정한 칸')
@@ -478,6 +479,70 @@ test.describe('관리자', () => {
     await expect(section).toContainText('수주출하 리드타임')
     await expect(section.getByRole('link', { name: 'KPI 화면에서 자세히' })).toBeVisible()
     await expect(page.getByText('1. 수주')).toBeVisible()
+  })
+
+  test('45 자료 요청 표 가져오기 — 미리보기·확정, 견적 이력 고치기, 시스템 계산 vs 최종 견적', async ({ page }) => {
+    // 가상 값으로 채운 표(simulator.request_table). 실제 회사 값이 아니다
+    await page.goto('/hub-01')
+    await page.getByRole('tab', { name: '자료 요청 표 가져오기' }).click()
+    const card = page.locator('.ant-card').filter({ hasText: '채운 표 선택' }).first()
+    await expect(card).toBeVisible()
+    await card.locator('.ant-select').first().click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    const inputs = card.locator('input[type="file"]')
+    await inputs.nth(0).setInputFiles(join(FIXTURES, 'request', '가상_자료요청_표_채운것.xlsx'))
+    await inputs.nth(1).setInputFiles(join(FIXTURES, 'request', '가상_자료요청_표_보낸것.xlsx'))
+    await card.getByRole('button', { name: '업로드·검증' }).click()
+    await expect(toast(page, /업로드했습니다/)).toBeVisible()
+    const detail = page.locator('.ant-card').filter({ hasText: '검증 결과' }).first()
+    await expect(detail).toContainText('대조함')
+    for (const sheet of ['① 견적-도면 짝', '② 자재 구매 단가', '③ 제작 작업량', '④ 옵션·제어반 가격', '⑤ 실제 원가', '⑥ 도면 20개 확인']) {
+      await expect(row(detail, sheet).first()).toBeVisible()
+    }
+    // 답이 없는 줄은 "동일"로 남고, 품목에 이어지지 않은 단가에는 경고가 붙는다
+    await expect(row(detail, '② 자재 구매 단가').first()).toContainText('2')
+    await detail.locator('thead .ant-checkbox-input').first().check()
+    await detail.getByRole('button', { name: '선택 시트 확정' }).click()
+    await page.locator('.ant-popconfirm:visible, .ant-popover:visible').getByRole('button').last().click()
+    await expect(toast(page, /선택한 시트를 확정했습니다/)).toBeVisible()
+    await expect(detail).toContainText('완료')
+
+    // 견적 이력: 가져온 견적에 도면·최종·수주·실제 원가가 붙어 있다
+    await open(page, '/qte-05', 'ML분석 — 원가 예측')
+    await page.getByRole('tab', { name: '견적 이력' }).click()
+    const first = row(page, 'VQ-R-01').first()
+    await expect(first).toContainText('최종')
+    await expect(first).toContainText('시스템에 있음')
+    await expect(first).toContainText('23,000,000원')
+    // 고치기: 2번 견적을 수주로 바꾸고 실제 원가 세 칸을 적는다. 합계만 있던 건이라 합계 칸에 값이 남아 있지만
+    // 세 칸을 모두 적으면 합계는 그 합(6,000,000원)으로 저장된다
+    const second = row(page, 'VQ-R-02').first()
+    await expect(second).toContainText('35,000,000원')
+    await second.getByRole('button', { name: '고치기' }).click()
+    await choose(page, dialog(page), '수주했습니까', '예')
+    await fill(dialog(page), '자재비(원)', '1000000')
+    await fill(dialog(page), '외주비(원)', '2000000')
+    await fill(dialog(page), '인건비(원)', '3000000')
+    await dialog(page).locator('.ant-modal-footer button').last().click()
+    await expect(toast(page, /VQ-R-02 견적 이력을 저장했습니다/)).toBeVisible()
+    await expect(row(page, 'VQ-R-02').first()).toContainText('수주')
+    await expect(row(page, 'VQ-R-02').first()).toContainText('6,000,000원')
+
+    // 시스템 계산 vs 최종 견적: 최종·수주 표시가 있는 건만, 가상 데이터 표시
+    await page.getByRole('tab', { name: '시스템 계산 vs 최종 견적' }).click()
+    await expect(page.getByText('가상 데이터 — 실제 정확도 아님')).toBeVisible()
+    await expect(page.getByText('평균 오차율', { exact: true })).toBeVisible()
+    await expect(page.getByText('±10% 안에 든 비율')).toBeVisible()
+    // 앞의 탭(견적 이력)의 표가 DOM에 남아 있으므로 지금 보이는 탭 안에서만 찾는다
+    const accuracy = page.getByRole('tabpanel', { name: '시스템 계산 vs 최종 견적' })
+    await expect(row(accuracy, 'VQ-R-01').first()).toContainText('비교함')
+    await expect(row(accuracy, 'VQ-R-01').first()).toContainText('%')
+    await expect(row(accuracy, 'VQ-R-02').first()).toContainText('비교함')
+
+    // 작업량 기준 탭: 건별 작업량이 "쓰지 않음" 후보 줄로 들어와 있다
+    await page.goto('/qte-03')
+    await page.getByRole('tab', { name: '작업량 기준' }).click()
+    await expect(row(page, '연마').first()).toContainText('쓰지 않음')
   })
 
   test('22 수주 업로드·확정·조회 (기존 화면)', async ({ page }) => {

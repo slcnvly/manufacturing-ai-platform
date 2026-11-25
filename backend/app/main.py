@@ -27,6 +27,7 @@ from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_documents import router as hub_documents_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
+from app.hub_request_import import router as hub_request_import_router
 from app.hub_training_data import router as hub_training_data_router
 from app.inb_data_quality import router as inb_data_quality_router
 from app.inb_lot_history import router as inb_lot_history_router
@@ -47,6 +48,7 @@ from app.prc_results import router as prc_results_router
 from app.prc_work_conditions import router as prc_work_conditions_router
 from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
+from app.qte_history_api import router as qte_history_router
 from app.qte_ml import router as qte_ml_router
 from app.qte_options_api import router as qte_options_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
@@ -118,12 +120,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hub_documents_router)
     application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
+    application.include_router(hub_request_import_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)
     application.include_router(qte_bom_router)
     application.include_router(qte_quote_doc_router)
     application.include_router(qte_options_router)
     application.include_router(qte_work_router)
+    application.include_router(qte_history_router)
     application.include_router(agt_agent_router)
     application.include_router(dsh_equipment_router)
     application.include_router(inb_receipts_router)

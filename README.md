@@ -19,6 +19,7 @@ docker compose exec backend python -m simulator.qte_ml train   # 견적 ML분석
 docker compose exec backend python -m simulator.rag_docs seed  # 가상 문서 9개를 Agent 문서로 넣고 색인(가상 환경만, OpenAI 임베딩 호출 약 0.0001 USD)
 scripts/dev.sh doc-eval list              # 문서 검색 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
 docker compose exec backend python -m simulator.cad write --out .synthetic/cad   # 가상 도면 파일(DXF 2개, PDF 2개) 만들기
+docker compose exec backend python -m simulator.request_table --out .synthetic/request   # 가상 자료 요청 표(보낸 것·채운 것) — 데이터통합관리 > 자료 요청 표 가져오기에 올려 본다
 # 도면 Vision(그림으로 바꿔 모델이 읽기)은 기본으로 꺼져 있다. 켜려면 .env에 CAD_VISION_ENABLED=true (.env.example 참고)
 scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관리자 만들기(비밀번호는 15자 이상, 두 번 입력)
 ```
@@ -89,6 +90,8 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
 # 새 비밀번호: (15자 이상 128자 이하, 조합 규칙 없음. 긴 문장형을 권장)
 # 새 비밀번호 확인:
 ```
+
+남에게 넘겨줄 관리자 계정은 `--must-change-password`를 붙여 만듭니다. 그 계정은 첫 로그인에서 비밀번호를 바꿔야 다른 화면을 쓸 수 있습니다.
 
 - 아이디는 영문 소문자·숫자·`.`·`_`·`-`, 3~64자입니다(대문자로 입력해도 소문자로 저장·비교).
 - 관리자가 화면에서 만든 사용자는 첫 로그인 때 비밀번호를 바꿔야 합니다.

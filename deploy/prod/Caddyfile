@@ -8,7 +8,8 @@
 }
 
 {$SITE_ADDRESS} {
-	tls {$TLS_MODE}
+	# TLS_MODE가 비어 있으면 이 줄은 빈 줄이 된다(공인 인증서 자동 발급). "tls"만 남으면 Caddy가 뜨지 않는다
+	{$TLS_DIRECTIVE}
 	encode gzip
 	reverse_proxy frontend:8080 {
 		header_up X-Forwarded-For {remote_host}

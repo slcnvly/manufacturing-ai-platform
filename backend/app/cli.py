@@ -1,6 +1,7 @@
 """관리 CLI (ADM-01).
 
-  python -m app.cli create-admin --login-id <아이디> --display-name <이름>
+  python -m app.cli create-admin --login-id <아이디> --display-name <이름> [--must-change-password]
+      (--must-change-password: 넘겨줄 계정. 첫 로그인에서 비밀번호를 바꿔야 한다)
   python -m app.cli reset-password --login-id <아이디>
   python -m app.cli deactivate-user --login-id <아이디>
   python -m app.cli unlock-user --login-id <아이디>   (로그인 실패로 잠긴 계정을 바로 푼다)
@@ -58,8 +59,15 @@ def _read_new_password(getpass_fn: GetPass, settings: Settings) -> str:
 
 
 def create_admin(
-    db: Session, settings: Settings, getpass_fn: GetPass, login_id: str, display_name: str
+    db: Session,
+    settings: Settings,
+    getpass_fn: GetPass,
+    login_id: str,
+    display_name: str,
+    *,
+    must_change_password: bool = False,
 ) -> None:
+    """must_change_password=True: 만든 사람이 정한 비밀번호는 임시다(첫 로그인에서 바꿔야 한다)."""
     login_id = login_id.strip().lower()
     display_name = display_name.strip()
     if not re.fullmatch(LOGIN_ID_PATTERN, login_id):
@@ -74,7 +82,7 @@ def create_admin(
         display_name=display_name,
         password_hash=password_hash,
         role=ADMIN_ROLE,
-        must_change_password=False,
+        must_change_password=must_change_password,
     )
     db.add(user)
     db.flush()
@@ -239,6 +247,11 @@ def _parser() -> argparse.ArgumentParser:
     create = sub.add_parser("create-admin", help="관리자 계정 생성")
     create.add_argument("--login-id", required=True)
     create.add_argument("--display-name", required=True)
+    create.add_argument(
+        "--must-change-password",
+        action="store_true",
+        help="첫 로그인에서 비밀번호를 바꾸게 한다(남에게 넘겨줄 계정)",
+    )
     reset = sub.add_parser("reset-password", help="비상 복구: 사용자 비밀번호 재설정")
     reset.add_argument("--login-id", required=True)
     deactivate = sub.add_parser("deactivate-user", help="계정 비활성화(세션 무효화, 감사 로그)")
@@ -288,8 +301,21 @@ def main(
             return 0
         with Session(engine) as db:
             if args.command == "create-admin":
-                create_admin(db, settings, getpass_fn, args.login_id, args.display_name)
-                print("관리자 계정을 만들었습니다.", file=out)
+                create_admin(
+                    db,
+                    settings,
+                    getpass_fn,
+                    args.login_id,
+                    args.display_name,
+                    must_change_password=args.must_change_password,
+                )
+                if args.must_change_password:
+                    print(
+                        "관리자 계정을 만들었습니다. 첫 로그인에서 비밀번호를 바꿔야 합니다.",
+                        file=out,
+                    )
+                else:
+                    print("관리자 계정을 만들었습니다.", file=out)
             elif args.command == "ensure-test-user":
                 password = os.environ.get(TEST_PASSWORD_ENV, "")
                 if not password:

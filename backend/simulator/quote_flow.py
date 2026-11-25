@@ -25,9 +25,11 @@ import os
 import random
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.cookiejar import CookieJar
@@ -52,6 +54,33 @@ PROGRESS = ("claimed", "shipped", "shipped", "in_progress", "in_progress", "insp
 
 class FlowError(Exception):
     """사용자에게 보여 줄 고정 문구(응답 본문·비밀번호를 넣지 않는다)."""
+
+
+# 도면 처리기가 떠 있으면(배포 구성) 방금 올린 도면을 그쪽이 먼저 가져간다. 그때 기다리는 시간
+JOB_WAIT_SECONDS = 120.0
+JOB_POLL_SECONDS = 1.0
+
+
+def wait_for_job(
+    api: "Caller",
+    file_id: int,
+    *,
+    timeout: float = JOB_WAIT_SECONDS,
+    poll: float = JOB_POLL_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Any:
+    """도면 처리가 끝난 상태(성공·실패)가 될 때까지 기다렸다가 도면 상세를 돌려준다.
+
+    이 프로세스가 대기 작업을 직접 처리했으면 바로 끝나 있다. 도면 처리기가 먼저 가져가
+    "처리 중"이면 끝날 때까지 기다린다(시간이 다 되면 그때의 상태를 그대로 돌려준다).
+    """
+    waited = 0.0
+    while True:
+        _, detail = api.call("GET", f"/qte/cad-files/{file_id}")
+        if detail["job_status"] not in ("queued", "running") or waited >= timeout:
+            return detail
+        sleep(poll)
+        waited += poll
 
 
 class Caller(Protocol):
@@ -260,7 +289,7 @@ def make_chain(
     engine = db.get_bind()
     assert isinstance(engine, Engine)
     process_queued_jobs(engine)
-    _, detail = api.call("GET", f"/qte/cad-files/{file_id}")
+    detail = wait_for_job(api, file_id)
     if detail["job_status"] != "succeeded":
         raise FlowError(f"도면 처리가 끝나지 않았습니다({detail['job_status']}).")
     features = {f["name"]: f for f in detail["features"]}

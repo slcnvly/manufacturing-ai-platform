@@ -36,7 +36,40 @@ import type {
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 
-const KEY = ['hub', 'baseline-imports'] as const
+// 같은 화면을 두 가지 양식이 쓴다: 기초데이터 양식과, 회사가 채워 돌려준 자료 요청 표.
+interface Variant {
+  key: readonly string[]
+  path: string
+  title: string
+  intro: string
+  historyTitle: string
+  // 자료 요청 표: "보낸 표"를 함께 올려 미리 채운 칸이 바뀌었는지 대조한다
+  sentFile: boolean
+  // 오류 행을 빼고 확정할 수 있는가(기초데이터 양식은 실제 데이터 환경에서만 — 서버가 알려 준다)
+  alwaysExclude: boolean
+}
+
+const BASELINE: Variant = {
+  key: ['hub', 'baseline-imports'],
+  path: '/hub/baseline-imports',
+  title: '기초데이터 양식 업로드',
+  intro:
+    '양식(.xlsx)의 시트를 4행 헤더·7행부터 데이터로 읽습니다. 이번 범위: 코드목록, 03 거래처, 04 위치, 05 자재, 06 제품모델, 07-1·07-2 표준 BOM, 08 공정, 17 견적단가기준, 20 도면수주매핑, 21 견적이력. 일부 시트만 올려도 됩니다. 02 사용자 시트와 담당자 연락처·이메일은 저장하지 않습니다.',
+  historyTitle: '양식 업로드 이력',
+  sentFile: false,
+  alwaysExclude: false,
+}
+
+const REQUEST: Variant = {
+  key: ['hub', 'request-imports'],
+  path: '/hub/request-imports',
+  title: '자료 요청 표 가져오기',
+  intro:
+    '회사가 ✎ 칸을 채워 돌려준 자료 요청 표(.xlsx, 시트 6개)를 올립니다. ① 견적-도면 짝·⑤ 실제 원가 → 견적 이력, ② 구매 단가 → 단가 기준, ③ 제작 작업량 → 작업량 기준의 후보 줄(쓰지 않음 상태), ④ 옵션·제어반 → 가격 기준, ⑥ 도면 확인 → 도면 확인표 정답. ✎ 칸이 빈 줄은 답 없음으로 보고 아무것도 바꾸지 않습니다. 보낸 표를 함께 올리면 미리 채운 칸이 바뀐 줄에 경고를 답니다.',
+  historyTitle: '자료 요청 표 업로드 이력',
+  sentFile: true,
+  alwaysExclude: true,
+}
 
 const BATCH_STATUS: Record<BaselineBatchStatus, { text: string; color: string }> = {
   preview: { text: '미리보기', color: 'blue' },
@@ -65,10 +98,11 @@ function formatTime(value: string | null): string {
   return value ? dayjs(value).format('YYYY-MM-DD HH:mm:ss') : '-'
 }
 
-function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void }) {
+function UploadCard({ variant, onUploaded }: { variant: Variant; onUploaded: (batch: BaselineBatch) => void }) {
   const me = useMe()
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
+  const [sentFile, setSentFile] = useState<File | null>(null)
   const [dataSource, setDataSource] = useState<string | undefined>(undefined)
   const [localError, setLocalError] = useState<string | null>(null)
 
@@ -76,25 +110,24 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void
     mutationFn: () => {
       const form = new FormData()
       form.append('file', file as File)
+      if (sentFile) form.append('sent_file', sentFile)
       form.append('data_source', dataSource ?? '')
-      return apiFetch<BaselineBatch>('/hub/baseline-imports', { method: 'POST', body: form })
+      return apiFetch<BaselineBatch>(variant.path, { method: 'POST', body: form })
     },
     onSuccess: (batch) => {
       message.success(`업로드했습니다. 시트별 검증 결과를 확인한 뒤 확정해 주세요(배치 #${batch.id}).`)
       setFile(null)
+      setSentFile(null)
       onUploaded(batch)
     },
   })
   const fileList: UploadFile[] = file ? [{ uid: 'selected', name: file.name, status: 'done' }] : []
+  const sentList: UploadFile[] = sentFile ? [{ uid: 'sent', name: sentFile.name, status: 'done' }] : []
 
   return (
-    <Card size="small" title="기초데이터 양식 업로드">
+    <Card size="small" title={variant.title}>
       <Flex vertical gap={8}>
-        <Typography.Text type="secondary">
-          양식(.xlsx)의 시트를 4행 헤더·7행부터 데이터로 읽습니다. 이번 범위: 코드목록, 03 거래처, 04 위치, 05 자재,
-          06 제품모델, 07-1·07-2 표준 BOM, 08 공정, 17 견적단가기준, 20 도면수주매핑, 21 견적이력. 일부 시트만 올려도
-          됩니다. 02 사용자 시트와 담당자 연락처·이메일은 저장하지 않습니다.
-        </Typography.Text>
+        <Typography.Text type="secondary">{variant.intro}</Typography.Text>
         <Flex gap={8} wrap align="center">
           <Select
             placeholder="출처 등급 선택(필수)"
@@ -123,8 +156,23 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: BaselineBatch) => void
             }}
             onRemove={() => setFile(null)}
           >
-            <Button icon={<UploadOutlined />}>파일 선택</Button>
+            <Button icon={<UploadOutlined />}>{variant.sentFile ? '채운 표 선택' : '파일 선택'}</Button>
           </Upload>
+          {variant.sentFile && (
+            <Upload
+              accept=".xlsx"
+              maxCount={1}
+              fileList={sentList}
+              beforeUpload={(selected) => {
+                setSentFile(selected.name.toLowerCase().endsWith('.xlsx') ? selected : null)
+                upload.reset()
+                return false
+              }}
+              onRemove={() => setSentFile(null)}
+            >
+              <Button icon={<UploadOutlined />}>보낸 표 선택(선택 사항)</Button>
+            </Upload>
+          )}
           <Button type="primary" disabled={!file || !dataSource} loading={upload.isPending} onClick={() => upload.mutate()}>
             업로드·검증
           </Button>
@@ -150,14 +198,14 @@ function IssueList({ items, type }: { items: { field: string | null; message: st
   )
 }
 
-function SheetRows({ batchId, sheet }: { batchId: number; sheet: BaselineSheet }) {
+function SheetRows({ variant, batchId, sheet }: { variant: Variant; batchId: number; sheet: BaselineSheet }) {
   const [filter, setFilter] = useState<BaselineRowFilter>(sheet.error_rows > 0 ? 'errors' : 'all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
   const query = { sheet: sheet.sheet_name, filter, page, page_size: pageSize }
   const rows = useQuery({
-    queryKey: [...KEY, batchId, 'rows', query],
-    queryFn: () => apiFetch<Page<BaselineRow>>(`/hub/baseline-imports/${batchId}/rows`, { query }),
+    queryKey: [...variant.key, batchId, 'rows', query],
+    queryFn: () => apiFetch<Page<BaselineRow>>(`${variant.path}/${batchId}/rows`, { query }),
     placeholderData: keepPreviousData,
   })
 
@@ -238,7 +286,7 @@ function SheetRows({ batchId, sheet }: { batchId: number; sheet: BaselineSheet }
   )
 }
 
-function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean }) {
+function BatchDetail({ variant, batchId, canWrite }: { variant: Variant; batchId: number; canWrite: boolean }) {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [selectedSheets, setSelectedSheets] = useState<string[]>([])
@@ -246,13 +294,14 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
   const [viewSheet, setViewSheet] = useState<string | null>(null)
 
   const batch = useQuery({
-    queryKey: [...KEY, batchId],
-    queryFn: () => apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}`),
+    queryKey: [...variant.key, batchId],
+    queryFn: () => apiFetch<BaselineBatch>(`${variant.path}/${batchId}`),
   })
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: KEY })
+  // 자료 요청 표를 확정하면 견적 이력·단가·기준이 바뀌므로 그 화면들의 조회도 새로 읽게 한다
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: variant.sentFile ? undefined : variant.key })
   const confirm = useMutation({
     mutationFn: () =>
-      apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}/confirm`, {
+      apiFetch<BaselineBatch>(`${variant.path}/${batchId}/confirm`, {
         method: 'POST',
         body: { sheets: selectedSheets, exclude_error_rows: excludeErrors },
       }),
@@ -263,7 +312,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
     onSettled: refresh,
   })
   const cancel = useMutation({
-    mutationFn: () => apiFetch<BaselineBatch>(`/hub/baseline-imports/${batchId}/cancel`, { method: 'POST' }),
+    mutationFn: () => apiFetch<BaselineBatch>(`${variant.path}/${batchId}/cancel`, { method: 'POST' }),
     onSuccess: () => message.success('확정하지 않은 시트를 취소했습니다.'),
     onSettled: refresh,
   })
@@ -275,6 +324,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
     return <Alert type="error" showIcon title={errorMessage(batch.error)} />
   }
   const b = batch.data
+  const canExclude = b.can_exclude_error_rows || variant.alwaysExclude
   const isPreview = b.status === 'preview'
   const shownSheet = b.sheets.find((s) => s.sheet_name === viewSheet) ?? b.sheets[0]
   const blocked = b.sheets.filter((s) => selectedSheets.includes(s.sheet_name) && s.error_rows > 0)
@@ -312,7 +362,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
         canWrite &&
         isPreview && (
           <Flex gap={8} align="center" wrap>
-            {b.can_exclude_error_rows && (
+            {canExclude && (
               <Checkbox checked={excludeErrors} onChange={(e) => setExcludeErrors(e.target.checked)}>
                 오류 행 제외하고 확정
               </Checkbox>
@@ -360,6 +410,17 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
               label: '가져오지 않은 시트',
               children: b.skipped_sheets.length ? b.skipped_sheets.map((s) => `${s.sheet} (${s.reason})`).join(', ') : '-',
             },
+            ...(variant.sentFile
+              ? [
+                  {
+                    key: 'sent',
+                    label: '보낸 표와 대조',
+                    children: b.sent_file_compared
+                      ? '대조함 — 미리 채운 칸이 바뀐 줄은 "경고"에 나옵니다'
+                      : '대조하지 않음(보낸 표를 함께 올리지 않았습니다)',
+                  },
+                ]
+              : []),
           ]}
         />
         {!b.prices_visible && (
@@ -370,7 +431,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
             type="warning"
             showIcon
             title={`오류 행이 있는 시트(${blocked.map((s) => s.sheet_name).join(', ')})는 확정할 수 없습니다.${
-              b.can_exclude_error_rows ? ' "오류 행 제외하고 확정"을 선택하면 오류 행을 빼고 확정합니다.' : ''
+              canExclude ? ' "오류 행 제외하고 확정"을 선택하면 오류 행을 빼고 확정합니다.' : ''
             }`}
           />
         )}
@@ -397,7 +458,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
         {shownSheet && (
           <>
             <Typography.Title level={5}>{shownSheet.sheet_name} 행 (시트 행을 눌러 바꿉니다)</Typography.Title>
-            <SheetRows key={`${shownSheet.sheet_name}-${shownSheet.status}`} batchId={b.id} sheet={shownSheet} />
+            <SheetRows key={`${shownSheet.sheet_name}-${shownSheet.status}`} variant={variant} batchId={b.id} sheet={shownSheet} />
           </>
         )}
       </Flex>
@@ -406,14 +467,22 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
 }
 
 export function BaselineImportPage() {
+  return <ImportPage variant={BASELINE} />
+}
+
+export function RequestImportPage() {
+  return <ImportPage variant={REQUEST} />
+}
+
+function ImportPage({ variant }: { variant: Variant }) {
   const me = useMe()
   const canWrite = me.permissions.HUB === 'write'
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<number | null>(null)
   const [page, setPage] = useState(1)
   const history = useQuery({
-    queryKey: [...KEY, 'list', page],
-    queryFn: () => apiFetch<Page<BaselineBatchSummary>>('/hub/baseline-imports', { query: { page, page_size: 10 } }),
+    queryKey: [...variant.key, 'list', page],
+    queryFn: () => apiFetch<Page<BaselineBatchSummary>>(variant.path, { query: { page, page_size: 10 } }),
     placeholderData: keepPreviousData,
   })
   const columns: TableColumnsType<BaselineBatchSummary> = [
@@ -440,17 +509,18 @@ export function BaselineImportPage() {
     <Flex vertical gap={16}>
       {canWrite ? (
         <UploadCard
+          variant={variant}
           onUploaded={(batch) => {
             setSelected(batch.id)
             setPage(1)
-            void queryClient.invalidateQueries({ queryKey: KEY })
+            void queryClient.invalidateQueries({ queryKey: variant.key })
           }}
         />
       ) : (
         <Alert type="info" showIcon title="업로드·확정·취소는 관리자만 할 수 있습니다. 이력과 검증 결과는 조회할 수 있습니다." />
       )}
-      {selected !== null && <BatchDetail key={selected} batchId={selected} canWrite={canWrite} />}
-      <Card size="small" title="양식 업로드 이력">
+      {selected !== null && <BatchDetail key={selected} variant={variant} batchId={selected} canWrite={canWrite} />}
+      <Card size="small" title={variant.historyTitle}>
         {history.isError && <Alert type="error" showIcon title={errorMessage(history.error)} />}
         <Table<BaselineBatchSummary>
           rowKey="id"

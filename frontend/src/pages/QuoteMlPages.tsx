@@ -2,10 +2,11 @@
 // 가상 데이터로 학습한 모델이며 실제 정확도가 아니다. 규칙 원가와 견적서 금액을 대체하지 않는다.
 // 금액(예측값·기여도·규칙 원가)은 서버가 금액 열람 권한 역할에게만 보낸다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Flex, Select, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Flex, Select, Spin, Statistic, Table, Tabs, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
+import { QuoteAccuracyTab, QuoteHistoryTab } from './QuoteHistoryTabs'
 import type { MlContribution, MlInputImportance, MlModelInfo, MlPrediction, MlPredictionList } from '../api/types'
 
 function won(value: string | null): string {
@@ -82,11 +83,8 @@ export function QuoteMlPage() {
         ),
     },
   ]
-  return (
+  const predictionTab = (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        ML분석 — 원가 예측
-      </Typography.Title>
       {(model.isPending || predictions.isPending) && <Spin />}
       {model.isError && <Alert type="error" showIcon title={errorMessage(model.error)} />}
       {predictions.isError && <Alert type="error" showIcon title={errorMessage(predictions.error)} />}
@@ -110,6 +108,20 @@ export function QuoteMlPage() {
           />
         </Card>
       )}
+    </Flex>
+  )
+  return (
+    <Flex vertical gap={12}>
+      <Typography.Title level={4} style={{ margin: 0 }}>
+        ML분석 — 원가 예측
+      </Typography.Title>
+      <Tabs
+        items={[
+          { key: 'prediction', label: '원가 예측', children: predictionTab },
+          { key: 'history', label: '견적 이력', children: <QuoteHistoryTab /> },
+          { key: 'accuracy', label: '시스템 계산 vs 최종 견적', children: <QuoteAccuracyTab /> },
+        ]}
+      />
     </Flex>
   )
 }

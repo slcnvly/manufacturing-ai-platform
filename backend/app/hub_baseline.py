@@ -8,6 +8,7 @@
 
 import hashlib
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -61,6 +62,8 @@ router = APIRouter(prefix="/hub", tags=["hub"])
 
 MAX_PAGE_SIZE = 200
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
+# 같은 배치 표를 자료 요청 표 가져오기(hub_request_import.py)도 쓴다. 여기는 기초데이터 양식만
+FORM_KIND = "baseline"
 
 BATCH_NOT_FOUND_DETAIL = "업로드 배치를 찾을 수 없습니다."
 NOT_PREVIEW_DETAIL = "미리보기 상태인 배치·시트만 확정하거나 취소할 수 있습니다."
@@ -117,6 +120,8 @@ class BaselineBatchOut(BaseModel):
     cancelled_at: datetime | None
     can_exclude_error_rows: bool
     prices_visible: bool
+    # 자료 요청 표: 보낸 표를 함께 올려 미리 채운 칸을 대조했는가(기초데이터 양식은 항상 false)
+    sent_file_compared: bool = False
     sheets: list[SheetOut]
     skipped_sheets: list[SkippedSheet]
 
@@ -190,7 +195,7 @@ def _headers(sheet_name: str) -> tuple[list[str], list[str]]:
     )
 
 
-def _limits(settings: Settings) -> UploadLimits:
+def upload_limits(settings: Settings) -> UploadLimits:
     return UploadLimits(
         max_uncompressed_bytes=settings.order_upload_max_uncompressed_bytes,
         max_compression_ratio=settings.order_upload_max_compression_ratio,
@@ -198,14 +203,14 @@ def _limits(settings: Settings) -> UploadLimits:
     )
 
 
-def _too_large(settings: Settings) -> HTTPException:
+def too_large(settings: Settings) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
         detail=f"파일 크기가 상한({settings.order_upload_max_file_bytes:,} 바이트)을 넘습니다.",
     )
 
 
-def _snapshot(batch: BaselineImportBatch) -> dict[str, Any]:
+def batch_snapshot(batch: BaselineImportBatch) -> dict[str, Any]:
     return {
         "id": batch.id,
         "file_name": batch.file_name,
@@ -220,13 +225,25 @@ def _sheet_order(name: str) -> int:
 
 
 def _load_batch_out(db: Session, batch_id: int, current: CurrentUser) -> BaselineBatchOut:
+    return load_batch_out(db, batch_id, current, FORM_KIND, _headers, _sheet_order)
+
+
+def load_batch_out(
+    db: Session,
+    batch_id: int,
+    current: CurrentUser,
+    form_kind: str,
+    headers_of: Callable[[str], tuple[list[str], list[str]]],
+    order_of: Callable[[str], int],
+) -> BaselineBatchOut:
+    """배치 1건과 시트별 상태. 양식 종류가 다르면 없는 배치로 본다."""
     uploader = aliased(User)
     canceller = aliased(User)
     row = db.execute(
         select(BaselineImportBatch, uploader.login_id, canceller.login_id)
         .outerjoin(uploader, uploader.id == BaselineImportBatch.uploaded_by)
         .outerjoin(canceller, canceller.id == BaselineImportBatch.cancelled_by)
-        .where(BaselineImportBatch.id == batch_id)
+        .where(BaselineImportBatch.id == batch_id, BaselineImportBatch.form_kind == form_kind)
         .execution_options(populate_existing=True)
     ).one_or_none()
     if row is None:
@@ -240,7 +257,7 @@ def _load_batch_out(db: Session, batch_id: int, current: CurrentUser) -> Baselin
         .where(BaselineImportSheet.batch_id == batch_id)
         .execution_options(populate_existing=True)
     ):
-        headers, price_headers = _headers(sheet.sheet_name)
+        headers, price_headers = headers_of(sheet.sheet_name)
         sheets.append(
             SheetOut(
                 sheet_name=sheet.sheet_name,
@@ -258,8 +275,9 @@ def _load_batch_out(db: Session, batch_id: int, current: CurrentUser) -> Baselin
                 price_headers=price_headers,
             )
         )
-    sheets.sort(key=lambda s: _sheet_order(s.sheet_name))
+    sheets.sort(key=lambda s: order_of(s.sheet_name))
     return BaselineBatchOut(
+        sent_file_compared=batch.sent_file_sha256 is not None,
         id=batch.id,
         file_name=batch.file_name,
         file_size=batch.file_size,
@@ -277,10 +295,10 @@ def _load_batch_out(db: Session, batch_id: int, current: CurrentUser) -> Baselin
     )
 
 
-def _lock_batch(db: Session, batch_id: int) -> BaselineImportBatch:
+def lock_batch(db: Session, batch_id: int, form_kind: str = "baseline") -> BaselineImportBatch:
     batch = db.scalars(
         select(BaselineImportBatch)
-        .where(BaselineImportBatch.id == batch_id)
+        .where(BaselineImportBatch.id == batch_id, BaselineImportBatch.form_kind == form_kind)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).one_or_none()
@@ -303,7 +321,7 @@ def upload_baseline_file(
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdecimal():
         if int(declared) > max_bytes + MULTIPART_OVERHEAD_BYTES:
-            raise _too_large(settings)
+            raise too_large(settings)
     # 출처 등급은 현재 데이터 환경과 같아야 한다(등급이 다른 데이터를 섞지 않는다).
     if data_source != settings.data_kind:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ENV_MISMATCH_DETAIL)
@@ -312,7 +330,7 @@ def upload_baseline_file(
     ctx = AuditContext.from_request(request)
     content = file.file.read(max_bytes + 1)
     if len(content) > max_bytes:
-        raise _too_large(settings)
+        raise too_large(settings)
     sha256 = hashlib.sha256(content).hexdigest()
 
     try:
@@ -329,7 +347,7 @@ def upload_baseline_file(
                 detail=f"같은 파일이 이미 업로드되어 있습니다(배치 #{existing}). "
                 "다시 올리려면 기존 배치를 취소해 주세요.",
             )
-        limits = _limits(settings)
+        limits = upload_limits(settings)
         inspect_container(content, limits)
         data = read_workbook(content, limits)
     except FileRejected as exc:
@@ -406,7 +424,7 @@ def upload_baseline_file(
         target_id=batch.id,
         actor_user_id=current.user.id,
         after={
-            **_snapshot(batch),
+            **batch_snapshot(batch),
             "sheets": {r.name: len(r.rows) for r in results},
             "error_rows": sum(1 for r in results for row in r.rows if row.errors),
         },
@@ -423,7 +441,18 @@ def list_baseline_imports(
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
 ) -> BaselineBatchPage:
     """양식 업로드 이력. 최신순."""
-    total = db.scalar(select(func.count()).select_from(BaselineImportBatch)) or 0
+    return batch_page(db, FORM_KIND, page, page_size)
+
+
+def batch_page(db: Session, form_kind: str, page: int, page_size: int) -> BaselineBatchPage:
+    total = (
+        db.scalar(
+            select(func.count())
+            .select_from(BaselineImportBatch)
+            .where(BaselineImportBatch.form_kind == form_kind)
+        )
+        or 0
+    )
     uploader = aliased(User)
     sheet_stats = (
         select(
@@ -445,6 +474,7 @@ def list_baseline_imports(
         )
         .outerjoin(uploader, uploader.id == BaselineImportBatch.uploaded_by)
         .outerjoin(sheet_stats, sheet_stats.c.batch_id == BaselineImportBatch.id)
+        .where(BaselineImportBatch.form_kind == form_kind)
         .order_by(BaselineImportBatch.uploaded_at.desc(), BaselineImportBatch.id.desc())
         .limit(page_size)
         .offset((page - 1) * page_size)
@@ -471,7 +501,7 @@ def get_baseline_import(batch_id: int, current: Reader, db: Db) -> BaselineBatch
     return _load_batch_out(db, batch_id, current)
 
 
-def _mask(values: dict[str, Any], price_headers: set[str]) -> dict[str, Any]:
+def mask_prices(values: dict[str, Any], price_headers: set[str]) -> dict[str, Any]:
     return {
         k: (PRICE_HIDDEN_TEXT if k in price_headers and v not in ("", None) else v)
         for k, v in values.items()
@@ -492,6 +522,20 @@ def list_baseline_import_rows(
     _load_batch_out(db, batch_id, current)
     if sheet not in SHEET_ORDER:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=UNKNOWN_SHEET_DETAIL)
+    hidden = set() if can_view_prices(current.user.role) else set(_headers(sheet)[1])
+    return row_page(db, batch_id, sheet, row_filter, page, page_size, hidden)
+
+
+def row_page(
+    db: Session,
+    batch_id: int,
+    sheet: str,
+    row_filter: RowFilter,
+    page: int,
+    page_size: int,
+    hidden: set[str],
+) -> BaselineRowPage:
+    """시트의 행 목록. hidden = 값을 가릴 머리글(금액 열람 권한이 없을 때의 금액 열)."""
     conditions: list[Any] = [
         BaselineImportRow.batch_id == batch_id,
         BaselineImportRow.sheet_name == sheet,
@@ -512,7 +556,6 @@ def list_baseline_import_rows(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    hidden = set() if can_view_prices(current.user.role) else set(_headers(sheet)[1])
     items = []
     for r in rows:
         changes = None
@@ -527,7 +570,7 @@ def list_baseline_import_rows(
         items.append(
             BaselineRowOut(
                 row_number=r.row_number,
-                raw_values=_mask(r.raw_values, hidden),
+                raw_values=mask_prices(r.raw_values, hidden),
                 errors=[Issue.model_validate(e) for e in r.errors],
                 warnings=[Issue.model_validate(w) for w in r.warnings],
                 is_valid=r.is_valid,
@@ -539,7 +582,7 @@ def list_baseline_import_rows(
     return BaselineRowPage(items=items, total=total, page=page, page_size=page_size)
 
 
-def _finish_batch(db: Session, batch: BaselineImportBatch) -> None:
+def finish_batch(db: Session, batch: BaselineImportBatch) -> None:
     remaining = db.scalar(
         select(func.count())
         .select_from(BaselineImportSheet)
@@ -566,7 +609,7 @@ def confirm_baseline_import(
 ) -> Any:
     """요청한 시트를 확정 순서대로 한 transaction에서 재검증·저장한다."""
     db.execute(select(func.pg_advisory_xact_lock(BASELINE_CONFIRM_LOCK_KEY)))
-    batch = _lock_batch(db, batch_id)
+    batch = lock_batch(db, batch_id)
     if batch.status != "preview":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_PREVIEW_DETAIL)
     if body.exclude_error_rows and batch.data_source != "real":
@@ -631,7 +674,7 @@ def confirm_baseline_import(
         )
         return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=rejected.model_dump())
 
-    _finish_batch(db, batch)
+    finish_batch(db, batch)
     try:
         db.flush()
     except IntegrityError:
@@ -646,7 +689,7 @@ def confirm_baseline_import(
         target_id=batch.id,
         actor_user_id=current.user.id,
         after={
-            **_snapshot(batch),
+            **batch_snapshot(batch),
             "exclude_error_rows": body.exclude_error_rows,
             "sheets": outcome.counts,
         },
@@ -660,10 +703,10 @@ def cancel_baseline_import(
     batch_id: int, request: Request, current: Writer, db: Db
 ) -> BaselineBatchOut:
     """확정하지 않은 시트를 모두 취소한다. 이미 확정한 시트는 되돌리지 않는다."""
-    batch = _lock_batch(db, batch_id)
+    batch = lock_batch(db, batch_id)
     if batch.status != "preview":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_PREVIEW_DETAIL)
-    before = _snapshot(batch)
+    before = batch_snapshot(batch)
     for sheet in db.scalars(
         select(BaselineImportSheet).where(
             BaselineImportSheet.batch_id == batch.id, BaselineImportSheet.status == "preview"
@@ -671,7 +714,7 @@ def cancel_baseline_import(
     ):
         sheet.status = "cancelled"
     db.flush()
-    _finish_batch(db, batch)
+    finish_batch(db, batch)
     if batch.status == "cancelled":
         batch.cancelled_by = current.user.id
         batch.cancelled_at = func.now()
@@ -683,7 +726,7 @@ def cancel_baseline_import(
         target_id=batch.id,
         actor_user_id=current.user.id,
         before=before,
-        after=_snapshot(batch),
+        after=batch_snapshot(batch),
     )
     db.commit()
     return _load_batch_out(db, batch.id, current)
