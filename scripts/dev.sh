@@ -217,11 +217,21 @@ e2e() {
   # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다
   docker compose exec -T backend-e2e python -m simulator.cad write \
     --out ".synthetic/e2e/${run_id}/cad" >/dev/null
-  # 가상 자료 요청 표(보낸 것·채운 것). 견적 1·2번의 도면으로 가상 견적 흐름의 첫 도면 이름을 적는다
+  # 가상 자료 요청 표(보낸 것·채운 것). 견적 1·2번의 도면으로 가상 견적 흐름의 첫 도면 이름을 적는다.
+  # 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
+  local request_code=0
   docker compose exec -T backend-e2e python -m simulator.request_table \
     --out ".synthetic/e2e/${run_id}/request" \
-    --drawing "VQD-$(TZ=Asia/Seoul date +%y)-0001_vessel.dxf" >/dev/null
+    --drawing "VQD-$(TZ=Asia/Seoul date +%y)-0001_vessel.dxf" >/dev/null 2>&1 || request_code=$?
+  if [ "$request_code" -ne 0 ] && [ "$request_code" -ne 3 ]; then
+    echo "가상 자료 요청 표를 만들지 못했습니다(종료 코드 ${request_code})." >&2
+    return 1
+  fi
+  # 회사 폴더에 그 회사의 테스트 묶음이 있으면 그것을 돌린다(없으면 기본 묶음)
+  local spec=""
+  if [ -d "frontend/e2e/companies/${COMPANY}" ]; then spec="companies/${COMPANY}/*.spec.ts"; fi
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
+    E2E_SPEC="$spec" \
     docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
   rm -rf "$fixtures"
   echo "결과표: ${out}/index.html (캡처는 같은 폴더)"
