@@ -7,8 +7,6 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.cad_features import DEFAULT_KIND_FEATURES
-from app.cad_table import DEFAULT_TABLE_LABELS
 from app.company import load_profile
 
 # 데이터 종류(CLAUDE.md "데이터 출처"): 가상 / 실제. 회사는 COMPANY가 따로 정한다.
@@ -85,10 +83,8 @@ class Settings(BaseSettings):
     cad_preview_max_entities: int = Field(default=50_000, gt=0)
     # LibreDWG dwg2dxf 실행 파일(cad-worker 이미지에만 있다). subprocess로만 호출한다.
     # 표 형식 표제란 라벨 사전(Feature 이름 → 라벨 표기 목록, JSON). "_"로 시작하는 이름은 값이 아닌
-    # 머리글. 기본값은 app/cad_table.py DEFAULT_TABLE_LABELS [가정]
-    cad_table_labels: dict[str, list[str]] = Field(
-        default_factory=lambda: {k: list(v) for k, v in DEFAULT_TABLE_LABELS.items()}
-    )
+    # 머리글. 비워 두면 회사 도면 정의의 기본값(app.company.drawing_table_labels) [가정]
+    cad_table_labels: dict[str, list[str]] | None = None
     cad_dwg2dxf_path: str = "dwg2dxf"
     cad_convert_timeout_seconds: int = Field(default=60, gt=0)
     # 자식 프로세스 주소 공간 상한(MB, RLIMIT_AS). 넘으면 메모리 부족 실패로 기록한다.
@@ -182,10 +178,9 @@ class Settings(BaseSettings):
     cad_render_timeout_seconds: int = Field(default=120, gt=0)
     cad_render_max_memory_mb: int = Field(default=1536, gt=0)
     # 도면 종류 → 그 종류에서 읽는 항목 [가정: 현업 확인 전]. 목록에 없는 항목은 "해당 없음"이 된다.
-    # 종류 코드: fabrication 제작도 / part 부품도 / layout 배치도·평면도 / nameplate_other 명판·기타
-    cad_drawing_kind_features: dict[str, list[str]] = Field(
-        default_factory=lambda: {k: list(v) for k, v in DEFAULT_KIND_FEATURES.items()}
-    )
+    # 종류 코드와 기본값은 회사 도면 정의에 있다(app.company.drawing_kind_features).
+    # 비워 두면 그 값.
+    cad_drawing_kind_features: dict[str, list[str]] | None = None
     # PDF 도면(QTE-01): 쪽 수 상한과 쪽을 그림으로 그릴 때의 해상도 배율(1 = 72dpi)
     cad_pdf_max_pages: int = Field(default=10, gt=0, le=100)
     cad_pdf_render_scale: float = Field(default=2.0, gt=0, le=6)

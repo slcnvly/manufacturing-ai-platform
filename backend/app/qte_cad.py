@@ -31,8 +31,9 @@ from sqlalchemy.orm import Session, aliased
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.cad_features import DRAWING_KINDS, FEATURE_BY_NAME, FEATURES
+from app.cad_features import DrawingSpec
 from app.cad_pdf import pdf_page_count
+from app.company import drawing_spec
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -80,6 +81,17 @@ SVG_HEADERS = {
 Reader = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 Writer = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
 Db = Annotated[Session, Depends(get_db)]
+
+
+NO_DRAWING_DEFINITION = "도면에서 읽을 항목 정의(회사 도면 정의)"
+
+
+def current_drawing_spec(settings: Annotated[Settings, Depends(get_settings)]) -> DrawingSpec:
+    """이 회사의 도면 정의(읽는 항목). 회사 프로필에서 온다."""
+    return drawing_spec(settings)
+
+
+Spec = Annotated[DrawingSpec, Depends(current_drawing_spec)]
 
 
 class JobOut(BaseModel):
@@ -271,7 +283,7 @@ def _summary_fields(
     }
 
 
-def _detail(db: Session, file_id: int) -> CadFileOut:
+def _detail(db: Session, spec: DrawingSpec, file_id: int) -> CadFileOut:
     cad_file, uploaded_by, job = _load(db, file_id)
     editor = aliased(User)
     rows = db.execute(
@@ -290,7 +302,7 @@ def _detail(db: Session, file_id: int) -> CadFileOut:
         ).all()
     )
     features: list[FeatureOut] = []
-    for definition in FEATURES:
+    for definition in spec.features:
         feature, login = by_name.get(definition.name, (None, None))
         features.append(
             FeatureOut(
@@ -329,6 +341,9 @@ def _detail(db: Session, file_id: int) -> CadFileOut:
     missing = [
         f.label for f in features if f.required_for_bom and (f.status != "confirmed" or not f.value)
     ]
+    if not spec.features:
+        # 이 회사의 도면 정의가 없으면 읽는 항목이 없어 BOM을 만들 수 없다
+        missing = [NO_DRAWING_DEFINITION]
     extraction = db.get(CadExtraction, file_id)
     extraction_out = None
     if extraction is not None:
@@ -345,7 +360,7 @@ def _detail(db: Session, file_id: int) -> CadFileOut:
             preview_bytes=extraction.preview_bytes,
             preview_note=extraction.preview_note,
             drawing_kind=extraction.drawing_kind,
-            drawing_kind_name=DRAWING_KINDS.get(extraction.drawing_kind or ""),
+            drawing_kind_name=spec.kinds.get(extraction.drawing_kind or ""),
         )
     run = db.scalars(
         select(CadVisionRun)
@@ -444,7 +459,7 @@ def upload_cad_file(
         },
     )
     db.commit()
-    return _detail(db, cad_file.id)
+    return _detail(db, drawing_spec(settings), cad_file.id)
 
 
 @router.get("/cad-files")
@@ -469,8 +484,8 @@ def list_cad_files(
 
 
 @router.get("/cad-files/{file_id}")
-def get_cad_file(file_id: int, _: Reader, db: Db) -> CadFileOut:
-    return _detail(db, file_id)
+def get_cad_file(file_id: int, _: Reader, db: Db, spec: Spec) -> CadFileOut:
+    return _detail(db, spec, file_id)
 
 
 @router.get("/cad-files/{file_id}/preview")
@@ -527,10 +542,16 @@ def _snapshot(feature: CadFeature) -> dict[str, Any]:
 
 @router.patch("/cad-files/{file_id}/features/{name}")
 def update_cad_feature(
-    file_id: int, name: str, body: FeatureUpdate, request: Request, current: Writer, db: Db
+    file_id: int,
+    name: str,
+    body: FeatureUpdate,
+    request: Request,
+    current: Writer,
+    db: Db,
+    spec: Spec,
 ) -> CadFileOut:
     """Feature 수정·확정(QTE-02). 바뀐 것이 있으면 수정 이력과 감사 로그를 남긴다."""
-    definition = FEATURE_BY_NAME.get(name)
+    definition = spec.by_name.get(name)
     if definition is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FEATURE_NOT_FOUND)
     _, _, job = _load(db, file_id)
@@ -602,7 +623,7 @@ def update_cad_feature(
             after={"name": name, **after},
         )
     db.commit()
-    return _detail(db, file_id)
+    return _detail(db, spec, file_id)
 
 
 @router.get("/cad-files/{file_id}/features/{name}/edits")
@@ -629,7 +650,9 @@ def list_cad_feature_edits(file_id: int, name: str, _: Reader, db: Db) -> list[F
 
 
 @router.post("/cad-files/{file_id}/reprocess")
-def reprocess_cad_file(file_id: int, request: Request, current: Writer, db: Db) -> CadFileOut:
+def reprocess_cad_file(
+    file_id: int, request: Request, current: Writer, db: Db, spec: Spec
+) -> CadFileOut:
     """실패했거나 끝난 도면을 다시 처리 대기로 돌린다. 사람이 고친·확정한 Feature는 유지된다."""
     _load(db, file_id)
     job = db.scalars(select(CadJob).where(CadJob.file_id == file_id).with_for_update()).one()
@@ -653,4 +676,4 @@ def reprocess_cad_file(file_id: int, request: Request, current: Writer, db: Db) 
         after={"job_status": "queued"},
     )
     db.commit()
-    return _detail(db, file_id)
+    return _detail(db, spec, file_id)

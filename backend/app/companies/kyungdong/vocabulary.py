@@ -15,4 +15,12 @@ COMPANY_ONLY_WORDS: tuple[str, ...] = (
     "반응기",
     "레이저 커팅",
     "LASER-01",
+    # 도면 항목(이 회사 도면 정의의 말과 항목 이름)
+    "동체",
+    "노즐",
+    "경판",
+    "shell_",
+    "nozzle",
+    "has_jacket",
+    "has_agitator",
 )

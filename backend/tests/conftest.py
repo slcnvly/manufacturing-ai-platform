@@ -9,9 +9,9 @@
 
 import os
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -131,6 +131,63 @@ def real_import_form_guard(import_forms_open: None) -> None:
 
     for guard in IMPORT_FORM_GUARDS.values():
         app.dependency_overrides.pop(guard, None)
+
+
+# 한 회사의 도면 정의·가상 도면(tests/company_generators.py)으로 도는 테스트 모듈.
+# 이 모듈의 테스트는 fixture company_drawing을 자동으로 쓴다. 나머지 테스트는 테스트 전용 회사의
+# 도면 정의(tests/company_fixtures/testco/drawing.py)로 돈다.
+COMPANY_DRAWING_MODULES = frozenset(
+    {
+        "test_adm_system",
+        "test_agent_eval_trace",
+        "test_agent_tools_trace",
+        "test_cad_table",
+        "test_cad_vision",
+        "test_company_separation",
+        "test_hub_dashboard",
+        "test_hub_training_data",
+        "test_qte_bom",
+        "test_qte_cad",
+        "test_qte_cost_structure",
+        "test_qte_history",
+        "test_qte_ml",
+        "test_qte_options",
+        "test_qte_quote_doc",
+        "test_qte_work",
+        "test_quote_flow",
+    }
+)
+
+
+@contextmanager
+def company_drawing_attached() -> Iterator[None]:
+    """한 회사의 도면 정의(항목·규칙·Vision 지시문)를 테스트 전용 회사 프로필에 붙였다가 뗀다.
+
+    그 회사의 도면 규칙과 가상 도면에 대한 테스트가 쓴다(tests/drawing_helpers.py). 공정·검사·양식
+    같은 나머지 값은 테스트 전용 회사 그대로다.
+    """
+    import dataclasses
+    import importlib
+
+    from tests.drawing_helpers import company_drawing_spec
+
+    module: Any = importlib.import_module(f"app.companies.{TEST_COMPANY}.profile")
+    original = module.PROFILE
+    module.PROFILE = dataclasses.replace(original, drawing=company_drawing_spec())
+    try:
+        yield
+    finally:
+        module.PROFILE = original
+
+
+@pytest.fixture(autouse=True)
+def company_drawing(request: pytest.FixtureRequest) -> Iterator[None]:
+    """COMPANY_DRAWING_MODULES의 테스트에서만 회사 도면 정의를 붙인다(company_drawing_attached)."""
+    if request.module.__name__.rsplit(".", 1)[-1] not in COMPANY_DRAWING_MODULES:
+        yield
+        return
+    with company_drawing_attached():
+        yield
 
 
 @pytest.fixture(autouse=True)

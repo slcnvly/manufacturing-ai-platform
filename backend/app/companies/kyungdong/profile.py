@@ -12,6 +12,7 @@
 
 from decimal import Decimal
 
+from app.companies.kyungdong.drawing import DRAWING
 from app.company import (
     CompanyProfile,
     InspectionType,
@@ -124,7 +125,10 @@ PROFILE = CompanyProfile(
     inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
     packing_process_code="010",
+    # 화면의 열 이름과 꼬리표는 "포장", "포장 완료/포장 전"(공정 이름 "포장 및 출하"를 줄인 말)
+    final_stage_label="포장",
     sample_documents=SAMPLE_DOCUMENTS,
+    drawing=DRAWING,
     # 이 회사 양식: 기초데이터 양식(여러 시트)과 자료 요청 표(HUB-01)
     import_forms=frozenset({"baseline", "request_table"}),
     terms={

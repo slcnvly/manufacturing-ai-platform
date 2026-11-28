@@ -13,13 +13,19 @@ from pydantic import SecretStr
 from sqlalchemy import Engine
 
 from app import cad_processing, cad_vision
-from app.cad_features import FEATURES
 from app.cad_processing import process_job
-from app.cad_vision import Reading, VisionError, VisionResult, VisionUsage, merge, parse_reading
+from app.cad_vision import Reading, VisionError, VisionResult, VisionUsage, merge
 from app.cad_worker import claim_next_job
+from app.company import drawing_kind_features
 from app.config import Settings, get_settings
 from app.models import CadFeature
-from simulator.cad import VesselSpec, scanned_pdf_bytes, vessel_dxf_bytes, vessel_pdf_bytes
+from tests.company_generators import (
+    VesselSpec,
+    scanned_pdf_bytes,
+    vessel_dxf_bytes,
+    vessel_pdf_bytes,
+)
+from tests.drawing_helpers import company_drawing_spec
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_cad import detail, features, patch, upload, upload_ok
@@ -27,6 +33,15 @@ from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
 FAKE_MODEL = "fake-vision"
+
+# 도면 정의가 있는 회사의 항목·Vision 필드로 시험한다(tests/drawing_helpers.py, conftest의
+# COMPANY_DRAWING_MODULES)
+SPEC = company_drawing_spec()
+FEATURES = SPEC.features
+
+
+def parse_reading(response: dict[str, Any]) -> tuple[str | None, dict[str, Reading]]:
+    return cad_vision.parse_reading(response, SPEC)
 
 
 def item(value: str | None, unit: str | None = None, where: str | None = "설계 데이터 표") -> Any:
@@ -226,7 +241,7 @@ def test_qte02_merge_keeps_human_values_and_marks_not_applicable() -> None:
     fresh = {"material": _rule("material", "SUS304", None, "medium")}
     merge(fresh, None, {}, settings)
     assert fresh["material"].status == "suggested"
-    assert set(settings.cad_drawing_kind_features["fabrication"]) == {f.name for f in FEATURES}
+    assert set(drawing_kind_features(settings)["fabrication"]) == {f.name for f in FEATURES}
 
 
 # ---------------------------------------------------------------- 처리 흐름

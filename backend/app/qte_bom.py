@@ -40,6 +40,7 @@ from app.company import (
     OVERHEAD_BASES,
     OVERHEAD_ROUNDINGS,
     cost_structure,
+    drawing_spec,
     process_map,
     profile_for,
     resolve_process,
@@ -65,14 +66,7 @@ from app.qte_cost import QuoteInputs, WorkInput, overhead_amount, overhead_basis
 from app.qte_formula import FormulaError, MissingVariables, evaluate, parse
 from app.trace import local_date
 
-# Feature 이름 → 산식 변수 이름
-FEATURE_VARIABLES = {
-    "shell_inner_diameter_mm": "D",
-    "shell_height_mm": "H",
-    "shell_thickness_mm": "t",
-    "capacity_l": "capacity_l",
-    "nozzle_count": "nozzle_count",
-}
+# Feature 이름 → 산식 변수 이름은 회사 도면 정의에 있다(DrawingSpec.formula_variables).
 NO_FORMULA_NOTE = "산식 없음, 기준 수량 사용"
 NO_TEMPLATE_NOTE = "템플릿 없음: 이 모델의 표준 BOM이 없습니다."
 MM3_PER_CM3 = Decimal("1000")
@@ -113,14 +107,17 @@ def densities(settings: Settings) -> dict[str, Decimal]:
 
 def formula_constants(settings: Settings) -> dict[str, Decimal]:
     constants = parse_pairs(settings.qte_formula_constants, "QTE_FORMULA_CONSTANTS")
+    # 도면 항목의 산식 변수 이름(회사 도면 정의)과 겹치는 상수 이름은 받지 않는다
+    feature_names = frozenset(drawing_spec(settings).formula_variables.values())
     for name in constants:
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name in FEATURE_VARIABLES.values():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name in feature_names:
             raise ConfigError("설정 QTE_FORMULA_CONSTANTS의 이름이 올바르지 않습니다.")
     return constants
 
 
 def allowed_variable_names(settings: Settings) -> frozenset[str]:
-    return frozenset(FEATURE_VARIABLES.values()) | frozenset(formula_constants(settings))
+    feature_names = drawing_spec(settings).formula_variables.values()
+    return frozenset(feature_names) | frozenset(formula_constants(settings))
 
 
 def validate_formula(settings: Settings, formula: str | None) -> str | None:
@@ -155,11 +152,13 @@ def price_per(price_unit: str | None) -> str | None:
 # ---------------------------------------------------------------- 조회
 
 
-def feature_variables(db: Session, file_id: int) -> dict[str, Decimal | None]:
+def feature_variables(db: Session, settings: Settings, file_id: int) -> dict[str, Decimal | None]:
+    """도면 항목 값 → 산식 변수(이름 대응은 회사 도면 정의의 formula_variables)."""
+    names = drawing_spec(settings).formula_variables
     rows = db.scalars(select(CadFeature).where(CadFeature.file_id == file_id))
-    values: dict[str, Decimal | None] = dict.fromkeys(FEATURE_VARIABLES.values())
+    values: dict[str, Decimal | None] = dict.fromkeys(names.values())
     for feature in rows:
-        name = FEATURE_VARIABLES.get(feature.name)
+        name = names.get(feature.name)
         if name is not None:
             values[name] = feature.value_number
     return values
@@ -301,7 +300,7 @@ def generate(
     on = db.execute(select(local_date(func.now()))).scalar_one()  # 업무 시간대의 오늘
     assert isinstance(on, date)
     variables: dict[str, Decimal | None] = {
-        **feature_variables(db, cad_file.id),
+        **feature_variables(db, settings, cad_file.id),
         **formula_constants(settings),
     }
     model_code = model_code_of(db, cad_file.id)
@@ -626,10 +625,10 @@ def work_standards(
     return list(db.scalars(query.order_by(QuoteWorkStandard.sort_order, QuoteWorkStandard.id)))
 
 
-def suggest_work(db: Session, bom: GeneratedBom) -> tuple[WorkInput, ...]:
+def suggest_work(db: Session, settings: Settings, bom: GeneratedBom) -> tuple[WorkInput, ...]:
     """작업량 기준에서 이 BOM에 맞는 제안값(작업 종류마다 한 줄).
 
-    제품 종류 = 표준 BOM의 모델 제품군, 크기 = 도면의 용량(L).
+    제품 종류 = 표준 BOM의 모델 제품군, 크기 = 회사 도면 정의가 정한 크기 값.
     제품 종류가 적힌 줄이 안 적힌 줄보다, 크기 구간이 있는 줄이 없는 줄보다 먼저다.
     크기를 모르면 구간이 없는 줄만 맞는다.
     """
@@ -640,7 +639,9 @@ def suggest_work(db: Session, bom: GeneratedBom) -> tuple[WorkInput, ...]:
             .join(BomTemplate, BomTemplate.model_id == ProductModel.id)
             .where(BomTemplate.id == bom.template_id)
         )
-    size_text = bom.variables.get("capacity_l")
+    # 제품 크기(표준 공수의 크기 구간을 고르는 값)로 보는 산식 변수는 회사 도면 정의가 정한다
+    size_variable = drawing_spec(settings).size_variable
+    size_text = bom.variables.get(size_variable) if size_variable else None
     size = Decimal(size_text) if size_text else None
     best: dict[str, tuple[tuple[bool, bool], QuoteWorkStandard]] = {}
     for row in work_standards(db, bom.data_source):
@@ -884,7 +885,7 @@ def _quote(
                 _material_line(db, settings, line, source, on, structure) for line in lines
             ]
             if not entered:
-                inputs = replace(inputs, work=suggest_work(db, bom))
+                inputs = replace(inputs, work=suggest_work(db, settings, bom))
             work = _fabrication_rows(db, settings, inputs, source, on, entered)
             rows, subtotal = _structured_rows(db, settings, inputs, source, materials, work)
         used_inputs = {**inputs.as_json(), "work_source": "entered" if entered else "suggested"}

@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from simulator.quote_flow import FlowError, run, wait_for_job
+from tests.company_generators import FlowError, wait_for_job
+from tests.company_generators import run_quote_flow as run
 from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, count, override_settings, role_client, seed_master
 from tests.test_eto_simulator import scenario_company
@@ -92,7 +93,8 @@ def generate(client: TestClient, engine: Engine, count_: int = 4) -> list[str]:
     if scalar(engine, "SELECT count(*) FROM items") == 0:
         seed_master(engine)
     with override_settings(company=scenario_company()), Session(engine) as db:
-        return run(ClientCaller(client), db, count_, NOW)
+        lines: list[str] = run(ClientCaller(client), db, count_, NOW)
+        return lines
 
 
 def test_qte_flow_generator_links_drawing_quote_order_and_shipment(

@@ -864,7 +864,7 @@ class CadExtraction(Base):
 
 
 class CadFeature(Base):
-    """도면 Feature(재질, 동체 내경 D 등). 추출 제안값과 사람 확정값(QTE-02)."""
+    """도면 Feature(재질, 치수 등 회사 도면 정의의 항목). 추출 제안값과 사람 확정값(QTE-02)."""
 
     __tablename__ = "cad_features"
     __table_args__ = (

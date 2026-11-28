@@ -18,10 +18,10 @@ from sqlalchemy import Engine, text
 from app.cad_processing import child_env, process_job
 from app.cad_worker import claim_next_job, recover_stale_jobs
 from app.config import Settings, get_settings
-from simulator.baseline import workbook_bytes
-from simulator.cad import VesselSpec, vessel_dxf_bytes
 from tests.baseline_helpers import confirm_all
 from tests.baseline_helpers import upload_ok as baseline_upload_ok
+from tests.company_generators import VesselSpec, vessel_dxf_bytes, workbook_bytes
+from tests.drawing_helpers import company_drawing_spec, rules
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 
@@ -371,9 +371,9 @@ def test_extract_exit_code_mapping(returncode: int, timed_out: bool, code: str) 
 def test_qte01_drawing_no_check_applies_to_every_path() -> None:
     """도면번호 검사(숫자 포함 4자 이상, 칸 이름 제외)를 모든 경로에 적용한다 (QTE-01)."""
     from app.cad_extract import TextItem, _drawing_no, drawing_no_value
-    from app.cad_table import DEFAULT_TABLE_LABELS, label_index
+    from app.cad_table import label_index
 
-    keys = frozenset(label_index(DEFAULT_TABLE_LABELS))
+    keys = frozenset(label_index(company_drawing_spec().default_table_labels()))
     for bad in ["REV.NO.", "3", "-01", "1/20", "2026-01-05", "REV. NO.", "SCALE", "A-1"]:
         assert drawing_no_value(bad, keys) is None, bad
     assert drawing_no_value("VT-2026-001 (REV.1)", keys) == "VT-2026-001"
@@ -403,7 +403,9 @@ def test_qte01_drawing_no_check_applies_to_every_path() -> None:
 
 def test_qte01_height_ignores_fit_grades_part_marks_and_small_numbers() -> None:
     """끼워맞춤 공차 등급·부품 기호·100mm 미만은 높이가 아니다 (QTE-01)."""
-    from app.cad_extract import TextItem, _height
+    from app.cad_extract import TextItem
+
+    _height = rules()._height
 
     def height(*texts: str) -> str | None:
         items = [TextItem(t, str(i), 0, 0, "0") for i, t in enumerate(texts)]
@@ -419,8 +421,9 @@ def test_qte01_height_ignores_fit_grades_part_marks_and_small_numbers() -> None:
 
 def test_capacity_ignores_material_codes() -> None:
     """QTE-01: SUS316L의 "316L"을 용량 316L로 읽지 않는다(실제 도면 확인 중 발견)."""
-    from app.cad_extract import TextItem, _capacity, _material
+    from app.cad_extract import TextItem
 
+    _capacity, _material = rules()._capacity, rules()._material
     texts = [TextItem("MATERIAL : SUS316L", "1", 0, 0, "0"), TextItem("CAP. 200L", "2", 0, 0, "0")]
     assert _capacity(texts)["value_number"] == "200"
     assert _capacity([TextItem("STS316L 3T", "1", 0, 0, "0")])["value_number"] is None
@@ -587,7 +590,9 @@ def test_material_and_plate_thickness_rules() -> None:
 
     붙여 쓴 T 두께는 판재 문맥에서만 읽는다(도면 구역 표시 "T10" 같은 글자를 두께로 보지 않게).
     """
-    from app.cad_extract import TextItem, _material, _thickness
+    from app.cad_extract import TextItem
+
+    _material, _thickness = rules()._material, rules()._thickness
 
     def item(value: str) -> TextItem:
         return TextItem(value, "1", 0, 0, "0")

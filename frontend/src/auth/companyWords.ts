@@ -7,11 +7,12 @@ export type CompanyWordKey = 'production_order' | 'product_model' | 'ml_input_ex
 interface CompanyWords {
   terms: Partial<Record<string, string>>
   finalProcessName: string
+  finalStageLabel: string
   undecided: string
   importForms: string[]
 }
 
-const EMPTY: CompanyWords = { terms: {}, finalProcessName: '', undecided: '', importForms: [] }
+const EMPTY: CompanyWords = { terms: {}, finalProcessName: '', finalStageLabel: '', undecided: '', importForms: [] }
 let current: CompanyWords = EMPTY
 
 export function setCompanyWords(me: Me | null): void {
@@ -21,6 +22,7 @@ export function setCompanyWords(me: Me | null): void {
       : {
           terms: me.terms,
           finalProcessName: me.final_process_name,
+          finalStageLabel: me.final_stage_label,
           undecided: me.undecided_label,
           importForms: me.import_forms,
         }
@@ -34,6 +36,11 @@ export function word(key: CompanyWordKey): string {
 // 마지막 공정(이 공정이 끝나면 만든 것으로 본다)의 이름. 공정 목록이 없으면 미정 문구.
 export function finalProcessName(): string {
   return current.finalProcessName
+}
+
+// 화면에서 마지막 단계를 부르는 짧은 말(열 이름, "… 완료 / … 전" 꼬리표). 회사 프로필에 없으면 마지막 공정 이름.
+export function finalStageLabel(): string {
+  return current.finalStageLabel
 }
 
 export function undecidedLabel(): string {

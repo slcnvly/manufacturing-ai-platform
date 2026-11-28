@@ -29,7 +29,7 @@ from app.request_form import (
     size_range,
     work_code,
 )
-from simulator.request_table import (
+from tests.company_generators import (
     filled_workbook,
     short_filled_rows,
     short_filled_workbook,

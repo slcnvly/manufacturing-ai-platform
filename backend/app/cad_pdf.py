@@ -141,10 +141,15 @@ def extract(
     cols: int,
     rows: int,
     table_labels: dict[str, list[str]] | None,
+    rules_module: str | None = None,
 ) -> int:
-    from app.cad_extract import extract_features
-    from app.cad_table import DEFAULT_TABLE_LABELS, label_index
+    from app.cad_extract import EXIT_START, extract_features, load_rules
+    from app.cad_table import label_index
 
+    try:
+        rules = load_rules(rules_module)
+    except ImportError:
+        return EXIT_START
     try:
         pdf = _open(path)
         page_total = len(pdf)
@@ -169,8 +174,10 @@ def extract(
         warnings = [PDF_SCOPE_WARNING]
         if not texts:
             warnings.append(NO_TEXT_WARNING)
-        labels = table_labels or DEFAULT_TABLE_LABELS
-        features = extract_features(texts, [], file_name, None, frozenset(label_index(labels)))
+        labels = table_labels or {}
+        features = extract_features(
+            texts, [], file_name, None, frozenset(label_index(labels)), rules
+        )
         image_count = render_pages(pdf, out_dir, scale, cols, rows)
         result = {
             "dxf_version": None,
@@ -212,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--cols", type=int, default=4)
     run.add_argument("--rows", type=int, default=3)
     run.add_argument("--table-labels")
+    run.add_argument("--rules")
     args = parser.parse_args(argv)
     if args.command == "pages":
         try:
@@ -236,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
         args.cols,
         args.rows,
         labels,
+        args.rules,
     )
 
 

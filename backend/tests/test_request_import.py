@@ -29,7 +29,7 @@ from app.request_form import (
     read_workbook,
     yes_no,
 )
-from simulator.request_table import filled_rows, filled_workbook, sent_rows, sent_workbook
+from tests.company_generators import filled_rows, filled_workbook, sent_rows, sent_workbook
 from tests.helpers import CSRF, audit_rows, audit_text
 from tests.order_helpers import XLSX_MIME, admin_client, role_client
 from tests.test_qte_cad import MakeClient

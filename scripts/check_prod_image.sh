@@ -57,6 +57,12 @@ for image in "$api" "$worker"; do
     else
       ok "모든 층에 다른 회사 폴더 없음(${#others[@]}개 회사 확인)"
     fi
+    # 가상 데이터 생성기의 회사 폴더(simulator/<회사>/)도 다른 회사 것은 없어야 한다
+    if echo "$listing" | grep -q "simulator/${other}\(/\|$\)"; then
+      bad "어느 층엔가 다른 회사의 가상 데이터 생성기 폴더가 있다: simulator/${other}"
+    else
+      ok "모든 층에 다른 회사의 가상 데이터 생성기 폴더 없음"
+    fi
   done
   for dir in tests data_requests; do
     if echo "$listing" | grep -q "^app/${dir}/"; then bad "/app/${dir} 가 있다"; else ok "/app/${dir} 없음"; fi

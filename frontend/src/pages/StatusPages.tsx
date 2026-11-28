@@ -5,7 +5,7 @@ import { Alert, Card, Flex, Spin, Statistic, Table, Tag, Typography } from 'antd
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
-import { finalProcessName, word } from '../auth/companyWords'
+import { finalStageLabel, word } from '../auth/companyWords'
 
 function Frame({
   title,
@@ -218,7 +218,10 @@ export function ShippingStatusPage() {
                 { title: '납기', dataIndex: 'due_date' },
                 { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
                 { title: '출하 예정일', render: (_, r) => r.planned_ship_date ?? '-' },
-                { title: finalProcessName(), render: (_, r) => (r.packed ? <Tag color="green">완료</Tag> : <Tag>전</Tag>) },
+                {
+                  title: finalStageLabel(),
+                  render: (_, r) => (r.packed ? <Tag color="green">{finalStageLabel()} 완료</Tag> : <Tag>{finalStageLabel()} 전</Tag>),
+                },
               ]}
             />
           </Card>

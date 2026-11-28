@@ -16,6 +16,8 @@ from app.company import (
     NOTIFICATION_RULE_CODES,
     TERM_KEYS,
     CompanyProfile,
+    final_process_name,
+    final_stage_label,
     installed_companies,
     load_profile,
     term,
@@ -99,6 +101,25 @@ def test_me_gives_company_words_from_the_profile(
     for key in TERM_KEYS:
         assert me["terms"][key] == term(profile, key)
     assert me["undecided_label"] == undecided_label(profile)
+    # 마지막 단계를 부르는 말: 프로필에 있으면 그 말, 없으면 마지막 공정 이름(DSH-01)
+    assert me["final_stage_label"] == (profile.final_stage_label or final_process_name(profile))
+    assert me["final_stage_label"] == final_stage_label(profile)
+
+
+def test_final_stage_label_falls_back_to_final_process_name() -> None:
+    """DSH-01: 화면의 "… 완료/… 전" 말은 회사 프로필 값이고, 없으면 마지막 공정 이름이다."""
+    from app.company import StandardProcess
+
+    processes = (StandardProcess("A1", "첫 공정"), StandardProcess("A2", "끝 공정"))
+    plain = CompanyProfile(code="zz", display_name="시험회사", standard_processes=processes)
+    assert final_stage_label(plain) == "끝 공정"
+    named = CompanyProfile(
+        code="zz", display_name="시험회사", standard_processes=processes, final_stage_label="끝"
+    )
+    assert final_stage_label(named) == "끝"
+    # 실패 경로: 공정도 말도 없으면 미정 문구(다른 회사의 말을 빌리지 않는다)
+    empty = CompanyProfile(code="zz", display_name="시험회사")
+    assert final_stage_label(empty) == "시험회사 계획서 기준 미정"
 
 
 def test_missing_term_is_shown_as_undecided_not_borrowed() -> None:

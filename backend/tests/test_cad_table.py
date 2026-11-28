@@ -1,18 +1,22 @@
-"""표 형식 표제란 라벨-값 짝짓기 테스트 (QTE-01). 도면은 ezdxf로 만든 가상 표다."""
+"""표 형식 표제란 라벨-값 짝짓기 테스트 (QTE-01). 도면은 ezdxf로 만든 가상 표다.
+
+라벨 사전과 값 해석 규칙은 도면 정의가 있는 회사의 것을 쓴다(tests/drawing_helpers.py).
+"""
 
 from typing import Any
 
 from ezdxf.filemanagement import new as new_document
 
 from app.cad_table import (
-    DEFAULT_TABLE_LABELS,
     Pair,
     collect_geometry,
     evidence,
     find_pairs,
     normalize_label,
 )
+from tests.drawing_helpers import company_drawing_spec, rules
 
+DEFAULT_TABLE_LABELS = company_drawing_spec().default_table_labels()
 H = 5.0  # 글자 높이
 
 
@@ -235,7 +239,10 @@ def test_qte01_table_merge_rules() -> None:
 
 def test_qte01_table_values_must_look_like_values() -> None:
     """QTE-01 실패 경로: 칸 짝이라도 재질 패턴·도면번호 형식이 아니면 버린다."""
-    from app.cad_extract import table_value
+    from app import cad_extract
+
+    def table_value(feature: str, text: str, unit: str) -> tuple[str | None, str | None]:
+        return cad_extract.table_value(feature, text, unit, rules())
 
     assert table_value("material", "SERVICE", "") == (None, None)
     assert table_value("material", "PROJECT NAME", "") == (None, None)
