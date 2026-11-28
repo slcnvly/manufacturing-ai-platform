@@ -7,6 +7,7 @@
 
 from decimal import Decimal
 
+from app.companies.onetouch.drawing import DRAWING
 from app.company import (
     CompanyProfile,
     DataQualityTarget,
@@ -144,6 +145,8 @@ PROFILE = CompanyProfile(
     # 여러 개(양산형). 근거: 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)". PM 질문 6번.
     work_orders_per_order="many",
     lots_per_work_order="many",
+    # 도면에서 읽는 항목(31쪽 객체 정보). 항목·규칙은 [가정]
+    drawing=DRAWING,
     inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
     product_families=PRODUCT_FAMILIES,

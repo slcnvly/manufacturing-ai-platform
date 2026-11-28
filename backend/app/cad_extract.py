@@ -561,6 +561,9 @@ def run(
             frozenset(label_index(table_labels)),
             rules,
         )
+        # 도형으로 세는 항목(회사 규칙 모듈에 있을 때만): 바꿀 항목만 받아 덮어쓴다
+        if rules is not None and hasattr(rules, "geometry_features"):
+            features.update(rules.geometry_features(doc, features))
         svg_note: str | None = None
         svg_bytes: int | None = None
         entity_total = sum(stats["entity_counts"].values())
