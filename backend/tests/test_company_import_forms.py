@@ -122,6 +122,53 @@ def test_final_stage_label_falls_back_to_final_process_name() -> None:
     assert final_stage_label(empty) == "시험회사 계획서 기준 미정"
 
 
+@pytest.mark.parametrize("code", installed_companies())
+def test_server_messages_use_the_company_word(
+    make_client: MakeClient, test_engine: Engine, code: str
+) -> None:
+    """PRC-01·SHP-01·HUB-04: 서버가 만드는 문구의 "만드는 일의 단위"는 그 회사 프로필의 말이다."""
+    from app.agent_tools import tool_definitions
+    from app.company import terms
+
+    profile = load_profile(code)
+    unit = term(profile, "production_order")
+    client = admin_client(make_client, test_engine)
+    with override_settings(company=code):
+        missing = client.get("/prc/orders/999999")
+        assert missing.status_code == 404 and missing.json()["detail"].startswith(unit)
+        refused = client.post("/shp/shipments", json={"production_order_id": 999999}, headers=CSRF)
+        assert refused.status_code == 422 and unit in refused.json()["detail"]
+        exports = client.get("/hub/exports").json()["items"]
+        lead_times = next(e for e in exports if e["key"] == "lead_times")
+        assert unit in lead_times["name"]
+    for text in (missing.json()["detail"], refused.json()["detail"], lead_times["name"]):
+        assert "{" not in text  # 자리 표시가 그대로 나가지 않는다
+    descriptions = " ".join(t["description"] for t in tool_definitions(terms(profile)))
+    assert unit in descriptions and "{production_order}" not in descriptions
+    # 다른 회사의 말이 섞이지 않는다
+    for other in installed_companies():
+        other_unit = term(load_profile(other), "production_order")
+        if other_unit != unit:
+            assert other_unit not in descriptions, other
+
+
+@pytest.mark.parametrize("code", installed_companies())
+def test_hub05_training_data_kinds_follow_company_forms(
+    make_client: MakeClient, test_engine: Engine, code: str
+) -> None:
+    """HUB-05: 다른 회사의 양식으로만 받는 학습 데이터 종류는 그 양식이 없는 회사에 없다(404)."""
+    profile = load_profile(code)
+    client = admin_client(make_client, test_engine)
+    with override_settings(company=code):
+        kinds = [k["key"] for k in client.get("/hub/training-data").json()["kinds"]]
+        export = client.get("/hub/training-data/drawing_answers/export")
+    assert "drawing_values" in kinds
+    if "request_table" in profile.import_forms:
+        assert "drawing_answers" in kinds and export.status_code != 404
+    else:
+        assert "drawing_answers" not in kinds and export.status_code == 404
+
+
 def test_missing_term_is_shown_as_undecided_not_borrowed() -> None:
     """프로필에 없는 말은 "<회사> 계획서 기준 미정"이다. 다른 회사의 값을 빌리지 않는다."""
     empty = CompanyProfile(code="zz", display_name="시험회사")

@@ -28,13 +28,14 @@ from sqlalchemy.orm import Session
 from app.agent_model import ModelCallError, ModelClient, ModelRequest, ModelResult
 from app.agent_numbers import Evidence, document_sources, unverified_numbers
 from app.agent_tools import (
-    TOOL_DEFINITIONS,
     UNKNOWN_TOOL_OUTPUT,
     ToolContext,
     ToolOutcome,
     run_tool,
+    tool_definitions,
 )
 from app.audit import AuditContext, record_audit
+from app.company import profile_for, terms
 from app.config import Settings
 from app.models import AgentModelRequest, AgentQuestion, AgentToolCall
 
@@ -360,11 +361,12 @@ class QuestionRunner:
             model=self.settings.openai_model.strip(),
             instructions=instructions,
             input_items=list(state.input_items),
-            tools=(
-                TOOL_DEFINITIONS
-                if self.allowed_tools is None
-                else [t for t in TOOL_DEFINITIONS if t["name"] in self.allowed_tools]
-            ),
+            tools=[
+                # 도구 설명의 회사별 말(만드는 일의 단위 등)은 이 회사의 말로 채워서 준다
+                t
+                for t in tool_definitions(terms(profile_for(self.settings)))
+                if self.allowed_tools is None or t["name"] in self.allowed_tools
+            ],
             max_output_tokens=self.settings.agent_max_output_tokens,
             reasoning_effort=self.settings.agent_reasoning_effort,
         )

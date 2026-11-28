@@ -16,7 +16,7 @@ ERP 자동 동기화는 없다(연계할 ERP가 정해지지 않았다, 확인 �
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
+from app.company import fill_terms, profile_for, terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Inspection, MaterialLot, MaterialUsage
@@ -94,7 +95,7 @@ CHECKS: tuple[tuple[str, str, str, Severity], ...] = (
     (
         "used_after_fail",
         "불합격 LOT 사용",
-        "가장 최근 입고검사가 불합격인데 제작 건에 사용한 LOT",
+        "가장 최근 입고검사가 불합격인데 {production_order}에 사용한 LOT",
         "error",
     ),
     (
@@ -115,7 +116,8 @@ CHECKS: tuple[tuple[str, str, str, Severity], ...] = (
 )
 
 
-def data_quality(db: Session, data_kind: DataKind) -> DataQualityOut:
+def data_quality(db: Session, data_kind: DataKind, words: Mapping[str, str]) -> DataQualityOut:
+    """words = 회사별 말(app.company.terms). 점검 설명의 {production_order} 자리를 채운다."""
     lots = db.execute(
         select(MaterialLot, Customer.customer_name)
         .join(Customer, Customer.id == MaterialLot.supplier_id)
@@ -142,7 +144,7 @@ def data_quality(db: Session, data_kind: DataKind) -> DataQualityOut:
     def used_after_fail(lot: MaterialLot) -> str | None:
         count = len(usages.get(lot.id, []))
         if latest.get(lot.id) == "fail" and count:
-            return f"최근 입고검사 불합격, 제작 건 {count}건에 사용"
+            return f"최근 입고검사 불합격, {words['production_order']} {count}건에 사용"
         return None
 
     def used_before_receipt(lot: MaterialLot) -> str | None:
@@ -205,7 +207,7 @@ def data_quality(db: Session, data_kind: DataKind) -> DataQualityOut:
             CheckResult(
                 code=code,
                 name=name,
-                description=description,
+                description=fill_terms(description, words),
                 severity=severity,
                 count=len(hits),
                 lots=hits[:LOT_LIMIT],
@@ -244,4 +246,4 @@ def _kg(value: Decimal) -> str:
 @router.get("/data-quality")
 def get_data_quality(_: Reader, db: Db, settings: AppSettings) -> DataQualityOut:
     """입고 LOT 정합성 점검 결과와 재질 표기 표준화 후보."""
-    return data_quality(db, settings.data_kind)
+    return data_quality(db, settings.data_kind, terms(profile_for(settings)))

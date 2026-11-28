@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import CompanyProfile, profile_for
+from app.company import CompanyProfile, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Claim, Customer, ProductionOrder, Shipment
@@ -51,8 +51,9 @@ Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 Quantity = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=6)]
 
 SHIPMENT_NOT_FOUND_DETAIL = "출하를 찾을 수 없습니다."
-ORDER_NOT_FOUND_DETAIL = "제작 건(수주번호)을 찾을 수 없습니다."
-ALREADY_SHIPMENT_DETAIL = "이 제작 건에는 이미 출하가 등록되어 있습니다."
+# {production_order}는 회사별 말로 채운다(app.company.worded)
+ORDER_NOT_FOUND_DETAIL = "{production_order}(수주번호)을 찾을 수 없습니다."
+ALREADY_SHIPMENT_DETAIL = "이 {production_order}에는 이미 출하가 등록되어 있습니다."
 DUPLICATE_LOT_DETAIL = "이미 등록된 제품 LOT 번호입니다."
 NUMBER_FAILED_DETAIL = "출하번호를 부여하지 못했습니다. 다시 시도해 주세요."
 FUTURE_DETAIL = "출하 완료 시각은 지금보다 뒤일 수 없습니다."
@@ -324,14 +325,16 @@ def create_shipment(
         .with_for_update()
     ).one_or_none()
     if order is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ORDER_NOT_FOUND_DETAIL)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, worded(settings, ORDER_NOT_FOUND_DETAIL)
+        )
     # 한 건에 출하 1건인 회사만 두 번째 출하를 막는다(제품 LOT을 여러 개 내는 회사는 더 등록한다)
     if profile_for(settings).lots_per_work_order != "many":
         exists = db.scalar(
             select(Shipment.id).where(Shipment.production_order_id == order.id).limit(1)
         )
         if exists is not None:
-            raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_SHIPMENT_DETAIL)
+            raise HTTPException(status.HTTP_409_CONFLICT, worded(settings, ALREADY_SHIPMENT_DETAIL))
     if body.shipped_at is not None:
         _check_can_ship(db, profile_for(settings), order.id, body.shipped_at)
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]

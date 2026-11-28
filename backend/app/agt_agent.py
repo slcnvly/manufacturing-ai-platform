@@ -22,7 +22,7 @@ from app.agent_runner import QuestionRejected, QuestionRunner, availability, sta
 from app.agent_runner import stop_message as stop_message_for
 from app.agent_scopes import SCOPES, Scope
 from app.agent_scopes import examples as scope_examples
-from app.agent_tools import TOOL_DEFINITIONS
+from app.agent_tools import tool_definitions
 from app.agent_tools_trace import delivery_risk_payload
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
@@ -245,8 +245,8 @@ def get_scope(
     """메뉴별 Agent 화면의 설명, 쓸 수 있는 도구, 예시 질문(번호는 지금 자료에서 고른다)."""
     scope = _scope_for(code, current.user.role)
     assert scope is not None
-    descriptions = {t["name"]: t["description"] for t in TOOL_DEFINITIONS}
     words = terms(profile_for(settings))
+    descriptions = {t["name"]: t["description"] for t in tool_definitions(words)}
     return ScopeOut(
         feature_id=scope.feature_id,
         title=scope.title,

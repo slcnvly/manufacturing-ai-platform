@@ -754,14 +754,15 @@ DEFINITIONS: list[dict[str, Any]] = [
     ),
     _function(
         "trace_lot",
-        "제품 LOT 번호·출하번호·수주번호 하나로 그 제작 건의 출하, 공정 실적, 검사, "
+        # {production_order}는 회사별 말로 채운다(app.agent_tools.tool_definitions)
+        "제품 LOT 번호·출하번호·수주번호 하나로 그 {production_order}의 출하, 공정 실적, 검사, "
         "사용한 원자재 LOT, "
         "클레임, 도면번호·견적번호를 조회한다.",
         _NUMBER,
     ),
     _function(
         "trace_material_lot",
-        "원자재 LOT 번호 하나로 입고·입고검사와, 그 LOT을 쓴 제작 건·출하·클레임 건수"
+        "원자재 LOT 번호 하나로 입고·입고검사와, 그 LOT을 쓴 {production_order}·출하·클레임 건수"
         "(영향 범위)를 조회한다.",
         _NUMBER,
     ),
@@ -783,7 +784,7 @@ DEFINITIONS: list[dict[str, Any]] = [
     ),
     _function(
         "list_delivery_risks",
-        "납기 위험이 있는 미출하 제작 건. 위험 = 납기가 지난 건(overdue) + 납기까지 "
+        "납기 위험이 있는 미출하 {production_order}. 위험 = 납기가 지난 건(overdue) + 납기까지 "
         "soon_days일 이내인데 마지막 공정이 끝나지 않은 건(due_soon_unfinished). "
         "납기 이른 순 최대 30건. "
         "'이번 주 납기 위험'처럼 기간을 말하면 오늘부터 그 기간 끝까지의 날 수를 soon_days로 준다. "

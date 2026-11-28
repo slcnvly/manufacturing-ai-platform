@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import CompanyProfile, InspectionType, profile_for
+from app.company import CompanyProfile, InspectionType, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Inspection, MaterialLot, ProductionOrder
@@ -44,7 +44,8 @@ Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 
 UNKNOWN_TYPE_DETAIL = "이 회사의 검사 종류에 없는 코드입니다."
 LOT_NOT_FOUND_DETAIL = "원자재 LOT 번호를 찾을 수 없습니다."
-ORDER_NOT_FOUND_DETAIL = "수주번호(제작 건)를 찾을 수 없습니다."
+# {production_order}는 회사별 말로 채운다(app.company.worded)
+ORDER_NOT_FOUND_DETAIL = "수주번호({production_order})를 찾을 수 없습니다."
 SEVERAL_ORDERS_DETAIL = (
     "이 수주번호에는 작업지시가 여러 건 있습니다. 작업지시번호로 대상을 지정하세요."
 )
@@ -284,7 +285,9 @@ def create_inspection(
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, SEVERAL_ORDERS_DETAIL)
             order_id = ids[0] if ids else None
         if order_id is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ORDER_NOT_FOUND_DETAIL)
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, worded(settings, ORDER_NOT_FOUND_DETAIL)
+            )
     inspection = Inspection(
         inspection_type=kind.code,
         material_lot_id=lot_id,

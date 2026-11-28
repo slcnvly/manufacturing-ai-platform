@@ -169,11 +169,17 @@ def company_drawing_attached() -> Iterator[None]:
     import dataclasses
     import importlib
 
-    from tests.drawing_helpers import company_drawing_spec
+    from app.company import load_profile
+    from tests.drawing_helpers import company_drawing_spec, drawing_company
 
     module: Any = importlib.import_module(f"app.companies.{TEST_COMPANY}.profile")
     original = module.PROFILE
-    module.PROFILE = dataclasses.replace(original, drawing=company_drawing_spec())
+    # 그 회사의 양식 목록도 함께 붙인다(그 회사 양식으로만 받는 학습 데이터 종류가 있다, HUB-05)
+    module.PROFILE = dataclasses.replace(
+        original,
+        drawing=company_drawing_spec(),
+        import_forms=load_profile(drawing_company()).import_forms,
+    )
     try:
         yield
     finally:

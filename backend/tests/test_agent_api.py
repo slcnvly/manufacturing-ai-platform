@@ -19,8 +19,10 @@ from app import agent_runner, permissions
 from app.agent_model import ModelCallError, ModelRequest, ModelResult
 from app.agent_numbers import Evidence, numbers_in
 from app.agent_runner import NO_DATA_ANSWER, STOP_MESSAGES
-from app.agent_tools import FORBIDDEN_OUTPUT, TOOL_DEFINITIONS
+from app.agent_tools import FORBIDDEN_OUTPUT, TOOL_DEFINITIONS, tool_definitions
 from app.auth_deps import SESSION_COOKIE_NAME
+from app.company import profile_for, terms
+from app.config import get_settings
 from simulator.orders import case_normal, case_unknown_item_code
 from tests.agent_fakes import DEFAULT_USAGE, FAKE_API_KEY, answer, call, fake_agent
 from tests.helpers import CSRF, TEST_PASSWORD, audit_rows, create_user, execute, login_ok
@@ -205,7 +207,12 @@ def test_agt01_model_request_shape(admin: TestClient) -> None:
     with fake_agent(steps) as fake:
         ask_ok(admin, "전체 수주 몇 건?")
     first, second = fake.requests
-    assert first.tools == TOOL_DEFINITIONS
+    # 모델에 주는 도구 설명은 회사별 말(만드는 일의 단위)로 채워진 것이다
+    words = terms(profile_for(get_settings()))
+    assert first.tools == tool_definitions(words)
+    assert len(first.tools) == len(TOOL_DEFINITIONS)
+    assert not any("{production_order}" in t["description"] for t in first.tools)
+    assert any(words["production_order"] in t["description"] for t in first.tools)
     assert first.reasoning_effort == "low"
     assert first.max_output_tokens == 2000
     assert first.input_items == [{"role": "user", "content": "전체 수주 몇 건?"}]
