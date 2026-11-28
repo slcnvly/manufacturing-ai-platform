@@ -58,26 +58,34 @@ LEAD_TIME_KPIS = (
 # 수집 대상 설비(25쪽 연계 대상, 37~40쪽 데이터 수집 표). 설비코드는 [가정].
 _PROCESS_SIGNALS = ("속도", "압력", "온도", "전류", "가동시간")
 _CONDITION_SIGNALS = ("진동", "전류", "온도", "RPM")
+# 메시지에 싣는 신호 이름 [가정: 지은 이름]. 위의 말과 같은 순서다.
+_PROCESS_KEYS = ("speed", "pressure", "temperature", "current", "run_seconds")
+_CONDITION_KEYS = ("vibration", "current", "temperature", "rpm")
+
+
+def _plc(code: str, name: str) -> EquipmentSpec:
+    """공정 설비 PLC: OPC-UA, 0.5초 주기(38쪽)."""
+    return EquipmentSpec(
+        code, name, "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽", _PROCESS_KEYS
+    )
+
+
+def _sensor(code: str, name: str) -> EquipmentSpec:
+    """설비 상태 센서: 1초 주기(38쪽). [가정] 수집기가 PLC와 같은 방식(OPC-UA)으로 읽는다."""
+    return EquipmentSpec(
+        code, name, "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽", _CONDITION_KEYS
+    )
+
+
 EQUIPMENT = (
-    EquipmentSpec(
-        "ROLLFORM-01", "롤포밍기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"
-    ),
-    EquipmentSpec(
-        "WELDER-01", "고주파 용접기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"
-    ),
-    EquipmentSpec("CUTTER-01", "절단기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"),
-    EquipmentSpec(
-        "UNCOILER-01", "언코일러", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
-    ),
-    EquipmentSpec(
-        "ROLLFORM-01-S", "롤포밍기 상태", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
-    ),
-    EquipmentSpec(
-        "WELDER-01-S", "용접기 상태", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
-    ),
-    EquipmentSpec(
-        "CUTTER-01-S", "절단기(상태 센서)", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
-    ),
+    _plc("ROLLFORM-01", "롤포밍기"),
+    _plc("WELDER-01", "고주파 용접기"),
+    _plc("CUTTER-01", "절단기"),
+    _sensor("UNCOILER-01", "언코일러"),
+    _sensor("ROLLFORM-01-S", "롤포밍기 상태"),
+    _sensor("WELDER-01-S", "용접기 상태"),
+    _sensor("CUTTER-01-S", "절단기(상태 센서)"),
+    # 비전 검사 설비와 저울은 건별 수집이다(주기 없음). 수집기가 주기적으로 읽지 않는다
     EquipmentSpec(
         "VISION-01", "비전 검사 설비", "vision", ("제품 이미지", "치수"), "Edge PC", None, "38쪽"
     ),

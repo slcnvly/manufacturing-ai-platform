@@ -41,6 +41,26 @@ const SAMPLE_COLUMNS: TableColumnsType<ProcessSample> = [
   { title: '출처', dataIndex: 'data_source', render: (_: string, row) => <DataSourceTag source={row.data_source} /> },
 ]
 
+// 측정값 열은 측정값이 있는 표본이 하나라도 있을 때만 보인다(측정값을 읽지 않는 회사의 화면은 그대로다).
+const SIGNALS_AFTER = 5 // "생산 수량" 다음
+function sampleColumns(samples: ProcessSample[]): TableColumnsType<ProcessSample> {
+  if (!samples.some((sample) => sample.signals !== null)) return SAMPLE_COLUMNS
+  return [
+    ...SAMPLE_COLUMNS.slice(0, SIGNALS_AFTER),
+    {
+      title: '측정값',
+      dataIndex: 'signals',
+      render: (value: Record<string, number> | null) =>
+        value === null
+          ? '-'
+          : Object.entries(value)
+              .map(([key, number]) => `${key} ${number}`)
+              .join(' · '),
+    },
+    ...SAMPLE_COLUMNS.slice(SIGNALS_AFTER),
+  ]
+}
+
 const REJECTED_COLUMNS: TableColumnsType<RejectedMessage> = [
   { title: '받은 시각', dataIndex: 'received_at', render: (value: string) => formatTime(value) },
   { title: '사유', dataIndex: 'reason_label' },
@@ -96,7 +116,7 @@ export function ProcessDataPage() {
           <Card title="최근 수집 값(최근 60건)">
             <Table
               rowKey={(row) => `${row.equipment_code}/${row.seq}`}
-              columns={SAMPLE_COLUMNS}
+              columns={sampleColumns(page.samples)}
               dataSource={page.samples}
               pagination={{ pageSize: 20, showSizeChanger: false }}
               size="small"

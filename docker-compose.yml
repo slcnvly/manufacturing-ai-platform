@@ -207,6 +207,8 @@ services:
       PLC_SIM_TICK_SECONDS: ${PLC_SIM_TICK_SECONDS:-1}
       # 가상 설비 코드는 회사별 값이다(deploy/<회사>/synthetic.env의 IOT_EQUIPMENT_CODES). 공통 기본값 없음
       PLC_SIM_EQUIPMENT: ${IOT_EQUIPMENT_CODES:-}
+      # 회사 폴더에 가상 설비 구성(simulator/<회사>/plc.py)이 있으면 그 구성대로 여러 대를 띄운다
+      PLC_SIM_COMPANY: ${COMPANY:?COMPANY is required (deploy/<company>/<kind>.env)}
     volumes:
       - ./backend:/app
 
@@ -222,6 +224,8 @@ services:
       OPCUA_URL: ${OPCUA_URL:-opc.tcp://plc-sim:4840/plc/}
       OPCUA_NAMESPACE_URI: ${OPCUA_NAMESPACE_URI:-urn:manufacturing-ai-platform:plc-simulator}
       EDGE_EQUIPMENT_CODES: ${IOT_EQUIPMENT_CODES:-}
+      # 회사 프로필에 설비 구성(주기·신호)이 있으면 그 구성대로 읽는다. 없으면 위의 설비 코드만
+      EDGE_COMPANY: ${COMPANY:?COMPANY is required (deploy/<company>/<kind>.env)}
       EDGE_TOPIC_PREFIX: ${IOT_TOPIC_PREFIX:-${COMPANY}}
       # 이 구성의 설비는 시뮬레이터이므로 메시지에 가상 표시를 붙인다(실제 설비를 붙일 때 real로 바꾼다).
       EDGE_DATA_KIND: ${EDGE_DATA_KIND:-synthetic}

@@ -20,6 +20,7 @@ import signal
 import sqlite3
 import threading
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +29,16 @@ import paho.mqtt.client as mqtt
 from asyncua.client.client import Client
 from asyncua.common.node import Node
 
-from app.iot.contract import DATA_KINDS, STATES, Telemetry, check_level, telemetry_topic
+from app.iot.contract import (
+    DATA_KINDS,
+    STATES,
+    EquipmentConfig,
+    Telemetry,
+    check_level,
+    check_signals,
+    parse_equipment_spec,
+    telemetry_topic,
+)
 from app.iot.mqtt import MqttSettings, new_client
 
 logger = logging.getLogger(__name__)
@@ -80,6 +90,7 @@ class Outbox:
                     produced_count=reading.produced_count,
                     data_kind=data_kind,
                     message_id=str(uuid.uuid4()),
+                    signals=reading.signals,
                 ).to_json()
                 self._db.execute("UPDATE outbox SET payload = ? WHERE seq = ?", (payload, seq))
                 self._db.execute("COMMIT")
@@ -173,6 +184,13 @@ class Reading:
     job_started_at: datetime | None
     job_ended_at: datetime | None
     produced_count: int
+    # 측정값 묶음(설비 구성에 신호가 있을 때만)
+    signals: dict[str, float] | None = None
+
+
+def signal_node_name(key: str) -> str:
+    """신호 이름 → OPC-UA 노드 이름(가상 설비와 수집기가 같은 규칙). 예: rpm → Sig_rpm"""
+    return f"Sig_{key}"
 
 
 def _time(value: object) -> datetime | None:
@@ -205,11 +223,16 @@ class OpcReader:
         namespace_uri: str,
         equipment_code: str,
         node_names: dict[str, str] | None = None,
+        signals: tuple[str, ...] = (),
     ) -> None:
         self.equipment_code = check_level(equipment_code, "설비 코드")
         self._client = Client(url=url, timeout=5)
         self._namespace_uri = namespace_uri
         self._names = {**self.DEFAULT_NODE_NAMES, **(node_names or {})}
+        # 측정값 노드(설비 구성의 신호). 열쇠 앞에 "signal:"을 붙여 기본 노드와 구분한다
+        self._signals = signals
+        for key in signals:
+            self._names[f"signal:{key}"] = signal_node_name(key)
         self._nodes: dict[str, Node] = {}
 
     async def connect(self) -> None:
@@ -238,6 +261,11 @@ class OpcReader:
             job_started_at=_time(raw["job_started_at"]),
             job_ended_at=_time(raw["job_ended_at"]),
             produced_count=int(raw["produced_count"]),
+            signals=(
+                check_signals({key: raw[f"signal:{key}"] for key in self._signals})
+                if self._signals
+                else None
+            ),
         )
 
     async def disconnect(self) -> None:
@@ -283,12 +311,39 @@ async def collect(
         await reader.disconnect()
 
 
+def equipment_from_env(env: Mapping[str, str]) -> list[EquipmentConfig]:
+    """수집할 설비 구성. 우선순위:
+
+    1) EDGE_EQUIPMENT_SPEC(JSON, app/iot/contract.py의 설비 구성 형식): 현장 미니 PC처럼 서버 코드
+       없이 돌 때 쓴다.
+    2) EDGE_COMPANY: 그 회사 프로필의 설비 구성(주기와 신호 이름이 있는 설비).
+    3) EDGE_EQUIPMENT_CODES(쉼표): 설비 코드만(측정값 없이 가동 상태만 읽는다, 주기는 기본값).
+    """
+    spec = env.get("EDGE_EQUIPMENT_SPEC", "").strip()
+    if spec:
+        return parse_equipment_spec(spec)
+    company = env.get("EDGE_COMPANY", "").strip()
+    if company:
+        from app.company import collected_equipment, load_profile
+
+        equipment = collected_equipment(load_profile(company))
+        if equipment:
+            return equipment
+    codes = [c.strip() for c in env.get("EDGE_EQUIPMENT_CODES", "").split(",") if c.strip()]
+    if not codes:
+        raise SystemExit(
+            "수집할 설비가 없습니다(EDGE_EQUIPMENT_SPEC·EDGE_COMPANY·EDGE_EQUIPMENT_CODES)."
+        )
+    return [EquipmentConfig(code) for code in codes]
+
+
 async def run() -> None:
     prefix = check_level(os.environ["EDGE_TOPIC_PREFIX"], "주제 접두어")
     data_kind = os.environ["EDGE_DATA_KIND"]
     if data_kind not in DATA_KINDS:
         raise SystemExit("EDGE_DATA_KIND는 synthetic 또는 real이어야 합니다.")
-    codes = [c.strip() for c in os.environ["EDGE_EQUIPMENT_CODES"].split(",") if c.strip()]
+    default_poll = float(os.environ.get("EDGE_POLL_SECONDS", "2"))
+    equipment = equipment_from_env(os.environ)
     outbox = Outbox(os.environ.get("EDGE_OUTBOX_PATH", "/iot/outbox/outbox.sqlite3"))
     forwarder = Forwarder(outbox, MqttSettings.from_env(default_client_id=f"{prefix}-edge"))
     stop = asyncio.Event()
@@ -296,10 +351,18 @@ async def run() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     forwarder.start()
-    logger.info("수집기 시작: 설비 %d대, 보관 중인 메시지 %d건", len(codes), outbox.pending())
+    logger.info("수집기 시작: 설비 %d대, 보관 중인 메시지 %d건", len(equipment), outbox.pending())
     readers = [
-        OpcReader(os.environ["OPCUA_URL"], os.environ["OPCUA_NAMESPACE_URI"], code)
-        for code in codes
+        (
+            OpcReader(
+                os.environ["OPCUA_URL"],
+                os.environ["OPCUA_NAMESPACE_URI"],
+                item.code,
+                signals=item.signals,
+            ),
+            item.poll_seconds or default_poll,
+        )
+        for item in equipment
     ]
     try:
         await asyncio.gather(
@@ -309,10 +372,10 @@ async def run() -> None:
                     outbox,
                     topic_prefix=prefix,
                     data_kind=data_kind,
-                    poll_seconds=float(os.environ.get("EDGE_POLL_SECONDS", "2")),
+                    poll_seconds=poll_seconds,
                     stop=stop,
                 )
-                for reader in readers
+                for reader, poll_seconds in readers
             )
         )
     finally:

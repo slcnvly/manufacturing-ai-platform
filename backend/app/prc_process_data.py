@@ -45,6 +45,8 @@ class SampleOut(BaseModel):
     state_label: str
     job_no: str | None
     produced_count: int
+    # 측정값 묶음 {신호 이름: 숫자}. 측정값을 읽지 않는 설비는 null
+    signals: dict[str, float] | None
     data_source: str
 
 
@@ -91,6 +93,7 @@ def process_data(
                 state_label=STATE_LABELS[s.state],
                 job_no=s.job_no,
                 produced_count=s.produced_count,
+                signals=s.signals,
                 data_source=s.data_source,
             )
             for s in recent_samples(db, equipment_code, sample_limit)

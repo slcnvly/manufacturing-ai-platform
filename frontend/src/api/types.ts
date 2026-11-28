@@ -710,6 +710,9 @@ export type EquipmentState = 'RUN' | 'IDLE' | 'STOP' | 'ALARM'
 
 export interface EquipmentStatus {
   equipment_code: string
+  // 회사 프로필의 설비 이름(없으면 null)과 가장 최근 측정값(측정값을 읽지 않는 설비는 빈 목록)
+  equipment_name: string | null
+  signals: { key: string; label: string; value: number }[]
   state: EquipmentState
   state_label: string
   equipment_time: string
@@ -754,6 +757,8 @@ export interface ProcessSample {
   state_label: string
   job_no: string | null
   produced_count: number
+  // 측정값 묶음(신호 이름 → 값). 측정값을 읽지 않는 설비는 null
+  signals: Record<string, number> | null
   data_source: DataKind
 }
 

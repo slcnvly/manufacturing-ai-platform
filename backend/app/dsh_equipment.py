@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
+from app.company import profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.iot.contract import STATE_LABELS
@@ -26,8 +27,19 @@ Db = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
+class SignalValue(BaseModel):
+    """가장 최근 측정값 하나(신호 이름, 화면에 보이는 말, 값)."""
+
+    key: str
+    label: str
+    value: float
+
+
 class EquipmentStatusOut(BaseModel):
     equipment_code: str
+    # 회사 프로필의 설비 이름(프로필에 없는 설비 코드면 null)
+    equipment_name: str | None
+    signals: list[SignalValue]
     state: str
     state_label: str
     equipment_time: datetime
@@ -61,6 +73,8 @@ def equipment_status(
     settings: AppSettings,
     window_minutes: Annotated[int, Query(ge=1, le=1440)] = 60,
 ) -> EquipmentStatusPage:
+    # 설비 이름과 신호의 말은 회사 프로필의 설비 구성에서 온다(프로필에 없는 설비는 코드만 보인다)
+    specs = {e.code: e for e in profile_for(settings).equipment}
     return EquipmentStatusPage(
         data_kind=settings.data_kind,
         window_minutes=window_minutes,
@@ -68,8 +82,21 @@ def equipment_status(
         gap_seconds=settings.iot_gap_seconds,
         equipment=[
             EquipmentStatusOut(
-                **{k: getattr(s, k) for k in s.__dataclass_fields__},
+                **{k: getattr(s, k) for k in s.__dataclass_fields__ if k != "signals"},
                 state_label=STATE_LABELS[s.state],
+                equipment_name=specs[s.equipment_code].name if s.equipment_code in specs else None,
+                signals=[
+                    SignalValue(
+                        key=key,
+                        label=(
+                            specs[s.equipment_code].signal_labels.get(key, key)
+                            if s.equipment_code in specs
+                            else key
+                        ),
+                        value=value,
+                    )
+                    for key, value in (s.signals or {}).items()
+                ],
             )
             for s in equipment_statuses(db, settings, window_minutes)
         ],
