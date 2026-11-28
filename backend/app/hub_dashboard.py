@@ -26,6 +26,7 @@ from app.cad_features import DrawingSpec
 from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.hub_data_quality import data_quality
 from app.kpi_lead_time import lead_times
 from app.models import (
     AgentModelRequest,
@@ -141,6 +142,27 @@ class DashboardOut(BaseModel):
     # 납기 준수율(%). 판단한 출하가 0건이면 null
     on_time_rate: Decimal | None
     on_time_judged_count: int
+    # 데이터 유효성 지표(회사 프로필에 목표가 있는 회사만. 없으면 빈 목록)
+    data_quality: list["DataQualityOut"] = []
+
+
+class DataQualityOut(BaseModel):
+    """데이터 유효성 지표 하나(DQ-01~05). 계산식은 [가정]이고 basis에 적혀 있다."""
+
+    code: str
+    name: str
+    # 목표(%). 숫자 목표가 없는 판정 항목이면 null
+    target_percent: Decimal | None
+    # 현재 값(%). 계산할 자료가 없으면 null이고 note에 이유가 있다
+    value_percent: Decimal | None
+    numerator: int | None
+    denominator: int | None
+    # 목표 달성 여부. 목표나 현재 값이 없으면 null
+    met: bool | None
+    basis: str
+    note: str | None
+    # 근거(회사 계획서의 쪽 번호)
+    reference: str
 
 
 def _amount(value: Any, visible: bool) -> Decimal | None:
@@ -317,9 +339,30 @@ def build_dashboard(
 @router.get("/dashboard")
 def get_dashboard(current: Reader, db: Db, settings: AppSettings) -> DashboardOut:
     """데이터시각화 집계(HUB-03). 읽기 전용."""
-    return build_dashboard(
+    profile = profile_for(settings)
+    dashboard = build_dashboard(
         db,
         data_kind=settings.data_kind,
         role=current.user.role,
-        profile=profile_for(settings),
+        profile=profile,
     )
+    dashboard.data_quality = [
+        DataQualityOut(
+            code=m.code,
+            name=m.name,
+            target_percent=m.target_percent,
+            value_percent=m.value.percent,
+            numerator=m.value.numerator,
+            denominator=m.value.denominator,
+            met=(
+                None
+                if m.target_percent is None or m.value.percent is None
+                else m.value.percent >= m.target_percent
+            ),
+            basis=m.value.basis,
+            note=m.value.note,
+            reference=m.reference,
+        )
+        for m in data_quality(db, settings, profile)
+    ]
+    return dashboard
