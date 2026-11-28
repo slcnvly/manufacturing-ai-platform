@@ -16,6 +16,11 @@ export interface Me {
   // 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(서버의 회사 프로필 값)
   data_kind: DataKind
   company_name: string
+  // 회사별 말(서버의 회사 프로필), 마지막 공정 이름, 값이 없을 때의 문구, 이 회사가 쓰는 양식 가져오기
+  terms: Partial<Record<string, string>>
+  final_process_name: string
+  undecided_label: string
+  import_forms: string[]
 }
 
 // GET /auth/environment (로그인 전에도 받는다)

@@ -26,6 +26,7 @@ from app.agent_tools import TOOL_DEFINITIONS
 from app.agent_tools_trace import delivery_risk_payload
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.company import profile_for, terms
 from app.config import Settings, get_settings
 from app.db import get_db, get_engine
 from app.hub_documents import EmbeddingClientFactory, get_embedding_client_factory
@@ -245,12 +246,13 @@ def get_scope(
     scope = _scope_for(code, current.user.role)
     assert scope is not None
     descriptions = {t["name"]: t["description"] for t in TOOL_DEFINITIONS}
+    words = terms(profile_for(settings))
     return ScopeOut(
         feature_id=scope.feature_id,
         title=scope.title,
-        description=scope.description,
+        description=scope.description.format(**words),
         tools=[ScopeToolOut(name=name, description=descriptions[name]) for name in scope.tools],
-        examples=scope_examples(db, scope),
+        examples=scope_examples(db, scope, words),
         data_kind=settings.data_kind,
     )
 

@@ -125,4 +125,19 @@ PROFILE = CompanyProfile(
     lead_time_kpis=LEAD_TIME_KPIS,
     packing_process_code="010",
     sample_documents=SAMPLE_DOCUMENTS,
+    # 이 회사 양식: 기초데이터 양식(여러 시트)과 자료 요청 표(HUB-01)
+    import_forms=frozenset({"baseline", "request_table"}),
+    terms={
+        "production_order": "제작 건",
+        "product_model": "제품 모델",
+        "ml_input_examples": "내경·높이·두께·용량·재질",
+        "shipping_document_examples": "출하 검사·수압 시험 기준, 클레임 대응 절차",
+    },
+    notification_rules=(
+        "delivery_risk",
+        "inspection_fail",
+        "equipment_stale",
+        "claim_created",
+        "shipment_blocked",
+    ),
 )

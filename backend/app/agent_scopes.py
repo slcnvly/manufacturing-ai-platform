@@ -38,7 +38,7 @@ SCOPES: dict[str, Scope] = {
         "INB-05",
         "INB",
         "입고 AI Agent",
-        "원자재 LOT의 입고·입고검사와, 그 LOT을 쓴 제작 건·출하·클레임(영향 범위)을 "
+        "원자재 LOT의 입고·입고검사와, 그 LOT을 쓴 {production_order}·출하·클레임(영향 범위)을 "
         "조회해 답합니다. 입고 검사 기준 같은 문서 내용은 등록된 문서에서 찾아 "
         "근거와 함께 답합니다.",
         ("trace_material_lot", "lookup_master", "search_documents"),
@@ -48,7 +48,7 @@ SCOPES: dict[str, Scope] = {
         "SHP",
         "출하 AI Agent",
         "제품 LOT·출하번호·수주번호 추적, 클레임 이력, 납기 위험이 있는 미출하 건을 "
-        "조회해 답합니다. 출하 검사·수압 시험 기준, 클레임 대응 절차 같은 문서 내용은 "
+        "조회해 답합니다. {shipping_document_examples} 같은 문서 내용은 "
         "등록된 문서에서 찾아 근거와 함께 답합니다.",
         (
             "trace_lot",
@@ -80,8 +80,11 @@ def _document_example(db: Session, doc_types: tuple[str, ...]) -> list[str]:
     return [] if title is None else [f"{title}에 적힌 주요 기준을 알려줘"]
 
 
-def examples(db: Session, scope: Scope) -> list[str]:
-    """예시 질문. 번호가 필요한 예시는 DB에서 번호를 골라 넣는다(없으면 뺀다)."""
+def examples(db: Session, scope: Scope, words: dict[str, str]) -> list[str]:
+    """예시 질문. 번호가 필요한 예시는 DB에서 번호를 골라 넣는다(없으면 뺀다).
+
+    words = 회사별 말(app.company.terms). 회사 프로필의 말로 질문을 만든다.
+    """
     if scope.feature_id == "INB-05":
         lot_no = db.scalar(
             select(MaterialLot.lot_no)
@@ -94,7 +97,8 @@ def examples(db: Session, scope: Scope) -> list[str]:
             return document
         return [
             f"원자재 LOT {lot_no}의 입고검사 결과와 공급처를 알려줘",
-            f"원자재 LOT {lot_no}을 쓴 제작 건은 몇 건이고 그 건들에 접수된 클레임은 몇 건이야?",
+            f"원자재 LOT {lot_no}을 쓴 {words['production_order']}은 몇 건이고 "
+            "그 건들에 접수된 클레임은 몇 건이야?",
             *document,
         ]
     if scope.feature_id == "SHP-05":
@@ -123,5 +127,5 @@ def examples(db: Session, scope: Scope) -> list[str]:
         "클레임이 가장 많은 고객사는 어디고 몇 건이야?",
         "리드타임 평균과 목표를 알려줘",
         "납기 준수율은 몇 %야?",
-        "납기가 지났는데 아직 출하하지 못한 제작 건은 몇 건이야?",
+        f"납기가 지났는데 아직 출하하지 못한 {words['production_order']}은 몇 건이야?",
     ]

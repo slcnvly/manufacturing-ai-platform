@@ -100,21 +100,30 @@ def sample_document_text(company: str, file: str) -> str:
     return (Path(package.__file__).parent / "documents" / file).read_text(encoding="utf-8")
 
 
-DEFAULT_LEAD_TIME_KPIS = (
-    LeadTimeKpi(
-        "manufacturing",
-        "제조 리드타임",
-        "work_order_confirmed",
-        "packed",
-        "작업지시 확정 ~ 포장 완료 평균 소요시간",
-    ),
-    LeadTimeKpi(
-        "order_to_ship",
-        "수주출하 리드타임",
-        "order_confirmed",
-        "shipped",
-        "수주 확정 ~ 출하 완료 평균 소요시간",
-    ),
+# 리드타임 KPI의 공통 기본값은 없다. 회사 프로필이 정하지 않으면 KPI가 없는 것이다
+# (다른 회사의 KPI 정의를 대신 보여 주지 않는다).
+DEFAULT_LEAD_TIME_KPIS: tuple[LeadTimeKpi, ...] = ()
+
+# 회사별 말(화면 문구·안내문). 공통 코드는 이 키로만 읽고, 값은 회사 프로필이 준다.
+# 프로필에 없는 키는 "<회사> 계획서 기준 미정"으로 표시한다(다른 회사의 말을 대신 쓰지 않는다).
+TERM_KEYS: tuple[str, ...] = (
+    # 만드는 일의 단위(공정 실적·검사·출하가 붙는 건)
+    "production_order",
+    # 기준(품질 기준·작업 표준·작업 조건)을 붙이는 제품 단위
+    "product_model",
+    # 원가 예측(QTE-05)이 입력으로 쓰는 도면 값의 예
+    "ml_input_examples",
+    # 출하 Agent(SHP-05)가 찾아보는 문서의 예
+    "shipping_document_examples",
+)
+
+# 알림 규칙 코드(app/notifications.py의 판정 함수와 짝). 어느 규칙을 쓰는지는 회사 프로필이 정한다.
+NOTIFICATION_RULE_CODES: tuple[str, ...] = (
+    "delivery_risk",
+    "inspection_fail",
+    "equipment_stale",
+    "claim_created",
+    "shipment_blocked",
 )
 
 
@@ -174,6 +183,40 @@ class CompanyProfile:
     # 규칙 원가의 구조와 관리비·이윤 기본값. 설정값 QTE_COST_STRUCTURE로 구조를 덮어쓸 수 있다.
     cost_structure: CostStructure = "process_hours"
     overhead_defaults: QuoteOverheadDefaults = QuoteOverheadDefaults()
+    # 이 회사만 쓰는 양식 가져오기(HUB-01): "baseline"(기초데이터 양식),
+    # "request_table"(자료 요청 표).
+    # 없는 회사에서는 탭이 보이지 않고 API가 404를 돌려준다.
+    import_forms: frozenset[str] = frozenset()
+    # 회사별 말(TERM_KEYS). 없는 키는 화면에 "미정"으로 나온다.
+    terms: Mapping[str, str] = field(default_factory=dict)
+    # 쓰는 알림 규칙(NOTIFICATION_RULE_CODES 가운데). 없으면 알림 규칙이 없다.
+    notification_rules: tuple[str, ...] = ()
+    # 역할 표시 이름 바꾸기(역할 코드 → 이름). 없는 역할은 공통 이름을 쓴다. 역할 구조는 공통이다.
+    role_labels: Mapping[str, str] = field(default_factory=dict)
+
+
+def undecided_label(profile: CompanyProfile) -> str:
+    """회사 프로필에 값이 없을 때 화면에 보이는 문구."""
+    return f"{profile.display_name} 계획서 기준 미정"
+
+
+def term(profile: CompanyProfile, key: str) -> str:
+    """회사별 말 하나. 프로필에 없으면 미정 문구(다른 회사의 말을 대신 쓰지 않는다)."""
+    assert key in TERM_KEYS
+    return profile.terms.get(key) or undecided_label(profile)
+
+
+def terms(profile: CompanyProfile) -> dict[str, str]:
+    return {key: term(profile, key) for key in TERM_KEYS}
+
+
+def final_process_name(profile: CompanyProfile) -> str:
+    """마지막 공정(이 공정이 끝나면 만든 것으로 본다)의 이름. 공정 목록이 없으면 미정 문구."""
+    code = final_process_code(profile)
+    for process in profile.standard_processes:
+        if process.code == code:
+            return process.name
+    return undecided_label(profile)
 
 
 def final_process_code(profile: CompanyProfile) -> str | None:

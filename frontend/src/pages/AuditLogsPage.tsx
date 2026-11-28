@@ -85,7 +85,7 @@ export function AuditLogsPage() {
           style={{ width: 200 }}
           value={filters.action}
           onChange={(action?: string) => updateFilters({ action })}
-          options={Object.entries(AUDIT_ACTION_LABELS).map(([value, label]) => ({ value, label }))}
+          options={Object.keys(AUDIT_ACTION_LABELS).map((value) => ({ value, label: auditActionLabel(value) }))}
         />
       </Space>
       {logs.isError && <Alert type="error" showIcon title={errorMessage(logs.error)} />}

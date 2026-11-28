@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { OrderProcesses, OrderProgress, OrderProgressPage, ProcessResultRow, ProductionState, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { word } from '../auth/companyWords'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 
 const PAGE_SIZE = 20
@@ -185,7 +186,7 @@ export function ProcessResultsPage() {
         dataSource={orders.data?.items}
         loading={orders.isFetching}
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: '제작 건이 없습니다.' }}
+        locale={{ emptyText: `${word('production_order')}이 없습니다.` }}
         onRow={(record) => ({ onClick: () => setOpenId(record.id), style: { cursor: 'pointer' } })}
         pagination={{
           current: page,

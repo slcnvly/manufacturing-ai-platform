@@ -20,11 +20,12 @@ from app.auth_deps import (
     CurrentUser,
     require_authenticated_allow_password_change,
 )
-from app.company import profile_for
+from app.company import final_process_name, profile_for, undecided_label
+from app.company import terms as company_terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import User, UserSession
-from app.permissions import ROLES, Level, actions_for, permissions_for
+from app.permissions import Level, actions_for, permissions_for, role_names
 from app.security import (
     RAW_PASSWORD_INPUT_MAX,
     PasswordPolicyError,
@@ -66,20 +67,31 @@ class MeResponse(BaseModel):
     # 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(회사 프로필). 화면 상단 표시용.
     data_kind: DataKind
     company_name: str
+    # 회사별 말(app/company.py TERM_KEYS)과 마지막 공정 이름. 회사 프로필에 없으면 undecided_label.
+    terms: dict[str, str]
+    final_process_name: str
+    undecided_label: str
+    # 이 회사가 쓰는 양식 가져오기(HUB-01 탭). 없는 양식은 탭을 숨긴다(API도 404).
+    import_forms: list[str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
+    profile = profile_for(settings)
     return MeResponse(
         id=user.id,
         login_id=user.login_id,
         display_name=user.display_name,
         role=user.role,
-        role_name=ROLES.get(user.role, user.role),
+        role_name=role_names(profile.role_labels).get(user.role, user.role),
         must_change_password=user.must_change_password,
         permissions=permissions_for(user.role),
         actions=actions_for(user.role),
         data_kind=settings.data_kind,
-        company_name=profile_for(settings).display_name,
+        company_name=profile.display_name,
+        terms=company_terms(profile),
+        final_process_name=final_process_name(profile),
+        undecided_label=undecided_label(profile),
+        import_forms=sorted(profile.import_forms),
     )
 
 

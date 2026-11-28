@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { QualityStandard, QualityStandardList } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const DECIMAL = /^-?\d+(\.\d{1,4})?$/
@@ -100,11 +101,11 @@ export function QualityStandardsPage() {
       render: (_, r) => (
         <Flex gap={4} align="center">
           {r.inspection_name}
-          {r.target === 'material_lot' ? <Tag>원자재</Tag> : r.target === 'production_order' ? <Tag>제작 건</Tag> : <Tag color="red">없는 종류</Tag>}
+          {r.target === 'material_lot' ? <Tag>원자재</Tag> : r.target === 'production_order' ? <Tag>{word('production_order')}</Tag> : <Tag color="red">없는 종류</Tag>}
         </Flex>
       ),
     },
-    { title: '제품 모델', render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
+    { title: word('product_model'), render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
     { title: '검사 항목', dataIndex: 'item_name' },
     { title: '판정 기준', dataIndex: 'criterion' },
     { title: '허용 범위', render: (_, r) => limitText(r) },
@@ -159,7 +160,7 @@ export function QualityStandardsPage() {
         <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 품질기준은 가상 데이터이며 실제 검사 기준이 아닙니다." />
       )}
       <Typography.Text type="secondary">
-        [가정] 기준 1줄 = 검사 종류 × 제품 모델 × 검사 항목. 제품 모델을 비우면 모든 제품에 공통인 기준입니다. 이 기준으로 검사 결과를 자동
+        [가정] 기준 1줄 = 검사 종류 × {word('product_model')} × 검사 항목. {word('product_model')}을 비우면 모든 제품에 공통인 기준입니다. 이 기준으로 검사 결과를 자동
         판정하지는 않습니다(검사결과관리에서 사람이 합격·불합격을 넣습니다).
       </Typography.Text>
       <Flex gap={8} wrap align="center">
@@ -171,7 +172,7 @@ export function QualityStandardsPage() {
           onChange={(value) => setType(value)}
           options={types.map((t) => ({ value: t.code, label: `${t.name} (${t.standard_count})` }))}
         />
-        <Input.Search allowClear placeholder="제품 모델(그 모델과 공통 기준)" style={{ width: 260 }} onSearch={(value) => setModel(value.trim())} />
+        <Input.Search allowClear placeholder={`${word('product_model')}(그 모델과 공통 기준)`} style={{ width: 260 }} onSearch={(value) => setModel(value.trim())} />
         <Input.Search allowClear placeholder="검사 항목·기준 문구 검색" style={{ width: 260 }} onSearch={(value) => setKeyword(value.trim())} />
         {canWrite && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
@@ -206,7 +207,7 @@ export function QualityStandardsPage() {
           <Form.Item label="검사 종류" name="inspection_type" rules={[{ required: true }]}>
             <Select options={types.map((t) => ({ value: t.code, label: t.name }))} />
           </Form.Item>
-          <Form.Item label="제품 모델" name="model_code" extra="비워 두면 모든 제품에 공통인 기준입니다." rules={[{ max: 50 }]}>
+          <Form.Item label={word('product_model')} name="model_code" extra="비워 두면 모든 제품에 공통인 기준입니다." rules={[{ max: 50 }]}>
             <Input autoComplete="off" placeholder="공통" />
           </Form.Item>
           <Form.Item label="검사 항목" name="item_name" rules={[{ required: true, whitespace: true, max: 100 }]}>

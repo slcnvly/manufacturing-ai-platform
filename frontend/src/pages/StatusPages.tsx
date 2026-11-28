@@ -5,6 +5,7 @@ import { Alert, Card, Flex, Spin, Statistic, Table, Tag, Typography } from 'antd
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
+import { finalProcessName, word } from '../auth/companyWords'
 
 function Frame({
   title,
@@ -63,7 +64,7 @@ export function ProductionStatusPage() {
     >
       {data && (
         <>
-          <Card size="small" title={`제작 건 ${data.order_count}건 (기준일 ${data.today})`}>
+          <Card size="small" title={`${word('production_order')} ${data.order_count}건 (기준일 ${data.today})`}>
             <Flex gap={32} wrap>
               <Statistic title="시작 전" value={data.not_started_count} suffix="건" />
               <Statistic title="진행 중" value={data.in_progress_count} suffix="건" />
@@ -72,7 +73,7 @@ export function ProductionStatusPage() {
               <Statistic title="진행 중인데 납기일 없음" value={data.no_due_date_open_count} suffix="건" />
             </Flex>
           </Card>
-          <Card size="small" title="공정별 재공(지금 그 공정에 있는 제작 건)">
+          <Card size="small" title={`공정별 재공(지금 그 공정에 있는 ${word('production_order')})`}>
             <Table
               rowKey="process_code"
               size="small"
@@ -83,18 +84,18 @@ export function ProductionStatusPage() {
                 { title: '공정', render: (_, r) => `${r.process_code} ${r.process_name}` },
                 { title: '구분', render: (_, r) => (r.is_outsourced ? <Tag color="purple">외주</Tag> : '사내') },
                 { title: '지금 진행 중', dataIndex: 'running_count', align: 'right' },
-                { title: '끝낸 제작 건', dataIndex: 'done_count', align: 'right' },
+                { title: `끝낸 ${word('production_order')}`, dataIndex: 'done_count', align: 'right' },
               ]}
               footer={() => `공정 사이에서 기다리는 건(끝난 공정은 있고 진행 중인 공정이 없음): ${data.waiting_count}건`}
             />
           </Card>
-          <Card size="small" title="진행 중인 제작 건(납기 이른 순, 15건까지)">
+          <Card size="small" title={`진행 중인 ${word('production_order')}(납기 이른 순, 15건까지)`}>
             <Table
               rowKey="order_no"
               size="small"
               pagination={false}
               dataSource={data.open_orders}
-              locale={{ emptyText: '진행 중인 제작 건이 없습니다.' }}
+              locale={{ emptyText: `진행 중인 ${word('production_order')}이 없습니다.` }}
               columns={[
                 { title: '수주번호', dataIndex: 'order_no' },
                 { title: '제품', dataIndex: 'product_name' },
@@ -130,7 +131,7 @@ export function QualityStatusPage() {
         <>
           <Card size="small">
             <Flex gap={32} wrap>
-              <Statistic title="출하가 막혀 있는 제작 건" value={data.blocked_order_count} suffix="건" />
+              <Statistic title={`출하가 막혀 있는 ${word('production_order')}`} value={data.blocked_order_count} suffix="건" />
               <Statistic title="클레임" value={data.claim_count} suffix="건" />
               <Statistic title="처리 중인 클레임" value={data.open_claim_count} suffix="건" />
               <Statistic title={`클레임 발생률 [가정] (출하 완료 ${data.shipped_count}건)`} value={rate(data.claim_rate)} />
@@ -198,7 +199,7 @@ export function ShippingStatusPage() {
               <Statistic title="출하 예정만 등록" value={data.planned_count} suffix="건" />
             </Flex>
           </Card>
-          <Card size="small" title={`아직 출하하지 않은 제작 건 ${data.unshipped_order_count}건`}>
+          <Card size="small" title={`아직 출하하지 않은 ${word('production_order')} ${data.unshipped_order_count}건`}>
             <Flex gap={32} wrap style={{ marginBottom: 12 }}>
               <Statistic title="납기 지남" value={data.overdue_count} suffix="건" />
               <Statistic title={`납기 ${data.soon_days}일 이내`} value={data.due_soon_count} suffix="건" />
@@ -217,7 +218,7 @@ export function ShippingStatusPage() {
                 { title: '납기', dataIndex: 'due_date' },
                 { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
                 { title: '출하 예정일', render: (_, r) => r.planned_ship_date ?? '-' },
-                { title: '포장', render: (_, r) => (r.packed ? <Tag color="green">포장 완료</Tag> : <Tag>포장 전</Tag>) },
+                { title: finalProcessName(), render: (_, r) => (r.packed ? <Tag color="green">완료</Tag> : <Tag>전</Tag>) },
               ]}
             />
           </Card>

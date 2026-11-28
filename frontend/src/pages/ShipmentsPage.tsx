@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -174,7 +175,7 @@ export function ShipmentsPage() {
       </Flex>
       {required.length > 0 && (
         <Typography.Text type="secondary">
-          [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 제작 건만 넣을 수 있습니다. 납기 준수는
+          [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 {word('production_order')}만 넣을 수 있습니다. 납기 준수는
           출하 완료일이 납기일 이내인지로 봅니다.
         </Typography.Text>
       )}
@@ -214,10 +215,10 @@ export function ShipmentsPage() {
           {editing === 'new' ? (
             <>
               <Form.Item
-                label="제작 건(수주번호)"
+                label={`${word('production_order')}(수주번호)`}
                 name="production_order_id"
-                rules={[{ required: true, message: '제작 건을 고르세요.' }]}
-                extra="아직 출하가 없는 제작 건을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다."
+                rules={[{ required: true, message: `${word('production_order')}을 고르세요.` }]}
+                extra={`아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`}
               >
                 <Select
                   showSearch
@@ -230,7 +231,7 @@ export function ShipmentsPage() {
                       `${o.order_no} ${o.customer_name} ${o.product_name}` +
                       (o.missing_inspections.length > 0 ? ` (미합격: ${o.missing_inspections.join(', ')})` : ''),
                   }))}
-                  notFoundContent="출하를 등록할 제작 건이 없습니다."
+                  notFoundContent={`출하를 등록할 ${word('production_order')}이 없습니다.`}
                 />
               </Form.Item>
               <Form.Item
@@ -243,7 +244,7 @@ export function ShipmentsPage() {
               </Form.Item>
             </>
           ) : (
-            <Form.Item label="출하번호 / 제품 LOT" extra="출하번호·제품 LOT·제작 건은 바꿀 수 없습니다(추적 키).">
+            <Form.Item label="출하번호 / 제품 LOT" extra={`출하번호·제품 LOT·${word('production_order')}은 바꿀 수 없습니다(추적 키).`}>
               <Input value={`${editing?.shipment_no ?? ''} / ${editing?.product_lot_no ?? ''}`} disabled />
             </Form.Item>
           )}

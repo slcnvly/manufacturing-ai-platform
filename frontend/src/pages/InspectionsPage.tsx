@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -90,7 +91,7 @@ export function InspectionsPage() {
   const columns: TableColumnsType<InspectionRecord> = [
     { title: '검사 시각', render: (_, r) => dateTime(r.inspected_at) },
     { title: '검사', dataIndex: 'inspection_name' },
-    { title: '대상', render: (_, r) => (r.target === 'material_lot' ? '원자재 LOT' : '제작 건') },
+    { title: '대상', render: (_, r) => (r.target === 'material_lot' ? '원자재 LOT' : word('production_order')) },
     { title: '대상 번호', dataIndex: 'target_no' },
     { title: '품목', dataIndex: 'target_description' },
     { title: '결과', render: (_, r) => <ResultTag result={r.result} /> },
@@ -114,11 +115,11 @@ export function InspectionsPage() {
       )}
       {required.length > 0 && (
         <Typography.Text type="secondary">
-          [가정] {required.map((t) => t.name).join(', ')}의 가장 최근 결과가 모두 합격인 제작 건만 출하 완료를 넣을 수
+          [가정] {required.map((t) => t.name).join(', ')}의 가장 최근 결과가 모두 합격인 {word('production_order')}만 출하 완료를 넣을 수
           있습니다. 재검사는 새로 등록합니다(수정·삭제 없음).
         </Typography.Text>
       )}
-      <Card size="small" title={`출하가 막혀 있는 제작 건 ${blocked.data?.length ?? 0}건`}>
+      <Card size="small" title={`출하가 막혀 있는 ${word('production_order')} ${blocked.data?.length ?? 0}건`}>
         {blocked.isError && <Alert type="error" showIcon title={errorMessage(blocked.error)} />}
         <Table<BlockedOrder>
           rowKey="order_no"
@@ -126,7 +127,7 @@ export function InspectionsPage() {
           pagination={false}
           loading={blocked.isFetching}
           dataSource={blocked.data}
-          locale={{ emptyText: '검사를 받았는데 출하가 막혀 있는 제작 건이 없습니다.' }}
+          locale={{ emptyText: `검사를 받았는데 출하가 막혀 있는 ${word('production_order')}이 없습니다.` }}
           columns={[
             { title: '수주번호', dataIndex: 'order_no' },
             { title: '제품', dataIndex: 'product_name' },
@@ -223,7 +224,7 @@ export function InspectionsPage() {
             <Select
               options={types.map((t) => ({
                 value: t.code,
-                label: `${t.name} (${t.target === 'material_lot' ? '원자재 LOT' : '제작 건'}${t.required_for_shipment ? ', 출하 필수' : ''})`,
+                label: `${t.name} (${t.target === 'material_lot' ? '원자재 LOT' : word('production_order')}${t.required_for_shipment ? ', 출하 필수' : ''})`,
               }))}
             />
           </Form.Item>

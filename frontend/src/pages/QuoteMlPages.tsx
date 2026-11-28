@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import { QuoteAccuracyTab, QuoteHistoryTab } from './QuoteHistoryTabs'
 import type { MlContribution, MlInputImportance, MlModelInfo, MlPrediction, MlPredictionList } from '../api/types'
+import { word } from '../auth/companyWords'
 
 function won(value: string | null): string {
   return value === null ? '-' : `${Number(value).toLocaleString('ko-KR')}원`
@@ -90,7 +91,7 @@ export function QuoteMlPage() {
       {predictions.isError && <Alert type="error" showIcon title={errorMessage(predictions.error)} />}
       {model.data && <ModelNotice model={model.data} />}
       <Typography.Text type="secondary">
-        [가정] 도면 값(내경·높이·두께·용량·재질 등)에서 원가를 예측하는 구조를 보이는 화면입니다. 견적서에는 규칙 원가가 들어가며 이 예측값은 쓰이지
+        [가정] 도면 값({word('ml_input_examples')} 등)에서 원가를 예측하는 구조를 보이는 화면입니다. 견적서에는 규칙 원가가 들어가며 이 예측값은 쓰이지
         않습니다. 값이 없는 입력은 0으로 넣지 않고 "없음"으로 넣습니다.
       </Typography.Text>
       {model.data && <ModelCard model={model.data} />}

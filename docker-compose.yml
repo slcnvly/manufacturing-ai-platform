@@ -194,7 +194,7 @@ services:
         condition: service_completed_successfully
 
   plc-sim:
-    # 가상 레이저 커팅기(OPC-UA 서버, 고정 시드). 가상 데이터 환경에서만 뜬다(실제 환경이면 종료).
+    # 가상 설비(OPC-UA 서버, 고정 시드). 가상 데이터 환경에서만 뜬다(실제 환경이면 종료).
     profiles: ["iot"]
     build: *backend-build
     image: manufacturing-ai-platform-backend
@@ -205,7 +205,8 @@ services:
       PLC_SIM_DATA_KIND: ${DATA_KIND:?DATA_KIND is required (synthetic/real)}
       PLC_SIM_SEED: ${PLC_SIM_SEED:-20261122}
       PLC_SIM_TICK_SECONDS: ${PLC_SIM_TICK_SECONDS:-1}
-      PLC_SIM_EQUIPMENT: ${IOT_EQUIPMENT_CODES:-LASER-01}
+      # 가상 설비 코드는 회사별 값이다(deploy/<회사>/synthetic.env의 IOT_EQUIPMENT_CODES). 공통 기본값 없음
+      PLC_SIM_EQUIPMENT: ${IOT_EQUIPMENT_CODES:-}
     volumes:
       - ./backend:/app
 
@@ -220,7 +221,7 @@ services:
     environment:
       OPCUA_URL: ${OPCUA_URL:-opc.tcp://plc-sim:4840/plc/}
       OPCUA_NAMESPACE_URI: ${OPCUA_NAMESPACE_URI:-urn:manufacturing-ai-platform:plc-simulator}
-      EDGE_EQUIPMENT_CODES: ${IOT_EQUIPMENT_CODES:-LASER-01}
+      EDGE_EQUIPMENT_CODES: ${IOT_EQUIPMENT_CODES:-}
       EDGE_TOPIC_PREFIX: ${IOT_TOPIC_PREFIX:-${COMPANY}}
       # 이 구성의 설비는 시뮬레이터이므로 메시지에 가상 표시를 붙인다(실제 설비를 붙일 때 real로 바꾼다).
       EDGE_DATA_KIND: ${EDGE_DATA_KIND:-synthetic}

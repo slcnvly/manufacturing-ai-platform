@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { WorkCondition, WorkConditionList, WorkConditionOutlier } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const DECIMAL = /^\d+(\.\d{1,4})?$/
@@ -107,7 +108,7 @@ export function WorkConditionsPage() {
   const data = list.data
   const columns: TableColumnsType<WorkCondition> = [
     { title: '공정', render: (_, r) => (r.process_known ? r.process_name : <Tag color="red">{r.process_name}</Tag>) },
-    { title: '제품 모델', render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
+    { title: word('product_model'), render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
     { title: '조건', dataIndex: 'item_name' },
     { title: '표준', align: 'right', render: (_, r) => `${r.standard_value} ${r.unit ?? ''}` },
     { title: '실제 값 출처', render: (_, r) => `${r.basis_label}${r.equipment_code ? ` (${r.equipment_code})` : ''}` },
@@ -227,7 +228,7 @@ export function WorkConditionsPage() {
           <Form.Item label="공정" name="process_code" rules={[{ required: true }]}>
             <Select options={(data?.processes ?? []).map((p) => ({ value: p.code, label: p.name }))} />
           </Form.Item>
-          <Form.Item label="제품 모델" name="model_code" extra="비워 두면 모든 제품에 공통인 조건입니다." rules={[{ max: 50 }]}>
+          <Form.Item label={word('product_model')} name="model_code" extra="비워 두면 모든 제품에 공통인 조건입니다." rules={[{ max: 50 }]}>
             <Input autoComplete="off" placeholder="공통" />
           </Form.Item>
           <Form.Item label="조건 이름" name="item_name" rules={[{ required: true, whitespace: true, max: 100 }]}>

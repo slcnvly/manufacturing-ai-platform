@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { OrderCandidate, OrderProgress, ProductionOrderOut } from '../api/types'
+import { word } from '../auth/companyWords'
 
 interface RegisterForm {
   order_no: string
@@ -42,7 +43,7 @@ export function RegisterOrderButton() {
         },
       }),
     onSuccess: (order) => {
-      message.success(`제작 건을 등록했습니다. 수주번호 ${order.order_no}`)
+      message.success(`${word('production_order')}을 등록했습니다. 수주번호 ${order.order_no}`)
       setOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['prc'] })
     },
@@ -50,11 +51,11 @@ export function RegisterOrderButton() {
   return (
     <>
       <Button type="primary" onClick={() => setOpen(true)}>
-        제작 건 등록
+        {word('production_order')} 등록
       </Button>
       <Modal
         open={open}
-        title="제작 건 등록 (확정 수주에서)"
+        title={`${word('production_order')} 등록 (확정 수주에서)`}
         footer={null}
         onCancel={() => setOpen(false)}
         destroyOnHidden
@@ -69,7 +70,7 @@ export function RegisterOrderButton() {
             label="수주번호"
             name="order_no"
             rules={[{ required: true, message: '수주를 고르세요.' }]}
-            extra="[가정] 수주 1건에 제작 1건. 아직 제작 건이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다."
+            extra={`[가정] 수주 1건에 제작 1건. 아직 ${word('production_order')}이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`}
           >
             <Select
               showSearch
@@ -80,7 +81,7 @@ export function RegisterOrderButton() {
                 value: c.order_no,
                 label: `${c.order_no} ${c.customer_name} ${c.first_item_name}${c.line_count > 1 ? ` 외 ${c.line_count - 1}건` : ''} (수주일 ${c.order_date}, 납기 ${c.due_date ?? '없음'})`,
               }))}
-              notFoundContent="제작 건을 만들 확정 수주가 없습니다."
+              notFoundContent={`${word('production_order')}을 만들 확정 수주가 없습니다.`}
             />
           </Form.Item>
           <Form.Item

@@ -39,6 +39,7 @@ from app.baseline_import import (
     record_revalidation_errors,
     validate_workbook,
 )
+from app.company import profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -58,7 +59,28 @@ from app.permissions import PRICE_HIDDEN_TEXT, can_view_prices, require_permissi
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/hub", tags=["hub"])
+FORM_NOT_FOUND_DETAIL = "Not Found"
+
+
+# 양식 → 그 양식의 회사 조건 검사(양식마다 하나). 자동 테스트가 검사 함수를 가리킬 때도 쓴다.
+IMPORT_FORM_GUARDS: dict[str, Callable[[Settings], None]] = {}
+
+
+def require_import_form(form: str) -> Callable[[Settings], None]:
+    """이 회사의 양식이 아니면 404(회사 프로필의 import_forms). 다른 회사의 양식은 열지 않는다."""
+    if form not in IMPORT_FORM_GUARDS:
+
+        def check(settings: Annotated[Settings, Depends(get_settings)]) -> None:
+            if form not in profile_for(settings).import_forms:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, FORM_NOT_FOUND_DETAIL)
+
+        IMPORT_FORM_GUARDS[form] = check
+    return IMPORT_FORM_GUARDS[form]
+
+
+router = APIRouter(
+    prefix="/hub", tags=["hub"], dependencies=[Depends(require_import_form("baseline"))]
+)
 
 MAX_PAGE_SIZE = 200
 MULTIPART_OVERHEAD_BYTES = 64 * 1024

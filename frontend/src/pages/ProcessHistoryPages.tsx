@@ -7,16 +7,17 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { ProcessAnalysis, ProcessHistory, ProcessStat } from '../api/types'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
-const MATCHED: Record<ProcessHistory['matched_by'], string> = {
-  order: '수주번호',
-  work_order: '작업지시번호',
-  product_lot: '제품 LOT 번호',
-  shipment: '출하번호',
-  material_lot: '원자재 LOT 번호(이 LOT을 쓴 제작 건)',
+const MATCHED: Record<ProcessHistory['matched_by'], () => string> = {
+  order: () => '수주번호',
+  work_order: () => '작업지시번호',
+  product_lot: () => '제품 LOT 번호',
+  shipment: () => '출하번호',
+  material_lot: () => `원자재 LOT 번호(이 LOT을 쓴 ${word('production_order')})`,
 }
 const STATE = { not_started: '시작 전', in_progress: '진행 중', completed: '완료' } as const
 
@@ -52,7 +53,7 @@ export function ProcessHistoryPage() {
         style={{ maxWidth: 520 }}
         onSearch={(value) => setKey(value.trim())}
       />
-      {key === '' && <Empty description="번호를 넣고 Enter를 누르세요. 원자재 LOT 번호를 넣으면 그 LOT을 쓴 제작 건이 모두 나옵니다." />}
+      {key === '' && <Empty description={`번호를 넣고 Enter를 누르세요. 원자재 LOT 번호를 넣으면 그 LOT을 쓴 ${word('production_order')}이 모두 나옵니다.`} />}
       {notFound && <Alert type="warning" showIcon title="일치하는 번호가 없습니다(번호 전체를 정확히 넣어야 합니다)." />}
       {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
       {history.isFetching && <Spin />}
@@ -62,7 +63,7 @@ export function ProcessHistoryPage() {
             <Alert type="warning" showIcon title="가상 데이터" description="이 공정 이력은 가상 데이터이며 실제 생산 실적이 아닙니다." />
           )}
           <Typography.Text>
-            {MATCHED[data.matched_by]}로 찾음 · 제작 건 {data.orders.length}건{data.truncated ? ' (50건까지만 표시)' : ''}
+            {MATCHED[data.matched_by]()}로 찾음 · {word('production_order')} {data.orders.length}건{data.truncated ? ' (50건까지만 표시)' : ''}
           </Typography.Text>
           {data.orders.map((item) => (
             <Card

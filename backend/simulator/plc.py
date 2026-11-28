@@ -159,9 +159,16 @@ async def run() -> None:
     # 가상 설비 데이터가 실제 데이터 환경에 섞이지 않게 한다.
     if os.environ.get("PLC_SIM_DATA_KIND", "synthetic") != "synthetic":
         raise SystemExit("가상 PLC는 가상 데이터 환경(DATA_KIND=synthetic)에서만 실행합니다.")
+    # 설비 코드는 회사별 값이다(deploy/<회사>/synthetic.env의 IOT_EQUIPMENT_CODES).
+    # 공통 기본값은 없다.
+    equipment_code = os.environ.get("PLC_SIM_EQUIPMENT", "").strip()
+    if not equipment_code:
+        raise SystemExit(
+            "PLC_SIM_EQUIPMENT(가상 설비 코드)가 없습니다. 회사별 deploy 값에 넣습니다."
+        )
     simulator = PlcSimulator(
         seed=int(os.environ.get("PLC_SIM_SEED", "20261122")),
-        equipment_code=os.environ.get("PLC_SIM_EQUIPMENT", "LASER-01"),
+        equipment_code=equipment_code,
         port=int(os.environ.get("PLC_SIM_PORT", "4840")),
     )
     interval = float(os.environ.get("PLC_SIM_TICK_SECONDS", "1"))

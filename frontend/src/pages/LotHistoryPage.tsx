@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 function dateTime(value: string | null): string {
@@ -127,7 +128,7 @@ export function LotHistoryPage() {
           </Card>
           <Card size="small" title="영향 범위(이 LOT을 쓴 곳)">
             <Flex gap={32} wrap>
-              <Statistic title="제작 건" value={data.impact.order_count} suffix="건" />
+              <Statistic title={word('production_order')} value={data.impact.order_count} suffix="건" />
               <Statistic title="출하 완료" value={data.impact.shipped_count} suffix="건" />
               <Statistic title="출하 전" value={data.impact.not_shipped_count} suffix="건" />
               <Statistic title="고객사" value={data.impact.customer_count} suffix="곳" />
@@ -150,7 +151,7 @@ export function LotHistoryPage() {
               ]}
             />
           </Card>
-          <Card size="small" title="사용한 제작 건과 출하">
+          <Card size="small" title={`사용한 ${word('production_order')}과 출하`}>
             <Table<LotUsedOrder>
               rowKey="order_no"
               size="small"
@@ -158,7 +159,7 @@ export function LotHistoryPage() {
               scroll={{ x: 'max-content' }}
               dataSource={data.orders}
               columns={ORDER_COLUMNS}
-              locale={{ emptyText: '이 LOT을 쓴 제작 건이 없습니다.' }}
+              locale={{ emptyText: `이 LOT을 쓴 ${word('production_order')}이 없습니다.` }}
             />
           </Card>
         </>
