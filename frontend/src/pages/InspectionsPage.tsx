@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
-import { word } from '../auth/companyWords'
+import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -122,7 +122,7 @@ export function InspectionsPage() {
       <Card size="small" title={`출하가 막혀 있는 ${word('production_order')} ${blocked.data?.length ?? 0}건`}>
         {blocked.isError && <Alert type="error" showIcon title={errorMessage(blocked.error)} />}
         <Table<BlockedOrder>
-          rowKey="order_no"
+          rowKey={orderRowKey}
           size="small"
           pagination={false}
           loading={blocked.isFetching}
@@ -130,6 +130,10 @@ export function InspectionsPage() {
           locale={{ emptyText: `검사를 받았는데 출하가 막혀 있는 ${word('production_order')}이 없습니다.` }}
           columns={[
             { title: '수주번호', dataIndex: 'order_no' },
+            // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다
+            ...(manyWorkOrders()
+              ? [{ title: '작업지시', render: (_: unknown, r: BlockedOrder) => r.work_order_no ?? '없음' }]
+              : []),
             { title: '제품', dataIndex: 'product_name' },
             { title: '고객사', dataIndex: 'customer_name' },
             { title: '납기', render: (_, r) => r.due_date ?? '없음' },

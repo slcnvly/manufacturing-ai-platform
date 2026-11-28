@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Subquery, func, select
 from sqlalchemy.orm import Session
 
 from app.company import InspectionType
@@ -122,6 +122,33 @@ def orders_using_lot(db: Session, lot_id: int) -> list[UsedOrder]:
         .order_by(ProductionOrder.order_no, Shipment.id)
     ).all()
     return [UsedOrder(*row) for row in rows]
+
+
+def order_target_no(many_work_orders: bool, order_no: str, work_order_no: str | None) -> str:
+    """만드는 일 한 건을 가리키는 번호(검사 대상 등).
+
+    수주 1건 = 1건인 회사는 수주번호 그대로다. 수주 1건에 여러 건을 만드는 회사는 수주번호만으로는
+    구분되지 않으므로 작업지시번호(없으면 수주번호)를 쓴다.
+    """
+    return (work_order_no or order_no) if many_work_orders else order_no
+
+
+def completed_shipments() -> Subquery:
+    """만드는 일 한 건의 출하 완료 시각(열: production_order_id, shipped_at).
+
+    [가정] 그 건에 등록된 출하(제품 LOT)가 모두 출하 완료일 때만 완료로 보고, 시각은 가장 늦은
+    출하 완료 시각이다. 출하가 1건이면 그 출하의 완료 시각 그대로다(수주 1건 = 출하 1건인 회사).
+    출하 예정만 등록된 LOT이 하나라도 남아 있으면 그 건은 아직 출하 전이다.
+    """
+    return (
+        select(
+            Shipment.production_order_id,
+            func.max(Shipment.shipped_at).label("shipped_at"),
+        )
+        .group_by(Shipment.production_order_id)
+        .having(func.bool_and(Shipment.shipped_at.is_not(None)))
+        .subquery()
+    )
 
 
 @dataclass(frozen=True)

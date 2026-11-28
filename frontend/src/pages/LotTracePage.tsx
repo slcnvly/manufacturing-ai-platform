@@ -13,6 +13,7 @@ import { DataSourceTag } from '../components/DataSourceTag'
 const MATCHED: Record<LotTrace['matched_by'], string> = {
   product_lot: '제품 LOT 번호',
   shipment: '출하번호',
+  work_order: '작업지시번호',
   order: '수주번호',
 }
 

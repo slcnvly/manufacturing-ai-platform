@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DeliveryRiskRow, DeliveryRisks } from '../api/types'
-import { finalStageLabel, word } from '../auth/companyWords'
+import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 
 const COLUMNS: TableColumnsType<DeliveryRiskRow> = [
   { title: '수주번호', dataIndex: 'order_no' },
@@ -70,10 +70,15 @@ export function DecisionSupportPage() {
             </Flex>
           </Card>
           <Table<DeliveryRiskRow>
-            rowKey="order_no"
+            rowKey={orderRowKey}
             size="small"
             dataSource={data.rows}
-            columns={COLUMNS}
+            columns={
+              // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다
+              manyWorkOrders()
+                ? [COLUMNS[0], { title: '작업지시', render: (_, r) => r.work_order_no ?? '없음' }, ...COLUMNS.slice(1)]
+                : COLUMNS
+            }
             pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `총 ${total}건` }}
             scroll={{ x: 'max-content' }}
             locale={{ emptyText: '납기 위험이 있는 미출하 건이 없습니다.' }}

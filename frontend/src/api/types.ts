@@ -22,6 +22,9 @@ export interface Me {
   final_stage_label: string
   undecided_label: string
   import_forms: string[]
+  // 추적 구조(회사 프로필): 수주 1건에 만드는 일이 여러 건인가, 한 건에 제품 LOT이 여러 개인가
+  many_work_orders: boolean
+  many_lots: boolean
 }
 
 // GET /auth/environment (로그인 전에도 받는다)
@@ -851,6 +854,8 @@ export interface Shipment {
   product_name: string
   customer_name: string
   due_date: string | null
+  // 이 제품 LOT의 수량(없으면 null). 수량 값은 글자(소수 정밀도 유지)
+  quantity: string | null
   planned_ship_date: string | null
   shipped_at: string | null
   // 납기 준수. 출하 전이거나 납기일이 없으면 null
@@ -1091,6 +1096,8 @@ export interface AgentScope {
 // AGT-03 의사결정 지원 (backend/app/agt_agent.py /agt/delivery-risks)
 export interface DeliveryRiskRow {
   order_no: string
+  // 수주 1건에 만드는 일이 여러 건인 회사만 온다
+  work_order_no?: string | null
   product_name: string
   customer_name: string
   due_date: string
@@ -1358,6 +1365,7 @@ export interface ProductionStatus {
   }[]
   open_orders: {
     order_no: string
+    work_order_no: string | null
     product_name: string
     customer_name: string
     due_date: string | null
@@ -1405,7 +1413,9 @@ export interface ShippingStatus {
   no_due_date_unshipped_count: number
   monthly: { month: string; shipped_count: number; on_time_count: number; late_count: number }[]
   pending: {
+    order_id: number
     order_no: string
+    work_order_no: string | null
     product_name: string
     customer_name: string
     due_date: string
@@ -1497,6 +1507,7 @@ export interface InspectionPage extends Page<InspectionRecord> {
 
 export interface BlockedOrder {
   order_no: string
+  work_order_no: string | null
   product_name: string
   customer_name: string
   due_date: string | null
@@ -1507,7 +1518,7 @@ export interface BlockedOrder {
 // SHP-02 LOT추적관리 (backend/app/shp_lot_trace.py)
 export interface LotTrace {
   data_kind: DataKind
-  matched_by: 'product_lot' | 'shipment' | 'order'
+  matched_by: 'product_lot' | 'shipment' | 'work_order' | 'order'
   order: {
     order_no: string
     work_order_no: string | null
@@ -1586,6 +1597,8 @@ export interface OrderProgress {
   done_count: number
   process_count: number
   current_process_name: string | null
+  // 이 건으로 만들 수량(없으면 null). 수량 값은 글자(소수 정밀도 유지)
+  planned_quantity: string | null
   data_source: DataKind
 }
 
@@ -1634,6 +1647,7 @@ export interface OrderProcesses {
 export interface ShippableOrder {
   id: number
   order_no: string
+  work_order_no: string | null
   product_name: string
   customer_name: string
   due_date: string | null

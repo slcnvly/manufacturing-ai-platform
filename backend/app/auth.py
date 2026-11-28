@@ -73,6 +73,9 @@ class MeResponse(BaseModel):
     # 화면에서 마지막 단계를 부르는 짧은 말(열 이름·꼬리표). 프로필에 없으면 마지막 공정 이름
     final_stage_label: str
     undecided_label: str
+    # 추적 구조(회사 프로필): 수주 1건에 만드는 일이 여러 건인가, 한 건에 제품 LOT이 여러 개인가
+    many_work_orders: bool
+    many_lots: bool
     # 이 회사가 쓰는 양식 가져오기(HUB-01 탭). 없는 양식은 탭을 숨긴다(API도 404).
     import_forms: list[str]
 
@@ -94,6 +97,8 @@ def _me(user: User, settings: Settings) -> MeResponse:
         final_process_name=final_process_name(profile),
         final_stage_label=final_stage_label(profile),
         undecided_label=undecided_label(profile),
+        many_work_orders=profile.work_orders_per_order == "many",
+        many_lots=profile.lots_per_work_order == "many",
         import_forms=sorted(profile.import_forms),
     )
 

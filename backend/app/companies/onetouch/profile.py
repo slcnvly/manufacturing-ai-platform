@@ -132,6 +132,10 @@ PROFILE = CompanyProfile(
     # 목록에 없는 공정코드는 "대응 없음"(빠진 입력값)으로 표시된다.
     form_process_map={process.code: process.code for process in STANDARD_PROCESSES},
     packing_process_code=FINAL_PROCESS_CODE,
+    # 추적 구조 [가정, 사용자 결정 2026-11-29]: 수주 1건에 작업지시 여러 건, 작업지시 1건에 제품 LOT
+    # 여러 개(양산형). 근거: 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)". PM 질문 6번.
+    work_orders_per_order="many",
+    lots_per_work_order="many",
     inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
     product_families=PRODUCT_FAMILIES,

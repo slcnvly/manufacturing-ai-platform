@@ -46,6 +46,8 @@ class ProcessWip(BaseModel):
 
 class OpenOrder(BaseModel):
     order_no: str
+    # 수주 1건에 만드는 일이 여러 건일 수 있어 작업지시번호를 함께 준다
+    work_order_no: str | None
     product_name: str
     customer_name: str
     due_date: date | None
@@ -123,6 +125,7 @@ def get_production_status(_: Reader, db: Db, settings: AppSettings) -> Productio
         open_orders.append(
             OpenOrder(
                 order_no=order.order_no,
+                work_order_no=order.work_order_no,
                 product_name=order.product_name,
                 customer_name=customer_name,
                 due_date=order.due_date,

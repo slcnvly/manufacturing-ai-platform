@@ -69,6 +69,25 @@ def test_scenario_uses_only_profile_processes_and_inspections(code: str) -> None
 
 
 @pytest.mark.parametrize("code", _scenario_companies())
+def test_scenario_tracking_shape_matches_profile(code: str) -> None:
+    """PRC-01·SHP-01: 시나리오의 추적 구조(수주 → 작업지시 → 제품 LOT)는 회사 프로필과 같다."""
+    profile = load_profile(code)
+    scenario = _scenario(code)
+    data = _data(code)
+    rows_per_order = len(data.orders) / len({o.order_no for o in data.orders})
+    extra_lots = sum(len(o.more_shipments) for o in data.orders)
+    if profile.work_orders_per_order == "one":
+        assert scenario.work_orders_max == 1 and rows_per_order == 1
+        assert all(o.work_order_seq == 1 for o in data.orders)
+    else:
+        assert scenario.work_orders_max > 1 and rows_per_order > 1
+    if profile.lots_per_work_order == "one":
+        assert scenario.lots_max == 1 and extra_lots == 0
+    else:
+        assert scenario.lots_max > 1 and extra_lots > 0
+
+
+@pytest.mark.parametrize("code", _scenario_companies())
 def test_scenario_is_deterministic_and_has_all_states(code: str) -> None:
     """고정 시드: 같은 입력이면 같은 결과이고, 출하 완료·진행 중 건이 모두 있다 (SHP-01)."""
     data = _data(code)
@@ -92,9 +111,11 @@ def test_scenario_loads_into_database(code: str, test_engine: Engine) -> None:
     with Session(test_engine) as db, db.begin():
         load(db, data, "synthetic")
     assert first
-    assert scalar(test_engine, "SELECT count(*) FROM production_orders") == 40
+    # 수주는 40건. 만드는 일(작업지시)은 수주 1건에 여러 건일 수 있다(양산형 회사)
+    assert scalar(test_engine, "SELECT count(DISTINCT order_no) FROM production_orders") == 40
+    assert scalar(test_engine, "SELECT count(*) FROM production_orders") == len(data.orders)
     assert scalar(test_engine, "SELECT count(*) FROM material_lots") == len(data.lots)
-    shipped = len([o for o in data.orders if o.shipment_no])
+    shipped = sum(1 + len(o.more_shipments) for o in data.orders if o.shipment_no)
     assert scalar(test_engine, "SELECT count(*) FROM shipments") == shipped
     not_synthetic = "SELECT count(*) FROM material_lots WHERE data_source <> 'synthetic'"
     assert scalar(test_engine, not_synthetic) == 0

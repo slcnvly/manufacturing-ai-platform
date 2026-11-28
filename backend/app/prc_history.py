@@ -63,13 +63,19 @@ class ProcessHistoryOut(BaseModel):
 
 
 def _find(db: Session, key: str) -> tuple[str, list[ProductionOrder]]:
-    for matched_by, column in (
-        ("order", ProductionOrder.order_no),
-        ("work_order", ProductionOrder.work_order_no),
-    ):
-        order = db.scalars(select(ProductionOrder).where(column == key)).one_or_none()
-        if order is not None:
-            return matched_by, [order]
+    # 수주번호: 수주 1건에 만드는 일이 여러 건이면 모두 보여 준다(순번 순)
+    by_order = db.scalars(
+        select(ProductionOrder)
+        .where(ProductionOrder.order_no == key)
+        .order_by(ProductionOrder.work_order_seq)
+    ).all()
+    if by_order:
+        return "order", list(by_order)
+    order = db.scalars(
+        select(ProductionOrder).where(ProductionOrder.work_order_no == key)
+    ).one_or_none()
+    if order is not None:
+        return "work_order", [order]
     for matched_by, column in (
         ("product_lot", Shipment.product_lot_no),
         ("shipment", Shipment.shipment_no),

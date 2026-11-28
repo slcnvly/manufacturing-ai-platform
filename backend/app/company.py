@@ -156,6 +156,9 @@ NOTIFICATION_RULE_CODES: tuple[str, ...] = (
 )
 
 
+# 추적 구조의 건수(회사 프로필의 work_orders_per_order, lots_per_work_order)
+TrackingCount = Literal["one", "many"]
+
 # 규칙 원가의 구조(QTE-03). process_hours = 자재 + 공정 표준 공수 임률 + 외주 + 간접비율,
 # quote_structure = 견적서 구조(본체·제어반·옵션·운반·설치·관리비·이윤).
 CostStructure = Literal["process_hours", "quote_structure"]
@@ -231,6 +234,10 @@ class CompanyProfile:
     data_quality_targets: tuple[DataQualityTarget, ...] = ()
     # 도면 정의(읽는 항목·표 라벨·글자 규칙·Vision 지시문). 없으면 도면에서 읽는 항목이 없다.
     drawing: DrawingSpec = NO_DRAWING_SPEC
+    # 추적 구조. "one" = 수주 1건에 만드는 일(작업지시) 1건 / 만드는 일 1건에 출하(제품 LOT) 1개.
+    # "many" = 여러 건·여러 개(양산형). "one"은 "many"의 특수한 경우다(순번 1, LOT 1개).
+    work_orders_per_order: TrackingCount = "one"
+    lots_per_work_order: TrackingCount = "one"
 
 
 def drawing_spec(settings: "Settings") -> DrawingSpec:

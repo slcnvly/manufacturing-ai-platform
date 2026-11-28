@@ -1407,21 +1407,32 @@ class IotRejectedMessage(Base):
 
 
 class ProductionOrder(Base):
-    """제작 건(수주 1건 = 제작 1건). 추적의 중심 (PRC-01, SHP-01, KPI-01).
+    """만드는 일 한 건(줄 하나 = 작업지시 하나). 추적의 중심 (PRC-01, SHP-01, KPI-01).
 
     order_no는 수주번호다. 엑셀로 올린 수주(sales_orders)와는 order_no로 이어진다(강제하지 않음).
+    수주 1건에 줄이 여러 개일 수 있다(work_order_seq = 그 수주 안의 순번, 1부터). 수주 1건에 1건만
+    만드는 회사는 늘 순번 1만 쓴다(회사 프로필의 work_orders_per_order).
     order_confirmed_at = 수주 확정 시각, work_order_confirmed_at = 작업지시 확정 시각.
     시각이 비어 있으면 리드타임 계산에서 빠진다(0으로 계산하지 않는다).
+    planned_quantity = 이 작업지시로 만들 수량(없으면 NULL, 단위는 아직 정하지 않았다).
     """
 
     __tablename__ = "production_orders"
     __table_args__ = (
         CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("work_order_seq >= 1", name="work_order_seq_positive"),
+        CheckConstraint(
+            "planned_quantity IS NULL OR planned_quantity > 0", name="planned_quantity_positive"
+        ),
+        UniqueConstraint("order_no", "work_order_seq"),
         Index("ix_production_orders_customer_id", "customer_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    order_no: Mapped[str] = mapped_column(String(50), unique=True)
+    order_no: Mapped[str] = mapped_column(String(50))
+    work_order_seq: Mapped[int] = mapped_column(Integer, server_default="1")
+    # 정밀도·단위·반올림 규칙은 업무 요구사항 확정 후 결정한다(CLAUDE.md). 자릿수 제한 없는 NUMERIC.
+    planned_quantity: Mapped[Decimal | None] = mapped_column(Numeric)
     customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
     model_code: Mapped[str | None] = mapped_column(String(50))
     product_name: Mapped[str] = mapped_column(String(200))
@@ -1538,15 +1549,23 @@ class Inspection(Base):
 
 
 class Shipment(Base):
-    """출하 1건 = 제품 LOT 1개 (SHP-01, SHP-02). shipped_at = 출하 완료 시각(비면 출하 전)."""
+    """출하 1건 = 제품 LOT 1개 (SHP-01, SHP-02). shipped_at = 출하 완료 시각(비면 출하 전).
+
+    만드는 일 한 건에 출하(제품 LOT)가 여러 개일 수 있다(회사 프로필의 lots_per_work_order).
+    quantity = 이 LOT의 수량(없으면 NULL, 단위는 아직 정하지 않았다).
+    """
 
     __tablename__ = "shipments"
-    __table_args__ = (Index("ix_shipments_production_order_id", "production_order_id"),)
+    __table_args__ = (
+        CheckConstraint("quantity IS NULL OR quantity > 0", name="quantity_positive"),
+        Index("ix_shipments_production_order_id", "production_order_id"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     shipment_no: Mapped[str] = mapped_column(String(50), unique=True)
     product_lot_no: Mapped[str] = mapped_column(String(50), unique=True)
     production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
     planned_ship_date: Mapped[date | None] = mapped_column(Date)
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     remarks: Mapped[str | None] = mapped_column(String(500))

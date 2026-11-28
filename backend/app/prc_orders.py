@@ -13,16 +13,18 @@
 """
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import func, or_, select
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.company import profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Item, ProductionOrder, SalesOrder
@@ -45,9 +47,12 @@ No = Annotated[
 ]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+# 수량: 0보다 큰 수. 자릿수·단위는 아직 정하지 않았다(업무 요구사항 확정 뒤)
+Quantity = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=6)]
 
 SALES_ORDER_NOT_FOUND_DETAIL = "확정된 수주에 없는 수주번호입니다."
 ALREADY_EXISTS_DETAIL = "이 수주번호의 제작 건이 이미 있습니다."
+SEQ_FAILED_DETAIL = "순번을 부여하지 못했습니다. 다시 시도해 주세요."
 ORDER_NOT_FOUND_DETAIL = "제작 건을 찾을 수 없습니다."
 FUTURE_DETAIL = "지금보다 뒤의 시각은 넣을 수 없습니다."
 BEFORE_ORDER_DETAIL = "작업지시 확정 시각은 수주 확정 시각보다 앞설 수 없습니다."
@@ -77,6 +82,8 @@ class OrderCreate(BaseModel):
     # 비우면 첫 라인의 품목 이름(라인이 여럿이면 " 외 n건")
     product_name: Name | None = None
     remarks: Remarks | None = None
+    # 이 건으로 만들 수량(없으면 비운다). 수주 1건에 여러 건을 만드는 회사가 쓴다
+    planned_quantity: Quantity | None = None
 
 
 class WorkOrderConfirm(BaseModel):
@@ -89,6 +96,9 @@ class WorkOrderConfirm(BaseModel):
 class OrderOut(BaseModel):
     id: int
     order_no: str
+    # 그 수주 안의 순번(1부터). 수주 1건에 1건만 만드는 회사는 늘 1이다
+    work_order_seq: int
+    planned_quantity: Decimal | None
     customer_name: str
     product_name: str
     drawing_no: str | None
@@ -108,6 +118,8 @@ def _out(db: Session, order: ProductionOrder) -> OrderOut:
     return OrderOut(
         id=order.id,
         order_no=order.order_no,
+        work_order_seq=order.work_order_seq,
+        planned_quantity=order.planned_quantity,
         customer_name=customer_name or "",
         product_name=order.product_name,
         drawing_no=order.drawing_no,
@@ -126,7 +138,7 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _snapshot(order: ProductionOrder) -> dict[str, Any]:
-    return {
+    snapshot: dict[str, Any] = {
         "id": order.id,
         "order_no": order.order_no,
         "customer_id": order.customer_id,
@@ -136,16 +148,29 @@ def _snapshot(order: ProductionOrder) -> dict[str, Any]:
         "work_order_no": order.work_order_no,
         "work_order_confirmed_at": _iso(order.work_order_confirmed_at),
     }
+    # 순번·수량은 쓰는 경우에만 남긴다(수주 1건 = 1건인 회사의 기록 모양은 그대로)
+    if order.work_order_seq != 1:
+        snapshot["work_order_seq"] = order.work_order_seq
+    if order.planned_quantity is not None:
+        snapshot["planned_quantity"] = str(order.planned_quantity)
+    return snapshot
 
 
 @router.get("/order-candidates")
 def list_order_candidates(
     _: Reader,
     db: Db,
+    settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[OrderCandidate]:
-    """제작 건을 만들 수 있는 수주(최근 수주일자 먼저, 최대 50건). q는 수주번호·고객사의 일부."""
+    """제작 건을 만들 수 있는 수주(최근 수주일자 먼저, 최대 50건). q는 수주번호·고객사의 일부.
+
+    수주 1건에 1건만 만드는 회사는 아직 만들지 않은 수주만, 여러 건을 만드는 회사는 모든 수주를
+    준다.
+    """
     existing = select(ProductionOrder.order_no)
+    if profile_for(settings).work_orders_per_order == "many":
+        existing = existing.where(false())
     first_line = func.min(SalesOrder.line_no)
     statement = (
         select(
@@ -209,23 +234,44 @@ def create_order(
     first, first_item = lines[0]
     default_name = first_item if len(lines) == 1 else f"{first_item} 외 {len(lines) - 1}건"
     due_dates = [line.due_date for line, _name in lines if line.due_date is not None]
-    order = ProductionOrder(
-        order_no=body.order_no,
-        customer_id=first.customer_id,
-        product_name=body.product_name or default_name[:200],
-        drawing_no=next((line.drawing_no for line, _n in lines if line.drawing_no), None),
-        quote_no=next((line.quote_no for line, _n in lines if line.quote_no), None),
-        order_confirmed_at=body.order_confirmed_at,
-        due_date=min(due_dates) if due_dates else None,
-        remarks=body.remarks or None,
-        data_source=settings.data_kind,
-    )
-    try:
-        with db.begin_nested():
-            db.add(order)
-            db.flush()
-    except IntegrityError:
-        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_EXISTS_DETAIL) from None
+    many = profile_for(settings).work_orders_per_order == "many"
+    order: ProductionOrder | None = None
+    # 수주 1건 = 1건인 회사: 순번은 늘 1이고, 이미 있으면 고유 조건에 걸려 409.
+    # 여러 건을 만드는 회사: 그 수주의 다음 순번. 동시에 등록해 순번이 겹치면 다시 고른다.
+    for _attempt in range(NUMBER_TRIES if many else 1):
+        seq = 1
+        if many:
+            last = db.scalar(
+                select(func.max(ProductionOrder.work_order_seq)).where(
+                    ProductionOrder.order_no == body.order_no
+                )
+            )
+            seq = (last or 0) + 1
+        candidate = ProductionOrder(
+            order_no=body.order_no,
+            work_order_seq=seq,
+            planned_quantity=body.planned_quantity,
+            customer_id=first.customer_id,
+            product_name=body.product_name or default_name[:200],
+            drawing_no=next((line.drawing_no for line, _n in lines if line.drawing_no), None),
+            quote_no=next((line.quote_no for line, _n in lines if line.quote_no), None),
+            order_confirmed_at=body.order_confirmed_at,
+            due_date=min(due_dates) if due_dates else None,
+            remarks=body.remarks or None,
+            data_source=settings.data_kind,
+        )
+        try:
+            with db.begin_nested():
+                db.add(candidate)
+                db.flush()
+        except IntegrityError:
+            continue
+        order = candidate
+        break
+    if order is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, SEQ_FAILED_DETAIL if many else ALREADY_EXISTS_DETAIL
+        )
     record_audit(
         db,
         AuditContext.from_request(request),

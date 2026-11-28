@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
-import { word } from '../auth/companyWords'
+import { manyLots, word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -21,6 +21,7 @@ interface ShipmentForm {
   planned_ship_date?: Dayjs | null
   shipped_at?: Dayjs | null
   remarks?: string
+  quantity?: string
 }
 
 function blankToNull(value: string | undefined): string | null {
@@ -82,6 +83,8 @@ export function ShipmentsPage() {
               ...common,
               production_order_id: values.production_order_id,
               product_lot_no: blankToNull(values.product_lot_no),
+              // 수량은 글자 그대로 보낸다(서버가 0보다 큰 수인지 본다)
+              ...(manyLots() ? { quantity: blankToNull(values.quantity) } : {}),
             },
           })
         : apiFetch<Shipment>(`/shp/shipments/${editing.id}`, { method: 'PATCH', body: common })
@@ -97,6 +100,13 @@ export function ShipmentsPage() {
     { title: '출하번호', dataIndex: 'shipment_no' },
     { title: '제품 LOT', dataIndex: 'product_lot_no' },
     { title: '수주번호', dataIndex: 'order_no' },
+    // 한 건에 제품 LOT을 여러 개 내는 회사만 작업지시번호와 LOT 수량을 보인다
+    ...(manyLots()
+      ? [
+          { title: '작업지시', render: (_: unknown, r: Shipment) => r.work_order_no ?? '없음' },
+          { title: '수량', align: 'right' as const, render: (_: unknown, r: Shipment) => r.quantity ?? '-' },
+        ]
+      : []),
     { title: '제품', dataIndex: 'product_name' },
     { title: '고객사', dataIndex: 'customer_name' },
     { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '없음' },
@@ -218,7 +228,11 @@ export function ShipmentsPage() {
                 label={`${word('production_order')}(수주번호)`}
                 name="production_order_id"
                 rules={[{ required: true, message: `${word('production_order')}을 고르세요.` }]}
-                extra={`아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`}
+                extra={
+                  manyLots()
+                    ? `[가정] ${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                    : `아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                }
               >
                 <Select
                   showSearch
@@ -228,7 +242,7 @@ export function ShipmentsPage() {
                   options={(orders.data ?? []).map((o) => ({
                     value: o.id,
                     label:
-                      `${o.order_no} ${o.customer_name} ${o.product_name}` +
+                      `${o.order_no}${manyLots() && o.work_order_no ? ` / ${o.work_order_no}` : ''} ${o.customer_name} ${o.product_name}` +
                       (o.missing_inspections.length > 0 ? ` (미합격: ${o.missing_inspections.join(', ')})` : ''),
                   }))}
                   notFoundContent={`출하를 등록할 ${word('production_order')}이 없습니다.`}
@@ -242,6 +256,16 @@ export function ShipmentsPage() {
               >
                 <Input autoComplete="off" placeholder="자동 부여" />
               </Form.Item>
+              {manyLots() && (
+                <Form.Item
+                  label="수량"
+                  name="quantity"
+                  rules={[{ pattern: /^\d+(\.\d{1,6})?$/, message: '0보다 큰 수를 넣으세요.' }]}
+                  extra="[가정] 이 제품 LOT의 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
+                >
+                  <Input inputMode="decimal" autoComplete="off" />
+                </Form.Item>
+              )}
             </>
           ) : (
             <Form.Item label="출하번호 / 제품 LOT" extra={`출하번호·제품 LOT·${word('production_order')}은 바꿀 수 없습니다(추적 키).`}>

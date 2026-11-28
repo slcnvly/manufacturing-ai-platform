@@ -10,9 +10,19 @@ interface CompanyWords {
   finalStageLabel: string
   undecided: string
   importForms: string[]
+  manyWorkOrders: boolean
+  manyLots: boolean
 }
 
-const EMPTY: CompanyWords = { terms: {}, finalProcessName: '', finalStageLabel: '', undecided: '', importForms: [] }
+const EMPTY: CompanyWords = {
+  terms: {},
+  finalProcessName: '',
+  finalStageLabel: '',
+  undecided: '',
+  importForms: [],
+  manyWorkOrders: false,
+  manyLots: false,
+}
 let current: CompanyWords = EMPTY
 
 export function setCompanyWords(me: Me | null): void {
@@ -25,6 +35,8 @@ export function setCompanyWords(me: Me | null): void {
           finalStageLabel: me.final_stage_label,
           undecided: me.undecided_label,
           importForms: me.import_forms,
+          manyWorkOrders: me.many_work_orders,
+          manyLots: me.many_lots,
         }
 }
 
@@ -45,6 +57,21 @@ export function finalStageLabel(): string {
 
 export function undecidedLabel(): string {
   return current.undecided
+}
+
+// 추적 구조(회사 프로필): 수주 1건에 만드는 일(작업지시)이 여러 건인가
+export function manyWorkOrders(): boolean {
+  return current.manyWorkOrders
+}
+
+// 추적 구조(회사 프로필): 만드는 일 한 건에 제품 LOT(출하)이 여러 개인가
+export function manyLots(): boolean {
+  return current.manyLots
+}
+
+// 목록의 행을 구분하는 키. 수주 1건에 만드는 일이 여러 건일 수 있어 작업지시번호를 붙인다.
+export function orderRowKey(row: { order_no: string; work_order_no?: string | null }): string {
+  return `${row.order_no}|${row.work_order_no ?? ''}`
 }
 
 // 이 회사가 쓰는 양식 가져오기(HUB-01 탭)
