@@ -50,6 +50,8 @@ class Scenario:
     delay_share: float = 0.2
     delay_low: float = 1.3
     delay_high: float = 1.6
+    # 수주 사이의 간격(일). 기본값은 ORDER_SPACING_DAYS
+    order_spacing_days: Decimal = Decimal(ORDER_SPACING_DAYS)
 
 
 @dataclass
@@ -163,7 +165,7 @@ def generate(
     for index in range(count):
         number = index + 1
         confirmed = now - timedelta(
-            days=(count - index) * ORDER_SPACING_DAYS, hours=rng.randrange(8)
+            days=(count - index) * float(scenario.order_spacing_days), hours=rng.randrange(8)
         )
         model_code, product_name = rng.choice(scenario.products)
         order = GenOrder(
