@@ -208,7 +208,9 @@ def truncate_all(test_engine: Engine) -> None:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE kpi_targets, quality_standards, work_standards, system_settings, "
+                "TRUNCATE unit_prices, weight_rates, spec_mappings, member_specs, "
+                "site_drawings, sites, "
+                "kpi_targets, quality_standards, work_standards, system_settings, "
                 "work_conditions, notification_reads, notifications, notification_rules, "
                 "training_exports, rag_embedding_requests, rag_chunks, rag_documents, "
                 "claims, shipments, inspections, process_results, material_usages, "

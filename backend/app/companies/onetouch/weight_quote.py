@@ -8,6 +8,7 @@
                           금액 = 줄 중량 × (kg당 자재원가 + kg당 가공비 + 단가조정)
   개수 줄(볼트 세트·부속)  금액 = 수량 × (개당 자재원가 + 개당 가공비 + 단가조정)
   운반비 줄                금액 = 넣은 금액 그대로(차종·대수는 설명으로만 남긴다)
+  차감 줄                  금액 = −넣은 금액(이미 준 자재처럼 합계에서 빼 주는 줄)
   합계 = 줄 금액의 합(부가세 별도)
 
 값이 없는 항목은 0으로 치지 않는다. 그 줄의 금액과 합계는 None이고 무엇이 빠졌는지를 돌려준다.
@@ -66,8 +67,16 @@ class TransportLine:
 
 
 @dataclass(frozen=True)
+class DeductionLine:
+    """차감 줄: 금액을 빼 주는 줄(이미 준 자재 등). amount는 빼는 크기(양수)다."""
+
+    description: str
+    amount: Decimal | None = None
+
+
+@dataclass(frozen=True)
 class LineResult:
-    kind: str  # member | unit | transport
+    kind: str  # member | unit | transport | deduction
     name: str
     spec_code: str | None = None
     length_mm: Decimal | None = None
@@ -89,6 +98,8 @@ class QuoteResult:
     material_total: Decimal | None
     processing_total: Decimal | None
     transport_total: Decimal | None
+    # 차감 줄의 합(음수 또는 0)
+    deduction_total: Decimal | None
     # 부가세 별도 합계. 빠진 입력값이 하나라도 있으면 None(0이나 일부 합을 돌려주지 않는다)
     total: Decimal | None
     missing_inputs: tuple[str, ...] = field(default_factory=tuple)
@@ -165,6 +176,15 @@ def _transport(line: TransportLine) -> LineResult:
     return LineResult(kind="transport", name=line.description, amount=line.amount)
 
 
+def _deduction(line: DeductionLine) -> LineResult:
+    if line.amount is None:
+        return LineResult(
+            kind="deduction", name=line.description, missing=(f"차감 금액: {line.description}",)
+        )
+    # 합계에서 빠지도록 줄 금액을 음수로 둔다(받은 견적서의 표기와 같다)
+    return LineResult(kind="deduction", name=line.description, amount=-line.amount)
+
+
 def _sum(values: Sequence[Decimal | None]) -> Decimal | None:
     """하나라도 None이면 None(빠진 값을 0으로 더하지 않는다). 줄이 없으면 0."""
     total = Decimal(0)
@@ -180,12 +200,14 @@ def calculate(
     units: Sequence[UnitLine],
     transports: Sequence[TransportLine],
     rates: Mapping[str, SpecRate],
+    deductions: Sequence[DeductionLine] = (),
 ) -> QuoteResult:
-    """중량 단가 견적 한 건. 줄의 순서는 중량 줄 → 개수 줄 → 운반비 줄이다."""
+    """중량 단가 견적 한 건. 줄의 순서는 중량 줄 → 개수 줄 → 운반비 줄 → 차감 줄이다."""
     member_results = [_member(line, rates) for line in members]
     unit_results = [_unit(line) for line in units]
     transport_results = [_transport(line) for line in transports]
-    lines = (*member_results, *unit_results, *transport_results)
+    deduction_results = [_deduction(line) for line in deductions]
+    lines = (*member_results, *unit_results, *transport_results, *deduction_results)
     missing: list[str] = []
     for line in lines:
         for item in line.missing:
@@ -198,6 +220,7 @@ def calculate(
         material_total=_sum([line.material_amount for line in priced]),
         processing_total=_sum([line.processing_amount for line in priced]),
         transport_total=_sum([line.amount for line in transport_results]),
+        deduction_total=_sum([line.amount for line in deduction_results]),
         total=_sum([line.amount for line in lines]),
         missing_inputs=tuple(missing),
     )
