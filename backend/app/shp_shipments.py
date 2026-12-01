@@ -12,10 +12,11 @@
 """
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -46,6 +47,8 @@ LotNo = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^\s]+$")
 ]
 Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+# 수량: 0보다 큰 수. 자릿수·단위는 아직 정하지 않았다(업무 요구사항 확정 뒤)
+Quantity = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=6)]
 
 SHIPMENT_NOT_FOUND_DETAIL = "출하를 찾을 수 없습니다."
 ORDER_NOT_FOUND_DETAIL = "제작 건(수주번호)을 찾을 수 없습니다."
@@ -65,6 +68,8 @@ class ShipmentCreate(BaseModel):
     planned_ship_date: date | None = None
     shipped_at: AwareDatetime | None = None
     remarks: Remarks | None = None
+    # 이 제품 LOT의 수량(없으면 비운다). 한 건에 LOT을 여러 개 내는 회사가 쓴다
+    quantity: Quantity | None = None
 
 
 class ShipmentUpdate(BaseModel):
@@ -87,6 +92,7 @@ class ShipmentOut(BaseModel):
     product_name: str
     customer_name: str
     due_date: date | None
+    quantity: Decimal | None
     planned_ship_date: date | None
     shipped_at: datetime | None
     # 납기 준수(출하 완료일 ≤ 납기일). 출하 전이거나 납기일이 없으면 null
@@ -117,6 +123,7 @@ class OrderOption(BaseModel):
 
     id: int
     order_no: str
+    work_order_no: str | None
     product_name: str
     customer_name: str
     due_date: date | None
@@ -164,6 +171,7 @@ def _out(row: Any) -> ShipmentOut:
         product_name=row.product_name,
         customer_name=row.customer_name,
         due_date=row.due_date,
+        quantity=shipment.quantity,
         planned_ship_date=shipment.planned_ship_date,
         shipped_at=shipment.shipped_at,
         on_time=row.on_time,
@@ -179,6 +187,14 @@ def _one(db: Session, shipment_id: int) -> ShipmentOut:
 
 
 def _snapshot(shipment: Shipment) -> dict[str, Any]:
+    snapshot = _base_snapshot(shipment)
+    # 수량은 쓰는 경우에만 남긴다(수량을 쓰지 않는 회사의 기록 모양은 그대로)
+    if shipment.quantity is not None:
+        snapshot["quantity"] = str(shipment.quantity)
+    return snapshot
+
+
+def _base_snapshot(shipment: Shipment) -> dict[str, Any]:
     return {
         "id": shipment.id,
         "shipment_no": shipment.shipment_no,
@@ -259,30 +275,36 @@ def list_shippable_orders(
     settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[OrderOption]:
-    """아직 출하가 없는 제작 건(수주번호 순, 최대 50건)과 합격하지 않은 필수 검사."""
-    statement = (
-        select(
-            ProductionOrder.id,
-            ProductionOrder.order_no,
-            ProductionOrder.product_name,
-            ProductionOrder.due_date,
-            Customer.customer_name,
-        )
-        .join(Customer, Customer.id == ProductionOrder.customer_id)
-        .outerjoin(Shipment, Shipment.production_order_id == ProductionOrder.id)
-        .where(Shipment.id.is_(None))
-    )
+    """출하를 등록할 수 있는 제작 건(수주번호 순, 최대 50건)과 합격하지 않은 필수 검사.
+
+    한 건에 출하 1건인 회사는 아직 출하가 없는 건만, 제품 LOT을 여러 개 내는 회사는 모든 건을 준다.
+    """
+    statement = select(
+        ProductionOrder.id,
+        ProductionOrder.order_no,
+        ProductionOrder.work_order_no,
+        ProductionOrder.product_name,
+        ProductionOrder.due_date,
+        Customer.customer_name,
+    ).join(Customer, Customer.id == ProductionOrder.customer_id)
+    if profile_for(settings).lots_per_work_order != "many":
+        statement = statement.where(ProductionOrder.id.not_in(select(Shipment.production_order_id)))
     if q and q.strip():
         like = f"%{q.strip()}%"
         statement = statement.where(
             or_(ProductionOrder.order_no.ilike(like), Customer.customer_name.ilike(like))
         )
-    rows = db.execute(statement.order_by(ProductionOrder.order_no).limit(ORDER_OPTION_LIMIT)).all()
+    rows = db.execute(
+        statement.order_by(ProductionOrder.order_no, ProductionOrder.work_order_seq).limit(
+            ORDER_OPTION_LIMIT
+        )
+    ).all()
     required = _required(profile_for(settings))
     return [
         OrderOption(
             id=row.id,
             order_no=row.order_no,
+            work_order_no=row.work_order_no,
             product_name=row.product_name,
             customer_name=row.customer_name,
             due_date=row.due_date,
@@ -303,9 +325,13 @@ def create_shipment(
     ).one_or_none()
     if order is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ORDER_NOT_FOUND_DETAIL)
-    exists = db.scalar(select(Shipment.id).where(Shipment.production_order_id == order.id).limit(1))
-    if exists is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_SHIPMENT_DETAIL)
+    # 한 건에 출하 1건인 회사만 두 번째 출하를 막는다(제품 LOT을 여러 개 내는 회사는 더 등록한다)
+    if profile_for(settings).lots_per_work_order != "many":
+        exists = db.scalar(
+            select(Shipment.id).where(Shipment.production_order_id == order.id).limit(1)
+        )
+        if exists is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_SHIPMENT_DETAIL)
     if body.shipped_at is not None:
         _check_can_ship(db, profile_for(settings), order.id, body.shipped_at)
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
@@ -320,6 +346,7 @@ def create_shipment(
                 db, Shipment.product_lot_no, settings.product_lot_prefix, today, attempt
             ),
             production_order_id=order.id,
+            quantity=body.quantity,
             planned_ship_date=body.planned_ship_date,
             shipped_at=body.shipped_at,
             remarks=body.remarks or None,

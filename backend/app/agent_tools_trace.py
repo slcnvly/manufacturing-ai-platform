@@ -36,7 +36,7 @@ from app.agent_tools import (
     _function,
     fit_rows,
 )
-from app.company import final_process_code, profile_for
+from app.company import final_process_code, final_stage_label, profile_for
 from app.config import Settings, get_settings
 from app.dsh_shipping import shipping_status
 from app.kpi_lead_time import lead_times
@@ -51,7 +51,7 @@ from app.models import (
 )
 from app.permissions import can_view_prices
 from app.shp_claims import claim_analysis, claim_rows
-from app.shp_lot_trace import build_lot_trace
+from app.shp_lot_trace import SeveralWorkOrders, build_lot_trace
 from app.trace import TIME_ZONE, inspection_gaps, lot_history
 
 ROW_LIMIT = 30
@@ -252,7 +252,22 @@ def _trace_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     """제품 LOT·출하번호·수주번호 → 제작 건, 공정, 검사, 원자재 LOT, 클레임, 도면·견적."""
     assert isinstance(args, NumberArgs)
     visible = _price_visible(db, ctx)
-    trace = build_lot_trace(db, _settings(ctx), args.number, visible)
+    try:
+        trace = build_lot_trace(db, _settings(ctx), args.number, visible)
+    except SeveralWorkOrders as several:
+        # 수주번호 하나에 만드는 일이 여러 건: 한 건을 고르지 않고 번호를 좁히라고 알려 준다
+        return ToolOutcome(
+            status="ok",
+            output={
+                "tool": "trace_lot",
+                "data_source": ctx.data_environment,
+                "number": args.number,
+                "count": 0,
+                "message": several.detail,
+            },
+            result_count=0,
+            total_count=0,
+        )
     if trace is None:
         return ToolOutcome(
             status="ok",
@@ -634,14 +649,15 @@ def delivery_risk_payload(
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
     required = [t for t in profile.inspection_types if t.required_for_shipment]
     final = final_process_code(profile)
+    final_stage = final_stage_label(profile)
+    many_work_orders = profile.work_orders_per_order == "many"
     risks = []
     for item in status.pending:
         overdue = item.days_to_due < 0
         if not overdue and item.packed:
             continue  # 납기가 가깝지만 포장까지 끝난 건은 위험으로 보지 않는다
-        order = db.scalars(
-            select(ProductionOrder).where(ProductionOrder.order_no == item.order_no)
-        ).one()
+        order = db.get(ProductionOrder, item.order_id)
+        assert order is not None
         rows = db.scalars(
             select(ProcessResult).where(ProcessResult.production_order_id == order.id)
         ).all()
@@ -653,6 +669,8 @@ def delivery_risk_payload(
         risks.append(
             {
                 "order_no": item.order_no,
+                # 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호를 함께 준다
+                **({"work_order_no": order.work_order_no} if many_work_orders else {}),
                 "product_name": item.product_name,
                 "customer_name": item.customer_name,
                 "due_date": item.due_date.isoformat(),
@@ -662,7 +680,7 @@ def delivery_risk_payload(
                 "reason_text": (
                     "납기가 지났는데 출하하지 않았다"
                     if overdue
-                    else "납기가 가까운데 포장 공정이 끝나지 않았다"
+                    else f"납기가 가까운데 {final_stage} 공정이 끝나지 않았다"
                 ),
                 "packed": item.packed,
                 "current_process_name": (

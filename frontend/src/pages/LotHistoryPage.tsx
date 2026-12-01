@@ -153,7 +153,8 @@ export function LotHistoryPage() {
           </Card>
           <Card size="small" title={`사용한 ${word('production_order')}과 출하`}>
             <Table<LotUsedOrder>
-              rowKey="order_no"
+              // 만드는 일 한 건에 출하(제품 LOT)가 여러 개면 줄도 여러 개다
+              rowKey={(r) => `${r.order_no}|${r.work_order_no ?? ''}|${r.shipment_no ?? ''}`}
               size="small"
               pagination={false}
               scroll={{ x: 'max-content' }}

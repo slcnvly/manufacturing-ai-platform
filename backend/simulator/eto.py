@@ -15,6 +15,7 @@ import argparse
 import importlib
 import random
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -52,6 +53,14 @@ class Scenario:
     delay_high: float = 1.6
     # 수주 사이의 간격(일). 기본값은 ORDER_SPACING_DAYS
     order_spacing_days: Decimal = Decimal(ORDER_SPACING_DAYS)
+    # 추적 구조(회사 프로필의 work_orders_per_order, lots_per_work_order와 맞춘다).
+    # 수주 1건의 작업지시 수(1 ~ 이 값), 작업지시 1건의 제품 LOT 수(1 ~ 이 값). 기본은 1:1:1.
+    work_orders_max: int = 1
+    lots_max: int = 1
+    # 작업지시 1건의 계획 수량 범위(최소, 최대, 간격). None이면 수량을 넣지 않는다.
+    quantity_range: tuple[int, int, int] | None = None
+    # 제품 LOT이 여러 개인 건 가운데 마지막 LOT이 아직 출하 전(예정만)인 비율
+    partial_ship_share: float = 0.0
 
 
 @dataclass
@@ -86,7 +95,19 @@ class GenInspection:
 
 
 @dataclass
+class GenShipment:
+    """작업지시 1건의 둘째 이후 제품 LOT(첫 LOT은 GenOrder의 shipment_no·product_lot_no)."""
+
+    shipment_no: str
+    product_lot_no: str
+    shipped_at: datetime | None
+    quantity: Decimal | None
+
+
+@dataclass
 class GenOrder:
+    """만드는 일 한 건(작업지시 하나). 수주 1건에 여러 건이면 order_no가 같고 순번이 다르다."""
+
     order_no: str
     customer_code: str
     model_code: str
@@ -107,6 +128,11 @@ class GenOrder:
     claim_received_on: date | None = None
     claim_type: str | None = None
     claim_cause_process: str | None = None
+    # 양산형: 수주 안의 순번, 계획 수량, 첫 제품 LOT의 수량, 둘째 이후 제품 LOT
+    work_order_seq: int = 1
+    planned_quantity: Decimal | None = None
+    quantity: Decimal | None = None
+    more_shipments: list[GenShipment] = field(default_factory=list)
 
 
 @dataclass
@@ -162,31 +188,54 @@ def generate(
         lots.append(lot)
         return lot
 
-    for index in range(count):
-        number = index + 1
-        confirmed = now - timedelta(
-            days=(count - index) * float(scenario.order_spacing_days), hours=rng.randrange(8)
-        )
-        model_code, product_name = rng.choice(scenario.products)
-        order = GenOrder(
-            order_no=f"{KEY_PREFIX}SO-{year}-{number:04d}",
-            customer_code=f"{KEY_PREFIX}C-{rng.randrange(1, 7):02d}",
-            model_code=model_code,
-            product_name=product_name,
-            drawing_no=f"{KEY_PREFIX}DW-{year}-{number:04d}",
-            quote_no=f"{KEY_PREFIX}QT-{year}-{number:04d}",
-            order_confirmed_at=confirmed,
-            due_date=(confirmed + timedelta(days=scenario.due_days)).date(),
-            work_order_no=None,
-            work_order_confirmed_at=None,
-        )
+    def work_orders() -> Iterator[tuple[int, str, GenOrder]]:
+        """(수주 순번, 번호 꼬리, 만드는 일 한 건). 수주 1건에 작업지시가 1 ~ work_orders_max건.
+
+        수주의 값(확정 시각·제품·고객)은 그 수주의 첫 건을 내놓을 때 뽑는다(난수 순서 고정).
+        work_orders_max가 1이면 건수를 뽑지 않으므로 난수 순서가 1:1 때와 같다.
+        """
+        for index in range(count):
+            number = index + 1
+            confirmed = now - timedelta(
+                days=(count - index) * float(scenario.order_spacing_days), hours=rng.randrange(8)
+            )
+            model_code, product_name = rng.choice(scenario.products)
+            customer_code = f"{KEY_PREFIX}C-{rng.randrange(1, 7):02d}"
+            total = 1
+            if scenario.work_orders_max > 1:
+                total = rng.randint(1, scenario.work_orders_max)
+            for seq in range(1, total + 1):
+                yield (
+                    number,
+                    "" if seq == 1 else f"-{seq}",
+                    GenOrder(
+                        order_no=f"{KEY_PREFIX}SO-{year}-{number:04d}",
+                        customer_code=customer_code,
+                        model_code=model_code,
+                        product_name=product_name,
+                        drawing_no=f"{KEY_PREFIX}DW-{year}-{number:04d}",
+                        quote_no=f"{KEY_PREFIX}QT-{year}-{number:04d}",
+                        order_confirmed_at=confirmed,
+                        due_date=(confirmed + timedelta(days=scenario.due_days)).date(),
+                        work_order_no=None,
+                        work_order_confirmed_at=None,
+                        work_order_seq=seq,
+                    ),
+                )
+
+    for number, tail, order in work_orders():
+        confirmed = order.order_confirmed_at
+        assert confirmed is not None
         orders.append(order)
+        if scenario.quantity_range is not None:
+            low, high, step = scenario.quantity_range
+            order.planned_quantity = Decimal(rng.randrange(low, high + 1, step))
         work_order_at = confirmed + _span(
             rng, scenario.order_to_work_order_days, scenario.span_low, scenario.span_high
         )
         if work_order_at > now:
             continue
-        order.work_order_no = f"{KEY_PREFIX}WO-{year}-{number:04d}"
+        order.work_order_no = f"{KEY_PREFIX}WO-{year}-{number:04d}{tail}"
         order.work_order_confirmed_at = work_order_at
 
         # 원자재: 건마다 1~3 LOT. 넷 중 하나는 앞 건의 LOT을 함께 쓴다(영향 범위 추적용).
@@ -233,13 +282,39 @@ def generate(
             cursor = ended
         if not finished:
             continue
-        order.shipment_no = f"{KEY_PREFIX}SH-{year}-{number:04d}"
-        order.product_lot_no = f"{KEY_PREFIX}FG-{year}-{number:04d}"
+        order.shipment_no = f"{KEY_PREFIX}SH-{year}-{number:04d}{tail}"
+        order.product_lot_no = f"{KEY_PREFIX}FG-{year}-{number:04d}{tail}"
         order.shipped_at = cursor
+        order.quantity = order.planned_quantity
+        if scenario.lots_max > 1:
+            # 제품 LOT 여러 개: 계획 수량을 LOT 수로 나눈다(나머지는 마지막 LOT에).
+            # 둘째 LOT부터는 몇 시간씩 뒤에 출하한다. 일부 건은 마지막 LOT이 아직 출하 전이다.
+            lot_total = rng.randint(1, scenario.lots_max)
+            pending_last = lot_total > 1 and rng.random() < scenario.partial_ship_share
+            share = None
+            if order.planned_quantity is not None:
+                share = order.planned_quantity // lot_total
+                order.quantity = share
+            for lot_index in range(2, lot_total + 1):
+                last = lot_index == lot_total
+                shipped: datetime | None = cursor + timedelta(hours=3 * (lot_index - 1))
+                if (last and pending_last) or (shipped is not None and shipped > now):
+                    shipped = None
+                quantity = share
+                if share is not None and last and order.planned_quantity is not None:
+                    quantity = order.planned_quantity - share * (lot_total - 1)
+                order.more_shipments.append(
+                    GenShipment(
+                        shipment_no=f"{order.shipment_no}-L{lot_index}",
+                        product_lot_no=f"{order.product_lot_no}-L{lot_index}",
+                        shipped_at=shipped,
+                        quantity=quantity,
+                    )
+                )
         if claim_types and rng.random() < 0.1:
             received_on = (cursor + timedelta(days=rng.randrange(10, 40))).date()
             if received_on <= anchor:
-                order.claim_no = f"{KEY_PREFIX}CL-{year}-{number:04d}"
+                order.claim_no = f"{KEY_PREFIX}CL-{year}-{number:04d}{tail}"
                 order.claim_received_on = received_on
                 order.claim_type = rng.choice(claim_types)
                 order.claim_cause_process = rng.choice(
@@ -316,6 +391,8 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
     for order in data.orders:
         row_order = ProductionOrder(
             order_no=order.order_no,
+            work_order_seq=order.work_order_seq,
+            planned_quantity=order.planned_quantity,
             customer_id=partner_ids[order.customer_code],
             model_code=order.model_code,
             product_name=order.product_name,
@@ -360,12 +437,25 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                 shipment_no=order.shipment_no,
                 product_lot_no=order.product_lot_no,
                 production_order_id=row_order.id,
+                quantity=order.quantity,
                 planned_ship_date=order.due_date,
                 shipped_at=order.shipped_at,
             )
             db.add(shipment)
             db.flush()
             counts["shipments"] += 1
+            for more in order.more_shipments:
+                db.add(
+                    Shipment(
+                        shipment_no=more.shipment_no,
+                        product_lot_no=more.product_lot_no,
+                        production_order_id=row_order.id,
+                        quantity=more.quantity,
+                        planned_ship_date=order.due_date,
+                        shipped_at=more.shipped_at,
+                    )
+                )
+                counts["shipments"] += 1
             if order.claim_no and order.claim_received_on and order.claim_type:
                 db.add(
                     Claim(

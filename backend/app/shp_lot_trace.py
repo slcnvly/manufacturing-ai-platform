@@ -42,6 +42,20 @@ Db = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 NOT_FOUND_DETAIL = "제품 LOT·출하번호·수주번호 가운데 일치하는 것이 없습니다."
+SEVERAL_SHOWN = 5
+
+
+class SeveralWorkOrders(Exception):
+    """수주번호 하나에 만드는 일(작업지시)이 여러 건이라 한 건을 고를 수 없다."""
+
+    def __init__(self, count: int, work_order_nos: list[str | None]) -> None:
+        super().__init__(count)
+        numbers = [n for n in work_order_nos if n][:SEVERAL_SHOWN]
+        hint = f" 작업지시번호: {', '.join(numbers)}" if numbers else ""
+        self.detail = (
+            f"이 수주번호에는 작업지시가 {count}건 있습니다. "
+            f"작업지시번호·제품 LOT·출하번호로 조회하세요.{hint}"
+        )
 
 
 class TraceOrder(BaseModel):
@@ -128,7 +142,10 @@ class LotTraceOut(BaseModel):
 
 
 def _find(db: Session, key: str) -> tuple[str, ProductionOrder, Shipment | None] | None:
-    """제품 LOT → 출하번호 → 수주번호 순으로 정확히 일치하는 것을 찾는다."""
+    """제품 LOT → 출하번호 → 작업지시번호 → 수주번호 순으로 정확히 일치하는 것을 찾는다.
+
+    수주번호로 찾았는데 만드는 일이 여러 건이면 SeveralWorkOrders를 낸다.
+    """
     for matched_by, column in (
         ("product_lot", Shipment.product_lot_no),
         ("shipment", Shipment.shipment_no),
@@ -138,13 +155,27 @@ def _find(db: Session, key: str) -> tuple[str, ProductionOrder, Shipment | None]
             order = db.get(ProductionOrder, shipment.production_order_id)
             if order is not None:
                 return matched_by, order, shipment
-    order = db.scalars(select(ProductionOrder).where(ProductionOrder.order_no == key)).one_or_none()
+    matched_by = "work_order"
+    order = db.scalars(
+        select(ProductionOrder).where(ProductionOrder.work_order_no == key)
+    ).one_or_none()
     if order is None:
-        return None
+        # 수주번호: 수주 1건에 만드는 일이 여러 건이면 한 건을 고를 수 없다(번호를 더 좁혀야 한다)
+        matched_by = "order"
+        orders = db.scalars(
+            select(ProductionOrder)
+            .where(ProductionOrder.order_no == key)
+            .order_by(ProductionOrder.work_order_seq)
+        ).all()
+        if not orders:
+            return None
+        if len(orders) > 1:
+            raise SeveralWorkOrders(len(orders), [o.work_order_no for o in orders])
+        order = orders[0]
     shipment = db.scalars(
         select(Shipment).where(Shipment.production_order_id == order.id).order_by(Shipment.id)
     ).first()
-    return "order", order, shipment
+    return matched_by, order, shipment
 
 
 @router.get("/lot-trace")
@@ -154,7 +185,10 @@ def get_lot_trace(
     settings: AppSettings,
     q: Annotated[str, Query(min_length=1, max_length=50)],
 ) -> LotTraceOut:
-    trace = build_lot_trace(db, settings, q.strip(), can_view_prices(current.user.role))
+    try:
+        trace = build_lot_trace(db, settings, q.strip(), can_view_prices(current.user.role))
+    except SeveralWorkOrders as several:
+        raise HTTPException(status.HTTP_409_CONFLICT, several.detail) from None
     if trace is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND_DETAIL)
     return trace

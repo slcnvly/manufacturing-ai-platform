@@ -5,13 +5,14 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { OrderCandidate, OrderProgress, ProductionOrderOut } from '../api/types'
-import { word } from '../auth/companyWords'
+import { manyWorkOrders, word } from '../auth/companyWords'
 
 interface RegisterForm {
   order_no: string
   order_confirmed_at: Dayjs
   product_name?: string
   remarks?: string
+  planned_quantity?: string
 }
 
 function blankToNull(value: string | undefined): string | null {
@@ -40,6 +41,8 @@ export function RegisterOrderButton() {
           order_confirmed_at: values.order_confirmed_at.toISOString(),
           product_name: blankToNull(values.product_name),
           remarks: blankToNull(values.remarks),
+          // 수량은 글자 그대로 보낸다(서버가 0보다 큰 수인지 본다)
+          ...(manyWorkOrders() ? { planned_quantity: blankToNull(values.planned_quantity) } : {}),
         },
       }),
     onSuccess: (order) => {
@@ -70,7 +73,11 @@ export function RegisterOrderButton() {
             label="수주번호"
             name="order_no"
             rules={[{ required: true, message: '수주를 고르세요.' }]}
-            extra={`[가정] 수주 1건에 제작 1건. 아직 ${word('production_order')}이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`}
+            extra={
+              manyWorkOrders()
+                ? `[가정] 수주 1건에 ${word('production_order')}을 여러 건 만들 수 있습니다. 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
+                : `[가정] 수주 1건에 제작 1건. 아직 ${word('production_order')}이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
+            }
           >
             <Select
               showSearch
@@ -95,6 +102,16 @@ export function RegisterOrderButton() {
           <Form.Item label="제품 이름" name="product_name" rules={[{ max: 200 }]} extra="비우면 수주 첫 라인의 품목 이름입니다.">
             <Input />
           </Form.Item>
+          {manyWorkOrders() && (
+            <Form.Item
+              label="계획 수량"
+              name="planned_quantity"
+              rules={[{ pattern: /^\d+(\.\d{1,6})?$/, message: '0보다 큰 수를 넣으세요.' }]}
+              extra="[가정] 이 건으로 만들 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
+            >
+              <Input inputMode="decimal" autoComplete="off" />
+            </Form.Item>
+          )}
           <Form.Item label="비고" name="remarks" rules={[{ max: 500 }]}>
             <Input.TextArea rows={2} />
           </Form.Item>

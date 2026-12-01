@@ -11,6 +11,7 @@
 """
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -88,6 +89,8 @@ class OrderProgress(BaseModel):
     process_count: int
     # 시작했고 아직 끝나지 않은 공정(여럿이면 공정 순서상 마지막). 없으면 null
     current_process_name: str | None
+    # 이 건으로 만들 수량(없으면 null)
+    planned_quantity: Decimal | None
     data_source: str
 
 
@@ -144,6 +147,7 @@ def _progress(
         current_process_name=(
             names.get(running[-1].process_code, running[-1].process_code) if running else None
         ),
+        planned_quantity=order.planned_quantity,
         data_source=order.data_source,
     )
 

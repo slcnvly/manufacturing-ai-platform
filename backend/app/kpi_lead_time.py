@@ -28,8 +28,8 @@ from sqlalchemy.orm import Session
 
 from app.company import CompanyProfile, LeadTimeKpi, final_process_code
 from app.kpi_targets import effective
-from app.models import ProcessResult, ProductionOrder, Shipment
-from app.trace import local_date
+from app.models import ProcessResult, ProductionOrder
+from app.trace import completed_shipments, local_date
 
 HOUR_STEP = Decimal("0.1")
 RATE_STEP = Decimal("0.1")
@@ -89,12 +89,8 @@ def order_times(db: Session, profile: CompanyProfile) -> list[OrderTimes]:
         .where(ProcessResult.process_code == final_process_code(profile))
         .subquery()
     )
-    # [가정] 수주 1건에 출하 1건. 출하 완료 시각이 있는 출하만 본다.
-    shipped = (
-        select(Shipment.production_order_id, Shipment.shipped_at)
-        .where(Shipment.shipped_at.is_not(None))
-        .subquery()
-    )
+    # 만드는 일 한 건의 출하 완료 시각(출하가 여럿이면 모두 끝난 때의 가장 늦은 시각, app/trace.py)
+    shipped = completed_shipments()
     rows = db.execute(
         select(
             ProductionOrder.order_confirmed_at,

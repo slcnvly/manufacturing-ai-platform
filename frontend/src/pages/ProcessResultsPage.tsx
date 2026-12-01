@@ -10,7 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { OrderProcesses, OrderProgress, OrderProgressPage, ProcessResultRow, ProductionState, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
-import { word } from '../auth/companyWords'
+import { manyWorkOrders, word } from '../auth/companyWords'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 
 const PAGE_SIZE = 20
@@ -96,6 +96,10 @@ export function ProcessResultsPage() {
   const orderColumns: TableColumnsType<OrderProgress> = [
     { title: '수주번호', dataIndex: 'order_no' },
     { title: '작업지시', dataIndex: 'work_order_no', render: (_, r) => r.work_order_no ?? '없음' },
+    // 수주 1건에 여러 건을 만드는 회사만 계획 수량을 보인다
+    ...(manyWorkOrders()
+      ? [{ title: '계획 수량', align: 'right' as const, render: (_: unknown, r: OrderProgress) => r.planned_quantity ?? '-' }]
+      : []),
     { title: '제품', dataIndex: 'product_name' },
     { title: '고객사', dataIndex: 'customer_name' },
     { title: '작업지시 확정', render: (_, r) => dateTime(r.work_order_confirmed_at) },

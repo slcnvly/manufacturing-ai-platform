@@ -18,10 +18,10 @@ from app.auth_deps import CurrentUser
 from app.company import profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
-from app.models import Claim, Inspection, MaterialLot, ProductionOrder, Shipment
+from app.models import Claim, Inspection, MaterialLot, ProductionOrder
 from app.permissions import require_permission
 from app.quality_stats import claim_stat, inspection_stats
-from app.trace import inspection_gaps
+from app.trace import completed_shipments, inspection_gaps, order_target_no
 
 router = APIRouter(prefix="/dsh", tags=["dsh"])
 
@@ -68,7 +68,8 @@ def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatu
     profile = profile_for(settings)
     names = {t.code: t.name for t in profile.inspection_types}
     required = [t for t in profile.inspection_types if t.required_for_shipment]
-    shipped = select(Shipment.production_order_id).where(Shipment.shipped_at.is_not(None))
+    many = profile.work_orders_per_order == "many"
+    shipped = select(completed_shipments().c.production_order_id)
     inspected = select(Inspection.production_order_id).where(
         Inspection.production_order_id.is_not(None)
     )
@@ -81,7 +82,12 @@ def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatu
     claims = claim_stat(db)
     open_claims = db.scalar(select(func.count()).select_from(Claim).where(Claim.status == "open"))
     fails = db.execute(
-        select(Inspection, MaterialLot.lot_no, ProductionOrder.order_no)
+        select(
+            Inspection,
+            MaterialLot.lot_no,
+            ProductionOrder.order_no,
+            ProductionOrder.work_order_no,
+        )
         .outerjoin(MaterialLot, MaterialLot.id == Inspection.material_lot_id)
         .outerjoin(ProductionOrder, ProductionOrder.id == Inspection.production_order_id)
         .where(Inspection.result == "fail")
@@ -114,7 +120,8 @@ def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatu
                 inspection_name=names.get(
                     row.Inspection.inspection_type, row.Inspection.inspection_type
                 ),
-                target_no=row.lot_no or row.order_no or "",
+                target_no=row.lot_no
+                or order_target_no(many, row.order_no or "", row.work_order_no),
                 details=row.Inspection.details,
             )
             for row in fails

@@ -22,9 +22,9 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, InspectionType, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
-from app.models import Customer, Inspection, MaterialLot, ProductionOrder, Shipment
+from app.models import Customer, Inspection, MaterialLot, ProductionOrder
 from app.permissions import require_action, require_permission
-from app.trace import inspection_gaps
+from app.trace import completed_shipments, inspection_gaps, order_target_no
 
 router = APIRouter(prefix="/shp", tags=["shp"])
 
@@ -45,6 +45,9 @@ Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 UNKNOWN_TYPE_DETAIL = "이 회사의 검사 종류에 없는 코드입니다."
 LOT_NOT_FOUND_DETAIL = "원자재 LOT 번호를 찾을 수 없습니다."
 ORDER_NOT_FOUND_DETAIL = "수주번호(제작 건)를 찾을 수 없습니다."
+SEVERAL_ORDERS_DETAIL = (
+    "이 수주번호에는 작업지시가 여러 건 있습니다. 작업지시번호로 대상을 지정하세요."
+)
 FUTURE_DETAIL = "검사 시각은 지금보다 뒤일 수 없습니다."
 
 
@@ -52,7 +55,8 @@ class InspectionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     inspection_type: Code
-    # 원자재 LOT 검사면 원자재 LOT 번호, 제작 건 검사면 수주번호
+    # 원자재 LOT 검사면 원자재 LOT 번호, 제작 건 검사면 작업지시번호 또는 수주번호
+    # (수주 1건에 만드는 일이 여러 건이면 작업지시번호)
     target_no: TargetNo
     result: Literal["pass", "fail"]
     inspected_at: AwareDatetime
@@ -96,6 +100,8 @@ class BlockedOrder(BaseModel):
     """공정은 진행됐지만 출하에 필요한 검사에 아직 합격하지 않은(출하 완료 전인) 제작 건."""
 
     order_no: str
+    # 수주 1건에 만드는 일이 여러 건일 수 있어 작업지시번호를 함께 준다
+    work_order_no: str | None
     product_name: str
     customer_name: str
     due_date: date | None
@@ -108,7 +114,7 @@ def _types(profile: CompanyProfile) -> dict[str, InspectionType]:
     return {t.code: t for t in profile.inspection_types}
 
 
-def _out(row: Any, types: dict[str, InspectionType]) -> InspectionOut:
+def _out(row: Any, types: dict[str, InspectionType], many: bool = False) -> InspectionOut:
     inspection: Inspection = row.Inspection
     on_lot = inspection.material_lot_id is not None
     kind = types.get(inspection.inspection_type)
@@ -117,7 +123,9 @@ def _out(row: Any, types: dict[str, InspectionType]) -> InspectionOut:
         inspection_type=inspection.inspection_type,
         inspection_name=kind.name if kind else inspection.inspection_type,
         target="material_lot" if on_lot else "production_order",
-        target_no=row.lot_no if on_lot else row.order_no,
+        target_no=(
+            row.lot_no if on_lot else order_target_no(many, row.order_no, row.work_order_no)
+        ),
         target_description=(
             f"{row.material_grade} {row.spec}" if on_lot else (row.product_name or "")
         ),
@@ -139,6 +147,7 @@ def _query() -> Any:
             MaterialLot.spec,
             MaterialLot.data_source.label("lot_source"),
             ProductionOrder.order_no,
+            ProductionOrder.work_order_no,
             ProductionOrder.product_name,
             ProductionOrder.data_source.label("order_source"),
         )
@@ -193,7 +202,7 @@ def list_inspections(
             )
             for t in profile.inspection_types
         ],
-        items=[_out(row, types) for row in rows],
+        items=[_out(row, types, profile.work_orders_per_order == "many") for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -208,7 +217,7 @@ def list_blocked_orders(_: Reader, db: Db, settings: AppSettings) -> list[Blocke
     required = [t for t in profile.inspection_types if t.required_for_shipment]
     if not required:
         return []
-    shipped = select(Shipment.production_order_id).where(Shipment.shipped_at.is_not(None))
+    shipped = select(completed_shipments().c.production_order_id)
     inspected = select(Inspection.production_order_id).where(
         Inspection.production_order_id.is_not(None)
     )
@@ -233,6 +242,7 @@ def list_blocked_orders(_: Reader, db: Db, settings: AppSettings) -> list[Blocke
         blocked.append(
             BlockedOrder(
                 order_no=order.order_no,
+                work_order_no=order.work_order_no,
                 product_name=order.product_name,
                 customer_name=customer_name,
                 due_date=order.due_date,
@@ -261,9 +271,18 @@ def create_inspection(
         if lot_id is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, LOT_NOT_FOUND_DETAIL)
     else:
+        # 작업지시번호가 먼저, 없으면 수주번호. 수주 1건에 만드는 일이 여러 건이면 수주번호로는
+        # 한 건을 고를 수 없다(작업지시번호로 지정해야 한다).
         order_id = db.scalar(
-            select(ProductionOrder.id).where(ProductionOrder.order_no == body.target_no)
+            select(ProductionOrder.id).where(ProductionOrder.work_order_no == body.target_no)
         )
+        if order_id is None:
+            ids = db.scalars(
+                select(ProductionOrder.id).where(ProductionOrder.order_no == body.target_no)
+            ).all()
+            if len(ids) > 1:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, SEVERAL_ORDERS_DETAIL)
+            order_id = ids[0] if ids else None
         if order_id is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, ORDER_NOT_FOUND_DETAIL)
     inspection = Inspection(
@@ -297,4 +316,5 @@ def create_inspection(
         },
     )
     db.commit()
-    return _out(db.execute(_query().where(Inspection.id == inspection.id)).one(), types)
+    many = profile_for(settings).work_orders_per_order == "many"
+    return _out(db.execute(_query().where(Inspection.id == inspection.id)).one(), types, many)

@@ -5,7 +5,12 @@ import { Alert, Card, Flex, Spin, Statistic, Table, Tag, Typography } from 'antd
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
-import { finalStageLabel, word } from '../auth/companyWords'
+import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+
+// 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다(수주번호만으로는 구분되지 않는다)
+function workOrderColumn(): { title: string; render: (_: unknown, r: { work_order_no: string | null }) => string }[] {
+  return manyWorkOrders() ? [{ title: '작업지시', render: (_, r) => r.work_order_no ?? '없음' }] : []
+}
 
 function Frame({
   title,
@@ -91,13 +96,14 @@ export function ProductionStatusPage() {
           </Card>
           <Card size="small" title={`진행 중인 ${word('production_order')}(납기 이른 순, 15건까지)`}>
             <Table
-              rowKey="order_no"
+              rowKey={orderRowKey}
               size="small"
               pagination={false}
               dataSource={data.open_orders}
               locale={{ emptyText: `진행 중인 ${word('production_order')}이 없습니다.` }}
               columns={[
                 { title: '수주번호', dataIndex: 'order_no' },
+                ...workOrderColumn(),
                 { title: '제품', dataIndex: 'product_name' },
                 { title: '고객사', dataIndex: 'customer_name' },
                 { title: '납기', render: (_, r) => r.due_date ?? '없음' },
@@ -206,13 +212,14 @@ export function ShippingStatusPage() {
               <Statistic title="납기일 없음(판단 안 함)" value={data.no_due_date_unshipped_count} suffix="건" />
             </Flex>
             <Table
-              rowKey="order_no"
+              rowKey={orderRowKey}
               size="small"
               pagination={false}
               dataSource={data.pending}
               locale={{ emptyText: `납기가 지났거나 ${data.soon_days}일 이내인 미출하 건이 없습니다.` }}
               columns={[
                 { title: '수주번호', dataIndex: 'order_no' },
+                ...workOrderColumn(),
                 { title: '제품', dataIndex: 'product_name' },
                 { title: '고객사', dataIndex: 'customer_name' },
                 { title: '납기', dataIndex: 'due_date' },

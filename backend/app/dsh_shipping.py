@@ -26,7 +26,7 @@ from app.db import get_db
 from app.models import Customer, ProcessResult, ProductionOrder, Shipment
 from app.permissions import require_permission
 from app.quality_stats import percent
-from app.trace import local_date
+from app.trace import completed_shipments, local_date
 
 router = APIRouter(prefix="/dsh", tags=["dsh"])
 
@@ -45,7 +45,10 @@ class MonthlyShipments(BaseModel):
 
 
 class PendingOrder(BaseModel):
+    # 만드는 일 한 건(수주 1건에 여러 건일 수 있어 수주번호만으로는 구분되지 않는다)
+    order_id: int
     order_no: str
+    work_order_no: str | None
     product_name: str
     customer_name: str
     due_date: date
@@ -114,7 +117,7 @@ def shipping_status(
         db.scalar(select(func.count()).select_from(Shipment).where(Shipment.shipped_at.is_(None)))
         or 0
     )
-    shipped_ids = select(Shipment.production_order_id).where(Shipment.shipped_at.is_not(None))
+    shipped_ids = select(completed_shipments().c.production_order_id)
     packed_ids = set(
         db.scalars(
             select(ProcessResult.production_order_id).where(
@@ -150,7 +153,9 @@ def shipping_status(
             continue
         pending.append(
             PendingOrder(
+                order_id=order.id,
                 order_no=order.order_no,
+                work_order_no=order.work_order_no,
                 product_name=order.product_name,
                 customer_name=customer_name,
                 due_date=order.due_date,

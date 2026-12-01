@@ -39,7 +39,7 @@ from app.models import (
     Shipment,
 )
 from app.permissions import MENUS, can_view_prices, has_permission, require_permission
-from app.trace import TIME_ZONE
+from app.trace import TIME_ZONE, completed_shipments
 
 router = APIRouter(prefix="/hub", tags=["hub"])
 
@@ -234,11 +234,7 @@ def _lead_times(
         .where(ProcessResult.process_code == final_process_code(profile))
         .subquery()
     )
-    shipped = (
-        select(Shipment.production_order_id, Shipment.shipped_at)
-        .where(Shipment.shipped_at.is_not(None))
-        .subquery()
-    )
+    shipped = completed_shipments()
     rows = db.execute(
         select(
             ProductionOrder.order_no,
