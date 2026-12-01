@@ -268,17 +268,30 @@ e2e_readonly() {
   #   가상 환경: 테스트 관리자 계정(e2e_admin)을 잠깐 켰다가 끈다.
   #   실제 환경: 테스트 계정을 만들지 않는다. 본인의 계정 아이디와 비밀번호를 물어본다
   #             (비밀번호는 화면에 보이지 않고, 파일·로그에 남기지 않는다).
-  local env_now kind run_id out login password code=0
+  local env_now kind company run_id out login password code=0 started_iot=0
   env_now="$(running_env)"
   kind="$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^DATA_KIND=//p')"
   [ -n "$kind" ] || { echo "떠 있는 backend가 없습니다. scripts/dev.sh up <회사> <종류> 먼저." >&2; exit 2; }
+  company="$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^COMPANY=//p')"
   run_id="$(date +%m%d%H%M%S)"
-  out="$(results_dir "$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^COMPANY=//p')")/readonly-${kind}-${run_id}"
+  out="$(results_dir "$company")/readonly-${kind}-${run_id}"
   mkdir -p "$out"
   if [ "$kind" = "synthetic" ]; then
     login="e2e_admin"
     password="$(new_test_password)"
-    trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
+    # 이 회사의 가상 환경 값에 E2E_READONLY_NEEDS_IOT=1 이 있으면 설비 수집을 스스로 켠다(가상 환경에서만).
+    # 이미 켜져 있으면 건드리지 않고, 여기서 켠 것만 끝날 때 멈춘다.
+    if grep -qx 'E2E_READONLY_NEEDS_IOT=1' "deploy/${company}/synthetic.env" 2>/dev/null; then
+      if ! docker compose --profile iot ps --status running --services 2>/dev/null | grep -qx 'iot-ingest'; then
+        echo "설비 수집을 켭니다(점검이 끝나면 멈춥니다)."
+        (iot up) >/dev/null 2>&1 || { echo "설비 수집을 켜지 못했습니다." >&2; exit 2; }
+        started_iot=1
+        # 수집이 쌓이기 시작할 때까지 잠깐 기다린다(화면의 "수신 끊김" 판단이 풀리는 시간)
+        sleep 20
+      fi
+    fi
+    # shellcheck disable=SC2064
+    trap "docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo 'e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요).' >&2; [ $started_iot -eq 1 ] && (iot stop) >/dev/null 2>&1; true" EXIT
     docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
       --login-id e2e_admin --display-name "읽기 전용 점검용" --role admin >/dev/null
   else

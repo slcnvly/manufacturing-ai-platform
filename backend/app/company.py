@@ -252,6 +252,8 @@ class CompanyProfile:
     # "many" = 여러 건·여러 개(양산형). "one"은 "many"의 특수한 경우다(순번 1, LOT 1개).
     work_orders_per_order: TrackingCount = "one"
     lots_per_work_order: TrackingCount = "one"
+    # 중량 단가 견적(중량 × kg당 단가)을 쓰는 회사의 계산 모듈 경로. 비어 있으면 그 API는 404다.
+    weight_quote_module: str = ""
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

@@ -145,6 +145,8 @@ PROFILE = CompanyProfile(
     # 여러 개(양산형). 근거: 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)". PM 질문 6번.
     work_orders_per_order="many",
     lots_per_work_order="many",
+    # 견적 = 중량 × kg당 단가(자재원가 + 가공비 ± 조정) + 운반비 + 볼트 세트(결정 79)
+    weight_quote_module="app.companies.onetouch.weight_quote",
     # 도면에서 읽는 항목(31쪽 객체 정보). 항목·규칙은 [가정]
     drawing=DRAWING,
     inspection_types=INSPECTION_TYPES,
