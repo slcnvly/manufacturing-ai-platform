@@ -664,6 +664,23 @@ export interface DashboardData {
   lead_times: LeadTimeBrief[]
   on_time_rate: string | null
   on_time_judged_count: number
+  // 데이터 유효성 지표(회사 프로필에 목표가 있는 회사만. 없으면 빈 목록)
+  data_quality: DataQualityMetric[]
+}
+
+// 데이터 유효성 지표 하나(backend/app/hub_data_quality.py). 계산식은 [가정]
+export interface DataQualityMetric {
+  code: string
+  name: string
+  target_percent: string | null
+  // 계산할 자료가 없으면 null이고 note에 이유가 있다
+  value_percent: string | null
+  numerator: number | null
+  denominator: number | null
+  met: boolean | null
+  basis: string
+  note: string | null
+  reference: string
 }
 
 export interface LeadTimeBrief {

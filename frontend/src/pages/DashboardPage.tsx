@@ -7,7 +7,7 @@ import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { LeadTimeTile } from '../components/LeadTimeTile'
-import type { DashboardData, DashboardTopEntry, DataKind } from '../api/types'
+import type { DashboardData, DashboardTopEntry, DataKind, DataQualityMetric } from '../api/types'
 import { useMe } from '../auth/context'
 
 const BAR = '#2a78d6'
@@ -446,6 +446,65 @@ function LeadTimeSection({ data }: { data: DashboardData }) {
   )
 }
 
+// 데이터 유효성 지표: 회사 프로필에 목표가 있는 회사만 보인다(없으면 이 구역이 없다).
+const QUALITY_COLUMNS: TableColumnsType<DataQualityMetric> = [
+  { title: '항목', dataIndex: 'name', render: (value: string, row) => `${value} (${row.reference})` },
+  {
+    title: '목표',
+    align: 'right',
+    render: (_, row) => (row.target_percent === null ? '숫자 목표 없음' : `${Number(row.target_percent)}% 이상`),
+  },
+  {
+    title: '현재 값',
+    align: 'right',
+    render: (_, row) => (row.value_percent === null ? '값 없음' : `${row.value_percent}%`),
+  },
+  {
+    title: '계산',
+    align: 'right',
+    render: (_, row) => (row.denominator === null ? '-' : `${row.numerator} / ${row.denominator}`),
+  },
+  {
+    title: '목표 대비',
+    render: (_, row) =>
+      row.met === null ? <Tag>판단 안 함</Tag> : row.met ? <Tag color="green">목표 이상</Tag> : <Tag color="orange">목표 미만</Tag>,
+  },
+  {
+    title: '계산식과 비고',
+    render: (_, row) => (
+      <>
+        {row.note !== null && <div>{row.note}</div>}
+        <Typography.Text type="secondary">{row.basis}</Typography.Text>
+      </>
+    ),
+  },
+]
+
+function DataQualitySection({ data }: { data: DashboardData }) {
+  if (data.data_quality.length === 0) return null
+  return (
+    <Card title="6. 데이터 유효성" data-testid="data-quality">
+      {data.data_kind === 'synthetic' && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="가상 데이터"
+          description="이 값은 가상 데이터로 계산한 것이며 실제 데이터의 유효성이 아닙니다. 계산식은 모두 [가정]입니다."
+        />
+      )}
+      <Table<DataQualityMetric>
+        rowKey="code"
+        size="small"
+        pagination={false}
+        dataSource={data.data_quality}
+        columns={QUALITY_COLUMNS}
+        scroll={{ x: 'max-content' }}
+      />
+    </Card>
+  )
+}
+
 export function DashboardPage() {
   const me = useMe()
   const dashboard = useQuery({
@@ -471,6 +530,7 @@ export function DashboardPage() {
           <QuoteSection data={dashboard.data} />
           <AgentSection data={dashboard.data} />
           <LeadTimeSection data={dashboard.data} />
+          <DataQualitySection data={dashboard.data} />
         </>
       )}
     </Flex>
