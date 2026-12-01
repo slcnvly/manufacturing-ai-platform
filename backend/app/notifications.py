@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import profile_for
+from app.company import profile_for, terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.dsh_shipping import shipping_status
@@ -41,7 +41,7 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
-from app.permissions import ROLES, require_permission
+from app.permissions import ROLES, require_permission, role_names
 from app.trace import inspection_gaps, local_date
 
 router = APIRouter(tags=["notifications"])
@@ -74,7 +74,8 @@ RULES: tuple[RuleSpec, ...] = (
     RuleSpec(
         "delivery_risk",
         "납기 위험",
-        "납기가 지났는데 출하하지 않았거나, 납기가 가까운데 마지막 공정이 끝나지 않은 제작 건",
+        "납기가 지났는데 출하하지 않았거나, 납기가 가까운데 마지막 공정이 끝나지 않은 "
+        "{production_order}",
         ("admin", "production", "logistics"),
     ),
     RuleSpec(
@@ -100,6 +101,17 @@ RULES: tuple[RuleSpec, ...] = (
     ),
 )
 RULE_BY_CODE = {rule.code: rule for rule in RULES}
+
+
+def company_rules(settings: Settings) -> list[RuleSpec]:
+    """이 회사가 쓰는 알림 규칙(회사 프로필). 설명의 말은 회사 프로필 값으로 채운다."""
+    profile = profile_for(settings)
+    words = terms(profile)
+    return [
+        RuleSpec(rule.code, rule.name, rule.description.format(**words), rule.default_roles)
+        for rule in RULES
+        if rule.code in profile.notification_rules
+    ]
 
 
 @dataclass(frozen=True)
@@ -296,7 +308,7 @@ def deliver(db: Session, draft: Draft, roles: list[str]) -> bool:
 def scan(db: Session, settings: Settings) -> int:
     """켜진 규칙을 점검해 새 알림을 만든다. 새로 만든 건수를 돌려준다."""
     created = 0
-    for spec in RULES:
+    for spec in company_rules(settings):
         enabled, roles = rule_state(db, spec)
         if not enabled or not roles:
             continue
@@ -446,19 +458,25 @@ def mark_all_read(current: Reader, db: Db) -> None:
 
 
 @router.get("/adm/notification-rules")
-def list_rules(_: RuleReader, db: Db) -> RuleList:
+def list_rules(_: RuleReader, db: Db, settings: AppSettings) -> RuleList:
+    names = role_names(profile_for(settings).role_labels)
     return RuleList(
-        rules=[_rule_out(db, spec) for spec in RULES],
-        role_options=[{"value": code, "label": name} for code, name in ROLES.items()],
+        rules=[_rule_out(db, spec) for spec in company_rules(settings)],
+        role_options=[{"value": code, "label": name} for code, name in names.items()],
         external_channel_count=len(EXTERNAL_CHANNELS),
     )
 
 
 @router.patch("/adm/notification-rules/{code}")
 def update_rule(
-    code: str, body: RuleUpdate, request: Request, current: RuleWriter, db: Db
+    code: str,
+    body: RuleUpdate,
+    request: Request,
+    current: RuleWriter,
+    db: Db,
+    settings: AppSettings,
 ) -> RuleOut:
-    spec = RULE_BY_CODE.get(code)
+    spec = {rule.code: rule for rule in company_rules(settings)}.get(code)
     if spec is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, UNKNOWN_RULE_DETAIL)
     if body.roles is not None and any(role not in ROLES for role in body.roles):

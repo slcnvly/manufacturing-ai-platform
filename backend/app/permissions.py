@@ -4,7 +4,7 @@
 권한 검사는 백엔드에서 한다. 프런트엔드의 메뉴 숨김은 /auth/me의 permissions를 쓰는 편의 기능이다.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException, status
@@ -23,6 +23,15 @@ ROLES: dict[str, str] = {
     "logistics": "입고·출하",
     "viewer": "조회",
 }
+
+
+def role_names(labels: Mapping[str, str]) -> dict[str, str]:
+    """역할 코드 → 표시 이름. labels(회사 프로필의 role_labels)에 있는 역할만 그 이름으로 바꾼다.
+
+    역할 코드와 권한표는 두 회사 공통이다(회사가 바꿀 수 있는 것은 표시 이름뿐).
+    """
+    return {code: labels.get(code) or name for code, name in ROLES.items()}
+
 
 # 상위 메뉴 코드(요구사항 ID 앞부분) → 메뉴 이름. 순서는 화면 메뉴 순서와 같다.
 MENUS: dict[str, str] = {

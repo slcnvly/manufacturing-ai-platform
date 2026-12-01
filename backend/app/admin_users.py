@@ -21,10 +21,11 @@ from sqlalchemy.orm import Session
 from app import login_guard
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.auth_deps import CurrentUser
+from app.company import profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import User
-from app.permissions import ADMIN_ROLE, FORBIDDEN_DETAIL, ROLES, require_admin
+from app.permissions import ADMIN_ROLE, FORBIDDEN_DETAIL, ROLES, require_admin, role_names
 from app.security import RAW_PASSWORD_INPUT_MAX, PasswordPolicyError, hash_password
 from app.user_ops import revoke_sessions, set_password
 
@@ -114,8 +115,13 @@ def _get_user_or_404(db: Session, user_id: int, *, for_update: bool = False) -> 
 
 
 @router.get("/roles")
-def list_roles(_: Annotated[CurrentUser, Depends(require_admin)]) -> list[RoleOut]:
-    return [RoleOut(code=code, name=name) for code, name in ROLES.items()]
+def list_roles(
+    _: Annotated[CurrentUser, Depends(require_admin)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> list[RoleOut]:
+    # 역할 코드·권한은 공통이고 표시 이름만 회사 프로필에서 바꿀 수 있다.
+    names = role_names(profile_for(settings).role_labels)
+    return [RoleOut(code=code, name=name) for code, name in names.items()]
 
 
 @router.get("/users")

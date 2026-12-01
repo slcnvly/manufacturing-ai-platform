@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { WorkStandard, WorkStandardList } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 interface StandardForm {
@@ -87,7 +88,7 @@ export function WorkStandardsPage() {
         </Flex>
       ),
     },
-    { title: '제품 모델', render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
+    { title: word('product_model'), render: (_, r) => (r.model_code === '' ? <Tag color="blue">공통</Tag> : r.model_code) },
     { title: '순서', dataIndex: 'step_no', align: 'right' },
     { title: '작업', dataIndex: 'title' },
     { title: '절차', dataIndex: 'procedure', render: (value: string) => <span style={{ whiteSpace: 'pre-wrap' }}>{value}</span> },
@@ -140,7 +141,7 @@ export function WorkStandardsPage() {
         <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 작업 표준은 가상 데이터이며 실제 작업표준서가 아닙니다." />
       )}
       <Typography.Text type="secondary">
-        [가정] 작업 표준 1줄 = 공정 × 제품 모델 × 순서(단계). 제품 모델을 비우면 모든 제품에 공통인 절차입니다. 온도·압력처럼 숫자로 관리하는
+        [가정] 작업 표준 1줄 = 공정 × {word('product_model')} × 순서(단계). {word('product_model')}을 비우면 모든 제품에 공통인 절차입니다. 온도·압력처럼 숫자로 관리하는
         작업 조건은 이 화면에 두지 않습니다(작업조건관리에서 다룰 예정).
       </Typography.Text>
       <Flex gap={8} wrap align="center">
@@ -152,7 +153,7 @@ export function WorkStandardsPage() {
           onChange={(value) => setProcess(value)}
           options={processes.map((p) => ({ value: p.code, label: `${p.name} (${p.step_count})` }))}
         />
-        <Input.Search allowClear placeholder="제품 모델(그 모델과 공통 절차)" style={{ width: 260 }} onSearch={(value) => setModel(value.trim())} />
+        <Input.Search allowClear placeholder={`${word('product_model')}(그 모델과 공통 절차)`} style={{ width: 260 }} onSearch={(value) => setModel(value.trim())} />
         <Input.Search allowClear placeholder="작업·절차·주의 사항 검색" style={{ width: 260 }} onSearch={(value) => setKeyword(value.trim())} />
         {canWrite && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
@@ -187,7 +188,7 @@ export function WorkStandardsPage() {
           <Form.Item label="공정" name="process_code" rules={[{ required: true }]}>
             <Select options={processes.map((p) => ({ value: p.code, label: p.name }))} />
           </Form.Item>
-          <Form.Item label="제품 모델" name="model_code" extra="비워 두면 모든 제품에 공통인 절차입니다." rules={[{ max: 50 }]}>
+          <Form.Item label={word('product_model')} name="model_code" extra="비워 두면 모든 제품에 공통인 절차입니다." rules={[{ max: 50 }]}>
             <Input autoComplete="off" placeholder="공통" />
           </Form.Item>
           <Form.Item label="순서" name="step_no" rules={[{ required: true }]}>

@@ -7,6 +7,7 @@ import { Link } from 'react-router'
 import { useMe } from '../auth/context'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const MATCHED: Record<LotTrace['matched_by'], string> = {
@@ -91,7 +92,7 @@ export function LotTracePage() {
           loading={candidates.isFetching}
           dataSource={candidates.data?.items}
           pagination={false}
-          locale={{ emptyText: '일치하는 출하가 없습니다. 출하 전인 제작 건은 아래 버튼으로 수주번호를 그대로 조회하세요.' }}
+          locale={{ emptyText: `일치하는 출하가 없습니다. 출하 전인 ${word('production_order')}은 아래 버튼으로 수주번호를 그대로 조회하세요.` }}
           footer={() => (
             <Typography.Link onClick={() => setKey(keyword)}>
               "{keyword}"을(를) 번호 그대로 조회(제품 LOT·출하번호·수주번호가 정확히 일치해야 함)
@@ -120,7 +121,7 @@ export function LotTracePage() {
               description="이 추적 결과는 가상 데이터이며 실제 생산·출하 실적이 아닙니다."
             />
           )}
-          <Card size="small" title={`출하와 제작 건 (${MATCHED[data.matched_by]}로 찾음)`}>
+          <Card size="small" title={`출하와 ${word('production_order')} (${MATCHED[data.matched_by]}로 찾음)`}>
             <Descriptions size="small" column={{ xs: 1, md: 3 }}>
               <Descriptions.Item label="제품 LOT">{data.shipment?.product_lot_no ?? '출하 전'}</Descriptions.Item>
               <Descriptions.Item label="출하번호">{data.shipment?.shipment_no ?? '-'}</Descriptions.Item>
@@ -187,7 +188,7 @@ export function LotTracePage() {
               pagination={false}
               scroll={{ x: 'max-content' }}
               dataSource={data.materials}
-              locale={{ emptyText: '이 제작 건에 연결된 원자재 LOT이 없습니다.' }}
+              locale={{ emptyText: `이 ${word('production_order')}에 연결된 원자재 LOT이 없습니다.` }}
               columns={[
                 { title: '원자재 LOT', dataIndex: 'lot_no' },
                 { title: '입고일', dataIndex: 'received_on' },
@@ -197,14 +198,14 @@ export function LotTracePage() {
                 { title: '성적서 번호', render: (_, r) => r.mill_cert_no ?? '-' },
                 { title: '입고검사', render: (_, r) => <ResultTag result={r.latest_inspection} /> },
                 {
-                  title: '같은 LOT을 쓴 다른 제작 건',
+                  title: `같은 LOT을 쓴 다른 ${word('production_order')}`,
                   align: 'right',
                   render: (_, r) => `${r.other_order_count}건`,
                 },
               ]}
             />
             <Typography.Text type="secondary">
-              다른 제작 건의 목록과 영향 범위는 "입고재고관리 &gt; 원자재 이력조회"에서 원자재 LOT 번호로 봅니다.
+              다른 {word('production_order')}의 목록과 영향 범위는 "입고재고관리 &gt; 원자재 이력조회"에서 원자재 LOT 번호로 봅니다.
             </Typography.Text>
           </Card>
           <Card size="small" title="검사 기록">

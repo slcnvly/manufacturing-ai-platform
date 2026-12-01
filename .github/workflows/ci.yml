@@ -99,6 +99,8 @@ jobs:
           python-version-file: backend/.python-version
       - run: python -m unittest discover -s scripts -p 'test_*.py' -v
       - run: python scripts/check_features_sync.py
+      # 공통 코드에 회사 고유의 말이 늘지 않았는지(회사별 폴더만 예외, 남은 곳은 목록 파일)
+      - run: python scripts/check_company_words.py
 
   compose:
     runs-on: ubuntu-24.04

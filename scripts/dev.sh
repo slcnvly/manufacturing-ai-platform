@@ -5,7 +5,7 @@
 #   scripts/dev.sh up <회사> <synthetic|real>   그 환경으로 켜기(전환 포함)
 #   scripts/dev.sh admin <아이디> <표시이름>     지금 떠 있는 환경에 관리자 만들기
 #   scripts/dev.sh backup <회사> <종류>         그 환경의 DB만 켜서 pg_dump 백업(실제 환경을 켜기 전에)
-#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(테스트 전용 스택, 결과는 ~/kd-e2e/날짜/)
+#   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(테스트 전용 스택, 결과는 ~/e2e-results/<회사>/날짜/)
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
@@ -21,6 +21,13 @@
 # 붙는다). 이 스크립트는 항상 deploy 파일을 읽고 켜므로 터미널에 따라 결과가 달라지지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+results_dir() {
+  # 브라우저 점검 결과 폴더(저장소 밖). 회사마다 따로 둔다: ~/e2e-results/<회사>/<날짜>
+  # $1 = 회사. 회사 값이 없으면 멈춘다(다른 회사 폴더에 섞어 넣지 않는다).
+  local company="${1:?결과 폴더를 정할 회사 값이 없습니다}"
+  echo "$HOME/e2e-results/${company}/$(date +%Y-%m-%d)"
+}
 
 running_env() {
   docker inspect manufacturing-ai-platform-backend-1 \
@@ -194,7 +201,7 @@ e2e() {
   load_test_env
   local run_id out fixtures password code=0
   run_id="$(date +%m%d%H%M%S)"
-  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/${run_id}"
+  out="$(results_dir "$COMPANY")/${run_id}"
   fixtures="backend/.synthetic/e2e/${run_id}"
   mkdir -p "$out"
   password="$(new_test_password)"
@@ -255,7 +262,7 @@ e2e_readonly() {
   kind="$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^DATA_KIND=//p')"
   [ -n "$kind" ] || { echo "떠 있는 backend가 없습니다. scripts/dev.sh up <회사> <종류> 먼저." >&2; exit 2; }
   run_id="$(date +%m%d%H%M%S)"
-  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/readonly-${kind}-${run_id}"
+  out="$(results_dir "$(echo "$env_now" | tr ' ' '\n' | sed -n 's/^COMPANY=//p')")/readonly-${kind}-${run_id}"
   mkdir -p "$out"
   if [ "$kind" = "synthetic" ]; then
     login="e2e_admin"
@@ -288,7 +295,7 @@ e2e_prod() {
   load_test_env
   local run_id out fixtures password code=0 tag ready=""
   run_id="$(date +%m%d%H%M%S)"
-  out="$HOME/kd-e2e/$(date +%Y-%m-%d)/prod-${run_id}"
+  out="$(results_dir "$COMPANY")/prod-${run_id}"
   fixtures="$(mktemp -d)"
   mkdir -p "$out"
   password="$(new_test_password)"
@@ -394,7 +401,7 @@ deliverables() {
     'mkdir -p .test-results && pytest -q --junitxml=.test-results/pytest.xml 2>&1 | tail -1'
   # readonly-real-*: 실제 환경에서 사용자가 돌린 읽기 전용 점검. 결과표의 화면 이름·결과만 옮긴다(캡처는 옮기지 않는다)
   for pattern in '[0-9]*' 'readonly-synthetic-*' 'prod-*' 'readonly-real-*'; do
-    latest="$(find "$HOME/kd-e2e" -mindepth 2 -maxdepth 2 -type d -name "$pattern" 2>/dev/null | sort | tail -1)"
+    latest="$(find "$HOME/e2e-results/${company}" -mindepth 2 -maxdepth 2 -type d -name "$pattern" 2>/dev/null | sort | tail -1)"
     if [ -n "$latest" ] && [ -f "$latest/results.json" ]; then args+=(--e2e "$latest"); fi
   done
   # 결과 폴더는 저장소 밖에 있어 읽기 전용으로 붙인다. 문서는 호스트 사용자 소유로 쓴다

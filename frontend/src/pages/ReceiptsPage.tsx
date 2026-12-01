@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
+import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -112,7 +113,7 @@ export function ReceiptsPage() {
       : []),
     { title: '성적서 번호', dataIndex: 'mill_cert_no', render: (_, r) => r.mill_cert_no ?? '-' },
     { title: '입고검사', render: (_, r) => <InspectionTag result={r.latest_inspection} /> },
-    { title: '사용한 제작 건', dataIndex: 'used_order_count', align: 'right' },
+    { title: `사용한 ${word('production_order')}`, dataIndex: 'used_order_count', align: 'right' },
     { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [

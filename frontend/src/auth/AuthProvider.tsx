@@ -3,13 +3,16 @@ import { Button, Result, Spin } from 'antd'
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { ApiError, apiFetch, setAuthErrorListener } from '../api/client'
 import type { Me } from '../api/types'
+import { setCompanyWords } from './companyWords'
 import { AuthContext, type AuthState } from './context'
 
 const ME_KEY = ['auth', 'me'] as const
 
 async function fetchMe(): Promise<Me | null> {
   try {
-    return await apiFetch<Me>('/auth/me', { notifyAuthError: false })
+    const me = await apiFetch<Me>('/auth/me', { notifyAuthError: false })
+    setCompanyWords(me)
+    return me
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return null
@@ -26,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (me: Me | null) => {
       // 사용자가 바뀌면 이전 사용자의 화면 데이터를 남기지 않는다.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] })
+      if (me !== null) setCompanyWords(me)
       queryClient.setQueryData(ME_KEY, me)
     },
     [queryClient],

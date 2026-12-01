@@ -1,4 +1,6 @@
 // 감사 로그 action 코드 → 화면 표시 이름. 목록에 없는 코드는 코드 그대로 보여준다.
+import { word } from '../auth/companyWords'
+
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'auth.login_succeeded': '로그인 성공',
   'auth.login_failed': '로그인 실패',
@@ -20,7 +22,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'shipment.created': '출하 등록',
   'shipment.updated': '출하 수정',
   'process_result.saved': '공정 실적 저장',
-  'production_order.created': '제작 건 등록',
+  // {production_order}는 회사별 말로 바뀐다(auditActionLabel)
+  'production_order.created': '{production_order} 등록',
   'production_order.work_order_confirmed': '작업지시 확정',
   'inspection.created': '검사 결과 등록',
   'kpi_target.set': 'KPI 기준·목표 설정',
@@ -59,5 +62,5 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 }
 
 export function auditActionLabel(action: string): string {
-  return AUDIT_ACTION_LABELS[action] ?? action
+  return (AUDIT_ACTION_LABELS[action] ?? action).replace('{production_order}', word('production_order'))
 }

@@ -55,6 +55,7 @@ from app.hub_baseline import (
     finish_batch,
     load_batch_out,
     lock_batch,
+    require_import_form,
     row_page,
     too_large,
     upload_limits,
@@ -81,7 +82,9 @@ from app.request_import import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/hub", tags=["hub"])
+router = APIRouter(
+    prefix="/hub", tags=["hub"], dependencies=[Depends(require_import_form("request_table"))]
+)
 
 FORM_KIND = "request"
 SENT_FILE_REJECTED = "보낸 표 파일을 읽을 수 없습니다. 보낸 그대로의 표인지 확인해 주세요."

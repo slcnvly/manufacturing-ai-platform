@@ -7,6 +7,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { MaterialLot, MaterialLotPage, SupplierQualityData, SupplierQualityRow } from '../api/types'
+import { word } from '../auth/companyWords'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
@@ -19,9 +20,9 @@ const COLUMNS: TableColumnsType<SupplierQualityRow> = [
   { title: '검사 전 LOT', dataIndex: 'uninspected_lot_count', align: 'right' },
   { title: '입고 중량(kg)', dataIndex: 'total_weight_kg', align: 'right' },
   { title: '납품 기간', render: (_, r) => `${r.first_received_on} ~ ${r.last_received_on}` },
-  { title: '쓴 제작 건', dataIndex: 'used_order_count', align: 'right' },
+  { title: () => `쓴 ${word('production_order')}`, dataIndex: 'used_order_count', align: 'right' },
   {
-    title: '그 제작 건의 클레임(참고)',
+    title: () => `그 ${word('production_order')}의 클레임(참고)`,
     align: 'right',
     render: (_, r) => (r.linked_claim_count > 0 ? <Tag color="red">{r.linked_claim_count}건</Tag> : '없음'),
   },
@@ -60,8 +61,8 @@ export function SupplierQualityPage() {
         <Typography.Text type="secondary">비워 두면 전체 기간입니다.</Typography.Text>
       </Flex>
       <Typography.Text type="secondary">
-        [가정] 불합격률 = 가장 최근 입고검사 결과가 불합격인 LOT ÷ 검사받은 LOT. 검사 전인 LOT은 분모에 넣지 않습니다. "그 제작 건의 클레임"은
-        이 공급처 자재를 쓴 제작 건에 접수된 클레임 수이며, 원인이 그 자재라는 뜻은 아닙니다. 위험 공급처를 자동으로 판정하지 않습니다.
+        [가정] 불합격률 = 가장 최근 입고검사 결과가 불합격인 LOT ÷ 검사받은 LOT. 검사 전인 LOT은 분모에 넣지 않습니다. "그 {word('production_order')}의 클레임"은
+        이 공급처 자재를 쓴 {word('production_order')}에 접수된 클레임 수이며, 원인이 그 자재라는 뜻은 아닙니다. 위험 공급처를 자동으로 판정하지 않습니다.
       </Typography.Text>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
@@ -109,7 +110,7 @@ export function SupplierQualityPage() {
                 render: (_, r) =>
                   r.latest_inspection === null ? <Tag>검사 전</Tag> : r.latest_inspection === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>,
               },
-              { title: '쓴 제작 건', dataIndex: 'used_order_count', align: 'right' },
+              { title: `쓴 ${word('production_order')}`, dataIndex: 'used_order_count', align: 'right' },
             ]}
           />
         </Card>

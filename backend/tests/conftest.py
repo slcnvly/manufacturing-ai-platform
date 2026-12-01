@@ -91,6 +91,34 @@ def test_engine(test_database_url: str, migrated_test_database: None) -> Iterato
 
 
 @pytest.fixture(autouse=True)
+def import_forms_open() -> Iterator[None]:
+    """양식 가져오기(HUB-01) 엔진 테스트는 회사 조건을 열어 두고 돈다.
+
+    기본 테스트 회사의 프로필에는 회사 전용 양식이 없다(없으면 API가 404). 양식 엔진의 동작은 회사와
+    무관하게 시험하고, 회사 조건 자체는 test_company_import_forms.py가 실제 검사 함수로 확인한다
+    (그 테스트는 real_import_form_guard로 이 열어 둠을 걷어 낸다).
+    """
+    from app.hub_baseline import IMPORT_FORM_GUARDS
+    from app.main import app
+
+    for guard in IMPORT_FORM_GUARDS.values():
+        app.dependency_overrides[guard] = lambda: None
+    yield
+    for guard in IMPORT_FORM_GUARDS.values():
+        app.dependency_overrides.pop(guard, None)
+
+
+@pytest.fixture
+def real_import_form_guard(import_forms_open: None) -> None:
+    """회사 조건 검사를 실제 그대로 쓴다(열어 둠을 걷어 낸다)."""
+    from app.hub_baseline import IMPORT_FORM_GUARDS
+    from app.main import app
+
+    for guard in IMPORT_FORM_GUARDS.values():
+        app.dependency_overrides.pop(guard, None)
+
+
+@pytest.fixture(autouse=True)
 def clean_tables(test_engine: Engine) -> None:
     """각 테스트 전에 이번 작업의 테이블을 비운다(테스트 DB에서만 실행된다)."""
     truncate_all(test_engine)

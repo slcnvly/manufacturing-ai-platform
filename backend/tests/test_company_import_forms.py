@@ -1,0 +1,153 @@
+"""회사 전용 양식 가져오기의 회사 조건과 회사별 말 테스트 (HUB-01, ADM-01, ADM-03, KPI-01).
+
+- 양식 가져오기 API는 그 회사 프로필(import_forms)에 있을 때만 열린다. 없으면 404.
+- /auth/me는 회사별 말·양식 목록을 회사 프로필에서 준다. 프로필에 없는 말은 "미정" 문구다
+  (다른 회사의 말을 대신 주지 않는다).
+회사 이름은 테스트에 적지 않는다(설치된 회사 프로필에서 고른다).
+"""
+
+from collections.abc import Callable
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+
+from app.company import (
+    NOTIFICATION_RULE_CODES,
+    TERM_KEYS,
+    CompanyProfile,
+    installed_companies,
+    load_profile,
+    term,
+    undecided_label,
+)
+from app.permissions import ROLES, role_names
+from tests.helpers import CSRF
+from tests.order_helpers import admin_client, override_settings
+
+MakeClient = Callable[[], TestClient]
+
+FORM_PATHS = {
+    "baseline": "/hub/baseline-imports",
+    "request_table": "/hub/request-imports",
+}
+
+
+def _company(*, with_form: str | None = None, without_form: str | None = None) -> str:
+    for code in installed_companies():
+        forms = load_profile(code).import_forms
+        if with_form is not None and with_form in forms:
+            return code
+        if without_form is not None and without_form not in forms:
+            return code
+    raise AssertionError("조건에 맞는 회사 프로필이 없습니다.")
+
+
+@pytest.mark.parametrize("form", sorted(FORM_PATHS))
+def test_import_form_api_is_404_for_company_without_the_form(
+    make_client: MakeClient, test_engine: Engine, real_import_form_guard: None, form: str
+) -> None:
+    """HUB-01: 이 회사의 양식이 아니면 목록·올리기·상세·확정·취소가 모두 404다."""
+    client = admin_client(make_client, test_engine)
+    path = FORM_PATHS[form]
+    with override_settings(company=_company(without_form=form)):
+        assert client.get(path).status_code == 404
+        assert client.get(f"{path}/1").status_code == 404
+        assert client.get(f"{path}/1/rows").status_code == 404
+        upload = client.post(
+            path,
+            headers=CSRF,
+            data={"data_source": "synthetic"},
+            files={"file": ("a.xlsx", b"x", "application/octet-stream")},
+        )
+        assert upload.status_code == 404
+        assert client.post(f"{path}/1/confirm", headers=CSRF).status_code == 404
+        assert client.post(f"{path}/1/cancel", headers=CSRF).status_code == 404
+
+
+@pytest.mark.parametrize("form", sorted(FORM_PATHS))
+def test_import_form_api_is_open_for_company_with_the_form(
+    make_client: MakeClient, test_engine: Engine, real_import_form_guard: None, form: str
+) -> None:
+    """HUB-01: 그 양식을 쓰는 회사에서는 목록이 열린다."""
+    client = admin_client(make_client, test_engine)
+    with override_settings(company=_company(with_form=form)):
+        response = client.get(FORM_PATHS[form])
+    assert response.status_code == 200
+
+
+def test_import_form_guard_runs_for_logged_out_caller_too(
+    make_client: MakeClient, real_import_form_guard: None
+) -> None:
+    """HUB-01: 로그인하지 않아도 다른 회사의 양식 경로는 있는지조차 알려 주지 않는다(404)."""
+    with override_settings(company=_company(without_form="baseline")):
+        assert make_client().get("/hub/baseline-imports").status_code == 404
+
+
+@pytest.mark.parametrize("code", installed_companies())
+def test_me_gives_company_words_from_the_profile(
+    make_client: MakeClient, test_engine: Engine, code: str
+) -> None:
+    """ADM-01: /auth/me의 회사별 말·양식 목록은 그 회사 프로필 값이다."""
+    profile = load_profile(code)
+    client = admin_client(make_client, test_engine)
+    with override_settings(company=code):
+        me = client.get("/auth/me").json()
+    assert me["company_name"] == profile.display_name
+    assert me["import_forms"] == sorted(profile.import_forms)
+    assert set(me["terms"]) == set(TERM_KEYS)
+    for key in TERM_KEYS:
+        assert me["terms"][key] == term(profile, key)
+    assert me["undecided_label"] == undecided_label(profile)
+
+
+def test_missing_term_is_shown_as_undecided_not_borrowed() -> None:
+    """프로필에 없는 말은 "<회사> 계획서 기준 미정"이다. 다른 회사의 값을 빌리지 않는다."""
+    empty = CompanyProfile(code="zz", display_name="시험회사")
+    for key in TERM_KEYS:
+        assert term(empty, key) == "시험회사 계획서 기준 미정"
+    # 공통 기본값이 없어야 한다: KPI 정의, 알림 규칙, 양식
+    assert empty.lead_time_kpis == ()
+    assert empty.notification_rules == ()
+    assert empty.import_forms == frozenset()
+
+
+@pytest.mark.parametrize("code", installed_companies())
+def test_profile_values_are_known_codes(code: str) -> None:
+    """회사 프로필의 알림 규칙·말·역할 이름은 공통 코드가 아는 키만 쓴다."""
+    profile = load_profile(code)
+    assert set(profile.notification_rules) <= set(NOTIFICATION_RULE_CODES)
+    assert set(profile.terms) <= set(TERM_KEYS)
+    assert set(profile.role_labels) <= set(ROLES)
+    assert profile.import_forms <= {"baseline", "request_table"}
+
+
+def test_role_names_can_be_relabelled_by_profile_only() -> None:
+    """ADM-01: 역할 구조는 공통이고 표시 이름만 회사 프로필이 바꾼다."""
+    assert role_names({}) == ROLES
+    renamed = role_names({"viewer": "열람"})
+    assert renamed["viewer"] == "열람"
+    assert set(renamed) == set(ROLES)
+    assert renamed["admin"] == ROLES["admin"]
+
+
+@pytest.mark.parametrize("code", installed_companies())
+def test_notification_rules_follow_the_profile(
+    make_client: MakeClient, test_engine: Engine, code: str
+) -> None:
+    """ADM-03: 알림 규칙 목록은 회사 프로필의 규칙만, 설명의 말은 그 회사의 말로 나온다."""
+    profile = load_profile(code)
+    client = admin_client(make_client, test_engine)
+    with override_settings(company=code):
+        body = client.get("/adm/notification-rules").json()
+        unknown = client.patch(
+            "/adm/notification-rules/no_such_rule", json={"enabled": False}, headers=CSRF
+        )
+    assert [rule["code"] for rule in body["rules"]] == [
+        c for c in NOTIFICATION_RULE_CODES if c in profile.notification_rules
+    ]
+    assert unknown.status_code == 404
+    for rule in body["rules"]:
+        assert "{" not in rule["description"]
+        if rule["code"] == "delivery_risk":
+            assert term(profile, "production_order") in rule["description"]
