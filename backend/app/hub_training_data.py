@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -111,6 +112,17 @@ class Kind:
     has_price: bool
     stats: Callable[[Session], Stats] | None
     rows: Callable[[Session], tuple[Sequence[str], list[Sequence[Any]]]] | None
+    # 이 종류를 받는 양식(회사 프로필의 import_forms). 그 양식이 없는 회사에는 이 종류가 없다
+    requires_form: str = ""
+
+
+def company_kinds(profile: CompanyProfile) -> list["Kind"]:
+    """이 회사가 쓰는 학습 데이터 종류(다른 회사의 양식으로만 받는 종류는 뺀다)."""
+    return [
+        kind
+        for kind in KINDS
+        if not kind.requires_form or kind.requires_form in profile.import_forms
+    ]
 
 
 def _time(column: Any) -> Any:
@@ -379,6 +391,7 @@ KINDS: tuple[Kind, ...] = (
         False,
         _answer_stats,
         _answer_rows,
+        requires_form="request_table",
     ),
 )
 KIND_BY_KEY = {kind.key: kind for kind in KINDS}
@@ -454,7 +467,7 @@ def get_training_data(current: Reader, db: Db, settings: AppSettings) -> Trainin
     for record in records:
         latest.setdefault(record.dataset, record)
     kinds = []
-    for kind in KINDS:
+    for kind in company_kinds(profile_for(settings)):
         stats = kind.stats(db) if kind.stats else None
         reason = _blocked(kind, stats, current.user.role)
         last = latest.get(kind.key)
@@ -514,7 +527,7 @@ def export_training_data(
 ) -> Response:
     """학습 데이터를 엑셀로 내보내고 버전을 기록한다(종류마다 1부터 늘어난다)."""
     kind = KIND_BY_KEY.get(key)
-    if kind is None:
+    if kind is None or kind not in company_kinds(profile_for(settings)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, UNKNOWN_DETAIL)
     if kind.rows is None or kind.stats is None:
         raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE_DETAIL)

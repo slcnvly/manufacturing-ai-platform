@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import CompanyProfile, final_process_code, profile_for
+from app.company import CompanyProfile, final_process_code, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, ProcessResult, ProductionOrder
@@ -40,7 +40,8 @@ Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 ProcessCode = Annotated[str, StringConstraints(min_length=1, max_length=50, pattern=r"^[^\s/]+$")]
 State = Literal["not_started", "in_progress", "completed"]
 
-ORDER_NOT_FOUND_DETAIL = "제작 건을 찾을 수 없습니다."
+# {production_order}는 회사별 말로 채운다(app.company.worded)
+ORDER_NOT_FOUND_DETAIL = "{production_order}을 찾을 수 없습니다."
 UNKNOWN_PROCESS_DETAIL = "이 회사의 공정 목록에 없는 공정 코드입니다."
 END_WITHOUT_START_DETAIL = "시작 시각 없이 종료 시각만 넣을 수 없습니다."
 TIME_ORDER_DETAIL = "종료 시각은 시작 시각보다 앞설 수 없습니다."
@@ -292,7 +293,7 @@ def list_orders(
 def get_order(order_id: int, _: Reader, db: Db, settings: AppSettings) -> OrderProcesses:
     order = db.get(ProductionOrder, order_id)
     if order is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND_DETAIL)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, worded(settings, ORDER_NOT_FOUND_DETAIL))
     return order_processes(db, order, settings)
 
 
@@ -311,7 +312,7 @@ def save_process(
         select(ProductionOrder).where(ProductionOrder.id == order_id).with_for_update()
     ).one_or_none()
     if order is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND_DETAIL)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, worded(settings, ORDER_NOT_FOUND_DETAIL))
     standard = next((p for p in profile.standard_processes if p.code == process_code), None)
     if profile.standard_processes and standard is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_PROCESS_DETAIL)

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import profile_for
+from app.company import profile_for, worded
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Customer, Item, ProductionOrder, SalesOrder
@@ -51,9 +51,10 @@ Remarks = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 Quantity = Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=6)]
 
 SALES_ORDER_NOT_FOUND_DETAIL = "확정된 수주에 없는 수주번호입니다."
-ALREADY_EXISTS_DETAIL = "이 수주번호의 제작 건이 이미 있습니다."
+# {production_order}는 회사별 말로 채운다(app.company.worded)
+ALREADY_EXISTS_DETAIL = "이 수주번호의 {production_order}이 이미 있습니다."
 SEQ_FAILED_DETAIL = "순번을 부여하지 못했습니다. 다시 시도해 주세요."
-ORDER_NOT_FOUND_DETAIL = "제작 건을 찾을 수 없습니다."
+ORDER_NOT_FOUND_DETAIL = "{production_order}을 찾을 수 없습니다."
 FUTURE_DETAIL = "지금보다 뒤의 시각은 넣을 수 없습니다."
 BEFORE_ORDER_DETAIL = "작업지시 확정 시각은 수주 확정 시각보다 앞설 수 없습니다."
 DUPLICATE_WORK_ORDER_DETAIL = "이미 쓰고 있는 작업지시번호입니다."
@@ -270,7 +271,8 @@ def create_order(
         break
     if order is None:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, SEQ_FAILED_DETAIL if many else ALREADY_EXISTS_DETAIL
+            status.HTTP_409_CONFLICT,
+            SEQ_FAILED_DETAIL if many else worded(settings, ALREADY_EXISTS_DETAIL),
         )
     record_audit(
         db,
@@ -298,7 +300,7 @@ def confirm_work_order(
         select(ProductionOrder).where(ProductionOrder.id == order_id).with_for_update()
     ).one_or_none()
     if order is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND_DETAIL)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, worded(settings, ORDER_NOT_FOUND_DETAIL))
     if body.confirmed_at > datetime.now(UTC):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FUTURE_DETAIL)
     if order.order_confirmed_at is not None and body.confirmed_at < order.order_confirmed_at:

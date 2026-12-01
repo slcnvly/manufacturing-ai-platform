@@ -11,6 +11,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app import permissions
+from app.company import profile_for, term
+from app.config import get_settings
 from app.inb_data_quality import CHECKS, LOT_LIMIT, normalize_grade
 from app.models import Inspection, MaterialUsage
 from tests.helpers import CSRF
@@ -134,7 +136,11 @@ def test_inb03_each_rule_flags_only_matching_lots(
     assert over["detail"] == "입고 500 kg, 사용 합계 500.5 kg"
     (early,) = _check(body, "used_before_receipt")["lots"]
     assert early["detail"] == "입고일 2026-11-02, 가장 이른 사용일 2026-11-01"
-    assert "제작 건 1건" in _check(body, "used_after_fail")["lots"][0]["detail"]
+    # 만드는 일의 단위는 회사 프로필의 말이다(설명에 자리 표시가 그대로 남지 않는다)
+    unit = term(profile_for(get_settings()), "production_order")
+    used = _check(body, "used_after_fail")
+    assert f"{unit} 1건" in used["lots"][0]["detail"]
+    assert unit in used["description"] and "{" not in used["description"]
     # 단가·금액은 나가지 않는다
     assert "price" not in str(body) and "4200" not in str(body)
 

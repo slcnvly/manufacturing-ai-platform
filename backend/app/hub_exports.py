@@ -24,7 +24,13 @@ from sqlalchemy.orm import Session, aliased
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import CompanyProfile, final_process_code, profile_for
+from app.company import (
+    CompanyProfile,
+    final_process_code,
+    final_stage_label,
+    profile_for,
+    worded,
+)
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -227,7 +233,8 @@ def _lead_times(
     columns = [
         Column("수주번호"), Column("제품"), Column("고객사"), Column("약속 납기일"),
         Column("수주 확정 시각"), Column("작업지시번호"), Column("작업지시 확정 시각"),
-        Column("포장 완료 시각"), Column("출하 완료 시각"), Column("출처"),
+        # 마지막 단계를 부르는 말은 회사 프로필에서 온다("… 완료 시각")
+        Column(f"{final_stage_label(profile)} 완료 시각"), Column("출하 완료 시각"), Column("출처"),
     ]  # fmt: skip
     packing = (
         select(ProcessResult.production_order_id, ProcessResult.ended_at)
@@ -307,7 +314,14 @@ DATASETS: tuple[Dataset, ...] = (
     Dataset("inspections", "검사 결과", "SHP", Inspection, _inspections),
     Dataset("shipments", "출하", "SHP", Shipment, _shipments),
     Dataset("claims", "클레임", "SHP", Claim, _claims),
-    Dataset("lead_times", "리드타임 기준 시각(제작 건별)", "KPI", ProductionOrder, _lead_times),
+    # {production_order}는 회사별 말로 채운다(app.company.worded)
+    Dataset(
+        "lead_times",
+        "리드타임 기준 시각({production_order}별)",
+        "KPI",
+        ProductionOrder,
+        _lead_times,
+    ),
 )
 BY_KEY = {d.key: d for d in DATASETS}
 
@@ -345,7 +359,7 @@ def list_exports(current: Reader, db: Db, settings: AppSettings) -> ExportList:
         items=[
             ExportInfo(
                 key=d.key,
-                name=d.name,
+                name=worded(settings, d.name),
                 menu_name=MENUS[d.menu],
                 row_count=_count(db, d) if has_permission(role, d.menu, "read") else 0,
                 has_price_columns=d.has_price,
@@ -387,7 +401,7 @@ def download_export(
     sheet.freeze_panes = "A2"
     note = book.create_sheet("안내")
     for line in (
-        ("자료", dataset.name),
+        ("자료", worded(settings, dataset.name)),
         ("데이터 종류", kind_text),
         ("내려받은 시각(한국 시간)", downloaded_at),
         ("행 수", len(rows)),

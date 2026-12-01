@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import profile_for, terms
+from app.company import profile_for, term, terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.dsh_shipping import shipping_status
@@ -165,7 +165,9 @@ def _delivery_risk(db: Session, settings: Settings) -> list[Draft]:
 
 
 def _inspection_fail(db: Session, settings: Settings) -> list[Draft]:
-    names = {t.code: t.name for t in profile_for(settings).inspection_types}
+    profile = profile_for(settings)
+    names = {t.code: t.name for t in profile.inspection_types}
+    order_word = term(profile, "production_order")
     since = func.now() - timedelta(days=LOOKBACK_DAYS)
     rows = db.execute(
         select(Inspection, ProductionOrder.order_no, MaterialLot.lot_no)
@@ -182,7 +184,7 @@ def _inspection_fail(db: Session, settings: Settings) -> list[Draft]:
                 "inspection_fail",
                 f"inspection_fail:{inspection.id}",
                 f"검사 불합격: {name} {target}",
-                f"{name}에서 불합격이 등록됐습니다({'제작 건' if order_no else '원자재 LOT'} "
+                f"{name}에서 불합격이 등록됐습니다({order_word if order_no else '원자재 LOT'} "
                 f"{target}).",
                 "/shp-03",
                 target,

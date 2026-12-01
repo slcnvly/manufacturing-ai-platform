@@ -13,7 +13,7 @@
 
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -31,6 +31,7 @@ from pydantic import (
 from sqlalchemy import Engine, and_, func, literal, or_, select, text
 from sqlalchemy.orm import Session
 
+from app.company import fill_terms
 from app.config import Settings
 from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder, User
 from app.permissions import has_permission
@@ -907,3 +908,14 @@ TOOL_MENUS.update(_docs.MENUS)
 ARG_MODELS.update(_docs.ARGS)
 EXECUTORS.update(_docs.RUNNERS)
 TOOL_NAMES = frozenset(d["name"] for d in TOOL_DEFINITIONS)
+
+
+def tool_definitions(words: Mapping[str, str]) -> list[dict[str, Any]]:
+    """모델과 화면에 주는 도구 정의. 설명의 {production_order} 같은 자리를 회사별 말로 채운다.
+
+    words = app.company.terms(프로필). TOOL_DEFINITIONS는 자리가 채워지지 않은 원본이다.
+    """
+    return [
+        {**definition, "description": fill_terms(definition["description"], words)}
+        for definition in TOOL_DEFINITIONS
+    ]

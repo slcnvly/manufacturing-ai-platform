@@ -31,8 +31,18 @@ from app.request_form import (
 )
 from tests.company_generators import filled_rows, filled_workbook, sent_rows, sent_workbook
 from tests.helpers import CSRF, audit_rows, audit_text
-from tests.order_helpers import XLSX_MIME, admin_client, role_client
+from tests.order_helpers import XLSX_MIME, admin_client, override_settings, role_client
 from tests.test_qte_cad import MakeClient
+
+
+def _company_with_request_table() -> str:
+    from app.company import installed_companies, load_profile
+
+    for code in installed_companies():
+        if "request_table" in load_profile(code).import_forms:
+            return code
+    raise AssertionError("자료 요청 표 양식이 있는 회사 프로필이 없습니다.")
+
 
 LIMITS = UploadLimits(50_000_000, 200, 5000)
 
@@ -250,7 +260,10 @@ def test_preview_then_confirm_applies_each_sheet(
     accuracy = client.get("/qte/quote-accuracy").json()["summary"]
     assert accuracy["answer_count"] == 2 and accuracy["excluded"] == {"no_drawing": 2}
     # 학습 데이터관리의 도면 확인표 정답
-    kinds = {k["key"]: k for k in client.get("/hub/training-data").json()["kinds"]}
+    # (이 종류는 자료 요청 표 양식이 있는 회사에만 있다. 양식 엔진 테스트는 회사 조건을 열어 두고
+    # 도므로, 이 확인만 그 양식이 있는 회사 프로필로 한다)
+    with override_settings(company=_company_with_request_table()):
+        kinds = {k["key"]: k for k in client.get("/hub/training-data").json()["kinds"]}
     assert kinds["drawing_answers"]["ready_count"] == 3
 
     uploaded = audit_rows(test_engine, "request_import.uploaded")[0]["after"]

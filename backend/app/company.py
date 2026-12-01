@@ -297,6 +297,21 @@ def terms(profile: CompanyProfile) -> dict[str, str]:
     return {key: term(profile, key) for key in TERM_KEYS}
 
 
+def fill_terms(text: str, words: Mapping[str, str]) -> str:
+    """문구 안의 {production_order} 같은 자리(TERM_KEYS)를 회사별 말로 바꾼다.
+
+    str.format을 쓰지 않는다(문구에 다른 중괄호가 있어도 건드리지 않게).
+    """
+    for key, value in words.items():
+        text = text.replace("{" + key + "}", value)
+    return text
+
+
+def worded(settings: "Settings", text: str) -> str:
+    """서버가 만드는 문구(오류 안내 등)를 이 실행 환경 회사의 말로 채운다."""
+    return fill_terms(text, terms(profile_for(settings)))
+
+
 def final_process_name(profile: CompanyProfile) -> str:
     """마지막 공정(이 공정이 끝나면 만든 것으로 본다)의 이름. 공정 목록이 없으면 미정 문구."""
     code = final_process_code(profile)
