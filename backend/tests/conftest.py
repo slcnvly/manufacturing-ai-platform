@@ -27,6 +27,21 @@ if TYPE_CHECKING:
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
+# 자동 테스트 전용 회사(tests/company_fixtures/testco)를 회사 폴더 목록에 붙인다.
+# 테스트 모듈이 import되기 전에 해야 한다(설정 객체가 COMPANY 값을 설치된 회사와 견준다).
+TEST_COMPANY = "testco"
+
+
+def _install_test_company() -> None:
+    import app.companies
+
+    fixtures = str(Path(__file__).resolve().parent / "company_fixtures")
+    if fixtures not in app.companies.__path__:
+        app.companies.__path__.append(fixtures)
+
+
+_install_test_company()
+
 _validated_test_database_url: str | None = None
 
 
@@ -49,9 +64,9 @@ def pytest_configure(config: pytest.Config) -> None:
         del os.environ[name]
     os.environ["AGENT_ENABLED"] = "false"
     # 테스트는 항상 가상 데이터 환경으로 실행한다(개발 스택이 실제 데이터 환경이어도 같게, KD-1).
-    # 기본 회사는 표준 공정 대응이 없는 쪽으로 고정한다(공통 코드 테스트가 회사 값에 기대지 않게).
+    # 기본 회사는 테스트 전용 회사다(공통 코드 테스트가 실제 회사 프로필 값에 기대지 않게).
     # 회사별 동작은 override_settings(company=...)로 따로 테스트한다(test_company_separation.py).
-    os.environ["COMPANY"] = "onetouch"
+    os.environ["COMPANY"] = TEST_COMPANY
     os.environ["DATA_KIND"] = "synthetic"
     os.environ.pop("COMPANY_PROCESS_MAP", None)
     # 외부 네트워크 차단(소켓 수준). 테스트 DB 호스트 이름 조회만 허용한다.

@@ -2,12 +2,45 @@
 
 값의 근거는 원터치 사업계획서(60쪽)의 쪽 번호로 적는다. 계획서에 근거가 없는 값은 넣지 않는다
 (화면에는 "원터치 계획서 기준 미정"으로 나온다). 정한 이유는 docs/onetouch/decisions.md.
-
-표준 공정 목록은 실제 공정이 확인되기 전이라 비워 둔다(docs/onetouch/decisions-for-pm.md).
-비어 있으면 공정 대응을 하지 않고 업로드한 공정코드를 그대로 쓴다.
+코드 값(공정코드·설비코드)은 계획서에 없어 [가정]으로 지었다. 실제 코드 체계가 오면 바꾼다.
 """
 
-from app.company import CompanyProfile, LeadTimeKpi
+from decimal import Decimal
+
+from app.company import (
+    CompanyProfile,
+    DataQualityTarget,
+    EquipmentSpec,
+    InspectionType,
+    LeadTimeKpi,
+    StandardProcess,
+)
+
+# 제품군(15쪽): 금속 프로파일
+PRODUCT_FAMILIES = ("잔넬", "T바", "각관", "C형강")
+
+# 표준 공정(2·21쪽): 코일 투입 – 피딩 – 타공 – 성형 – 용접 – 절단 – 검사 – 출하.
+# 외주 공정은 계획서에 언급이 없어 모두 사내 공정으로 둔다 [가정].
+STANDARD_PROCESSES = (
+    StandardProcess("P10", "코일 투입"),
+    StandardProcess("P20", "피딩"),
+    StandardProcess("P30", "타공"),
+    StandardProcess("P40", "성형"),
+    StandardProcess("P50", "용접"),
+    StandardProcess("P60", "절단"),
+    StandardProcess("P70", "검사"),
+    StandardProcess("P80", "출하"),
+)
+# 만든 것으로 보는 마지막 공정 = 절단 [가정]. 검사와 출하는 검사결과관리·출하관리가 따로 다룬다.
+FINAL_PROCESS_CODE = "P60"
+
+# 검사 종류: 입고 품질 판단(24쪽), 비전 검사(8·16·38쪽: 형상·용접·치수), 중량 검사(38쪽).
+# 53쪽 "검사 합격 LOT만 출하"에 따라 비전·중량 검사를 출하 조건으로 둔다 [가정].
+INSPECTION_TYPES = (
+    InspectionType("incoming", "입고검사", "material_lot"),
+    InspectionType("vision", "비전 검사", "production_order", required_for_shipment=True),
+    InspectionType("weight", "중량 검사", "production_order", required_for_shipment=True),
+)
 
 # 리드타임 KPI: 계획서 9쪽 측정방법 표의 "수주출하 리드타임"(수주일 ~ 출하일 소요일수)만
 # 근거가 있다.
@@ -22,11 +55,88 @@ LEAD_TIME_KPIS = (
     ),
 )
 
+# 수집 대상 설비(25쪽 연계 대상, 37~40쪽 데이터 수집 표). 설비코드는 [가정].
+_PROCESS_SIGNALS = ("속도", "압력", "온도", "전류", "가동시간")
+_CONDITION_SIGNALS = ("진동", "전류", "온도", "RPM")
+EQUIPMENT = (
+    EquipmentSpec(
+        "ROLLFORM-01", "롤포밍기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"
+    ),
+    EquipmentSpec(
+        "WELDER-01", "고주파 용접기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"
+    ),
+    EquipmentSpec("CUTTER-01", "절단기", "plc", _PROCESS_SIGNALS, "OPC-UA", Decimal("0.5"), "38쪽"),
+    EquipmentSpec(
+        "UNCOILER-01", "언코일러", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
+    ),
+    EquipmentSpec(
+        "ROLLFORM-01-S", "롤포밍기 상태", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
+    ),
+    EquipmentSpec(
+        "WELDER-01-S", "용접기 상태", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
+    ),
+    EquipmentSpec(
+        "CUTTER-01-S", "절단기(상태 센서)", "sensor", _CONDITION_SIGNALS, "센서", Decimal(1), "38쪽"
+    ),
+    EquipmentSpec(
+        "VISION-01", "비전 검사 설비", "vision", ("제품 이미지", "치수"), "Edge PC", None, "38쪽"
+    ),
+    EquipmentSpec("SCALE-01", "중량 저울", "scale", ("중량", "합격 여부"), "RS-232", None, "38쪽"),
+)
+
+# 데이터 유효성 목표(42~44쪽)
+DATA_QUALITY_TARGETS = (
+    DataQualityTarget(
+        "accuracy",
+        "데이터 정확성",
+        Decimal(95),
+        "도면 인식 결과·설비 수집값·검사값을 수작업 해석·실측값·측정 장비 값과 비교",
+        "44쪽",
+    ),
+    DataQualityTarget(
+        "consistency",
+        "데이터 정합성",
+        Decimal(95),
+        "도면 객체 ↔ BOM ↔ 생산 데이터 교차 확인, 공정 조건 ↔ 품질 결과의 일관성",
+        "44쪽",
+    ),
+    DataQualityTarget(
+        "linkage",
+        "데이터 연계성",
+        Decimal(95),
+        "수주 → 도면 → BOM → 생산 → 검사 → 출하 연결, LOT 기준 추적, 누락·단절 점검",
+        "44쪽",
+    ),
+    DataQualityTarget(
+        "time_sync",
+        "시계열 데이터 신뢰성(동기화율)",
+        Decimal(95),
+        "수집 시각 정렬·동기화, 수집 주기(0.5초·1초) 일관성, 결측·지연 보정 확인",
+        "44쪽",
+    ),
+    DataQualityTarget(
+        "ai_fitness",
+        "AI 학습 적합성",
+        None,
+        "견적 모델 학습 뒤 성능 평가, 학습·검증·시험 데이터 분리 기준(목표: 활용 적합 판정)",
+        "44쪽",
+    ),
+)
+
 PROFILE = CompanyProfile(
     code="onetouch",
     display_name="원터치",
     legacy_real_environment="onetouch",
+    standard_processes=STANDARD_PROCESSES,
+    # 올리는 자료의 공정코드는 표준 공정 코드를 그대로 쓴다고 본다 [가정: 원터치 양식이 오기 전].
+    # 목록에 없는 공정코드는 "대응 없음"(빠진 입력값)으로 표시된다.
+    form_process_map={process.code: process.code for process in STANDARD_PROCESSES},
+    packing_process_code=FINAL_PROCESS_CODE,
+    inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
+    product_families=PRODUCT_FAMILIES,
+    equipment=EQUIPMENT,
+    data_quality_targets=DATA_QUALITY_TARGETS,
     terms={
         # 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)", 17쪽 "작업지시 확인"
         # ("건"을 붙인 것은 문장의 조사 때문이다 [가정])
@@ -48,4 +158,6 @@ PROFILE = CompanyProfile(
         "claim_created",
         "shipment_blocked",
     ),
+    # 역할: 계획서에는 "역할 기반 접근 제어"(53쪽)와 사용자 계층(관리자 웹, 현장 단말, 모바일,
+    # 17쪽)만 있고 역할 목록이 없다. 공통 역할 이름을 그대로 쓴다(role_labels 없음). PM 질문.
 )

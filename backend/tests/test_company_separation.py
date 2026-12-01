@@ -27,7 +27,7 @@ from app.config import Settings, get_settings
 from app.data_environment import DataEnvironmentMismatch, check_or_claim, precheck
 from app.models import Customer, Item
 from app.qte_bom import outsourced_process_codes
-from tests.conftest import TEST_BASE_URL
+from tests.conftest import TEST_BASE_URL, TEST_COMPANY
 from tests.helpers import create_user, execute, login_ok
 from tests.order_helpers import admin_client, override_settings
 from tests.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
@@ -294,7 +294,8 @@ def test_standard_processes_and_form_mapping() -> None:
     assert resolve_process(settings, "P10").status == "unmapped"  # 대응 없음(현업 확인)
     assert resolve_process(settings, "ZZ-UNKNOWN").status == "unmapped"  # 대응표에 없는 코드
     # 표준 공정 목록이 없는 회사는 대응을 하지 않는다(양식 공정코드 그대로)
-    assert resolve_process(_settings(company=A), "P30").status == "passthrough"
+    # (2026-11-28: A 회사에 표준 공정이 생겨, 공정 목록이 없는 테스트 전용 회사로 확인한다)
+    assert resolve_process(_settings(company=TEST_COMPANY), "P30").status == "passthrough"
 
 
 def test_process_map_setting_overrides_profile_default() -> None:

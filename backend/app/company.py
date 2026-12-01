@@ -100,6 +100,34 @@ def sample_document_text(company: str, file: str) -> str:
     return (Path(package.__file__).parent / "documents" / file).read_text(encoding="utf-8")
 
 
+@dataclass(frozen=True)
+class EquipmentSpec:
+    """수집 대상 설비 한 종류(회사 계획서의 설비 구성). 수집 구성과 가상 설비를 만들 때의 기준이다.
+
+    source = 값이 나오는 곳("plc", "sensor", "vision", "scale" 등), protocol = 연결 방식,
+    period_seconds = 수집 주기(건별 수집이면 None), reference = 근거(계획서 쪽 번호).
+    """
+
+    code: str
+    name: str
+    source: str
+    signals: tuple[str, ...]
+    protocol: str
+    period_seconds: Decimal | None
+    reference: str
+
+
+@dataclass(frozen=True)
+class DataQualityTarget:
+    """데이터 유효성 목표 한 항목. target_percent가 None이면 숫자 목표가 없는 판정 항목이다."""
+
+    code: str
+    name: str
+    target_percent: Decimal | None
+    method: str
+    reference: str
+
+
 # 리드타임 KPI의 공통 기본값은 없다. 회사 프로필이 정하지 않으면 KPI가 없는 것이다
 # (다른 회사의 KPI 정의를 대신 보여 주지 않는다).
 DEFAULT_LEAD_TIME_KPIS: tuple[LeadTimeKpi, ...] = ()
@@ -193,6 +221,10 @@ class CompanyProfile:
     notification_rules: tuple[str, ...] = ()
     # 역할 표시 이름 바꾸기(역할 코드 → 이름). 없는 역할은 공통 이름을 쓴다. 역할 구조는 공통이다.
     role_labels: Mapping[str, str] = field(default_factory=dict)
+    # 제품군, 수집 대상 설비 구성, 데이터 유효성 목표(회사 계획서 기준). 없으면 미정이다.
+    product_families: tuple[str, ...] = ()
+    equipment: tuple[EquipmentSpec, ...] = ()
+    data_quality_targets: tuple[DataQualityTarget, ...] = ()
 
 
 def undecided_label(profile: CompanyProfile) -> str:
