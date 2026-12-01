@@ -67,8 +67,9 @@ def test_agt01_eval_answers_are_sql_and_deterministic(test_engine: Engine) -> No
     assert first["E01"] == [str(count_0071)]
     assert first["E12"] == ["3"]
     for case in CASES:
-        # E10·E22는 실행 날짜에 따라 달라진다. E22("이번 달 − 지난달")는 가상 수주가 없는 달에는
-        # 답이 비어 있다(2026-12-01에 드러남: 가상 수주의 날짜는 고정이고 "이번 달"은 오늘 기준이다).
+        # E10·E22는 실행 날짜에 따라 달라진다. E22("이번 달 − 지난달")는 가상 수주가 없는
+        # 달에는 답이 비어 있다(2026-12-01에 드러남: 가상 수주의 날짜는 고정이고
+        # "이번 달"은 오늘 기준이다).
         if case.expect == "numbers" and case.id not in ("E10", "E22"):
             assert first[case.id], case.id
 
