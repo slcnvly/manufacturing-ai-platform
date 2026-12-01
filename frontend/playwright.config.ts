@@ -5,8 +5,15 @@ import { defineConfig } from '@playwright/test'
 
 const out = process.env.E2E_OUT ?? '/tmp/e2e-out'
 
+// 돌릴 테스트 묶음. 회사 폴더(e2e/companies/<회사>/)에 그 회사의 묶음이 있으면 scripts/dev.sh가
+// E2E_SPEC으로 그 폴더를 넘긴다. 없으면 기본 묶음(e2e/screens.spec.ts)이다.
+const spec = process.env.E2E_SPEC || 'screens.spec.ts'
+
 export default defineConfig({
   testDir: './e2e',
+  testMatch: spec,
+  // 기본 묶음을 돌릴 때는 회사 폴더의 묶음을 줍지 않는다(이름이 같은 파일이 그 안에도 있다)
+  testIgnore: process.env.E2E_SPEC ? [] : '**/companies/**',
   // 화면들이 같은 DB를 쓰므로 한 번에 하나씩, 번호 순서대로 돈다. 앞 화면이 실패해도 뒤 화면은 돈다.
   fullyParallel: false,
   workers: 1,
