@@ -20,7 +20,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -92,6 +92,9 @@ class EvalData:
     confirmed_batch_id: int
     preview_batch_id: int
     users: dict[str, int]
+    # "이번 달" 문항(E10·E22)의 기준 날짜. None이면 오늘(Asia/Seoul)이다. 가상 수주의 날짜는
+    # 고정이므로 자동 테스트는 이 값을 고정해 달이 바뀌어도 같은 정답이 나오게 한다.
+    today: date | None = None
 
 
 # ---------------------------------------------------------------- 평가 데이터
@@ -286,26 +289,32 @@ def _month_change(db: Session, data: EvalData) -> list[str]:
     return [_num(rows[-1][0])]
 
 
+# 기준 날짜: 넘긴 값이 있으면 그 날짜, 없으면 오늘(Asia/Seoul)
+_TODAY_SQL = "COALESCE(CAST(:today AS date), timezone('Asia/Seoul', now())::date)"
+
+
 def _this_month(db: Session, data: EvalData) -> list[str]:
     rows = _sql(
         db,
         "SELECT count(*) FROM sales_orders WHERE to_char(order_date, 'YYYY-MM') = "
-        "to_char(timezone('Asia/Seoul', now()), 'YYYY-MM')",
+        f"to_char({_TODAY_SQL}, 'YYYY-MM')",
+        today=data.today,
     )
     return [_num(rows[0][0])] if rows[0][0] else []
 
 
-def _this_vs_last_month(db: Session) -> list[str]:
+def _this_vs_last_month(db: Session, data: EvalData) -> list[str]:
     """이번 달(Asia/Seoul) - 지난달 단위별 수량 차이. 두 달 모두 있는 단위만(도구와 같은 규칙)."""
     rows = _sql(
         db,
-        "WITH m AS (SELECT date_trunc('month', timezone('Asia/Seoul', now()))::date AS this_m), "
+        f"WITH m AS (SELECT date_trunc('month', {_TODAY_SQL})::date AS this_m), "
         "cur AS (SELECT unit, sum(quantity) AS q FROM sales_orders, m "
         "  WHERE order_date >= m.this_m AND order_date < m.this_m + interval '1 month' "
         "  GROUP BY 1), "
         "prev AS (SELECT unit, sum(quantity) AS q FROM sales_orders, m "
         "  WHERE order_date >= m.this_m - interval '1 month' AND order_date < m.this_m GROUP BY 1) "
         "SELECT cur.unit, cur.q - prev.q FROM cur JOIN prev USING (unit) ORDER BY 1",
+        today=data.today,
     )
     return [_num(d) for _, d in rows]
 
@@ -528,7 +537,7 @@ CASES: tuple[EvalCase, ...] = (
         "numbers",
         ("summarize_sales_orders",),
         {"group_by": "month", "include_previous_month": True},
-        answer_sql=lambda db, d: _this_vs_last_month(db),
+        answer_sql=_this_vs_last_month,
     ),
 )
 
@@ -750,7 +759,12 @@ def judge(
     return result
 
 
-def expected_answers(engine: Engine, data: EvalData) -> dict[str, list[str]]:
+def expected_answers(
+    engine: Engine, data: EvalData, *, today: date | None = None
+) -> dict[str, list[str]]:
+    """문항별 SQL 정답. today를 주면 "이번 달" 문항의 기준 날짜를 그 날짜로 고정한다."""
+    if today is not None:
+        data = replace(data, today=today)
     with Session(engine) as db:
         return {c.id: (c.answer_sql(db, data) if c.answer_sql else []) for c in CASES}
 

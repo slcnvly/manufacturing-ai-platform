@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict
+from datetime import date
 from typing import Any
 
 import pytest
@@ -20,6 +21,9 @@ from simulator.agent_eval import (
     summarize,
 )
 from tests.agent_fakes import FakeModelClient, agent_settings, answer, call
+
+# "이번 달" 문항의 기준 날짜(가상 수주가 이 달과 그 앞 달에 모두 있다)
+EVAL_TODAY = date(2026, 11, 15)
 
 NO_FILTER = {
     "order_date_from": None,
@@ -54,8 +58,9 @@ def test_agt01_eval_set_has_22_cases_covering_types() -> None:
 
 
 def test_agt01_eval_answers_are_sql_and_deterministic(test_engine: Engine) -> None:
-    first = expected_answers(test_engine, seed(test_engine))
-    second = expected_answers(test_engine, seed(test_engine))
+    # "이번 달" 문항(E10·E22)의 기준 날짜를 가상 수주가 있는 달로 고정한다(달이 바뀌어도 같은 정답)
+    first = expected_answers(test_engine, seed(test_engine), today=EVAL_TODAY)
+    second = expected_answers(test_engine, seed(test_engine), today=EVAL_TODAY)
     assert first == second
     with test_engine.connect() as connection:
         count_0071 = connection.execute(
@@ -67,11 +72,19 @@ def test_agt01_eval_answers_are_sql_and_deterministic(test_engine: Engine) -> No
     assert first["E01"] == [str(count_0071)]
     assert first["E12"] == ["3"]
     for case in CASES:
-        # E10·E22는 실행 날짜에 따라 달라진다. E22("이번 달 − 지난달")는 가상 수주가 없는
-        # 달에는 답이 비어 있다(2026-12-01에 드러남: 가상 수주의 날짜는 고정이고
-        # "이번 달"은 오늘 기준이다).
-        if case.expect == "numbers" and case.id not in ("E10", "E22"):
+        if case.expect == "numbers":
             assert first[case.id], case.id
+
+
+def test_agt01_this_month_answers_follow_the_reference_date(test_engine: Engine) -> None:
+    """AGT-01 실패 경로: 가상 수주가 없는 달을 기준으로 하면 "이번 달" 문항의 정답이 비어 있다."""
+    data = seed(test_engine)
+    empty = expected_answers(test_engine, data, today=date(2030, 1, 15))
+    assert empty["E10"] == [] and empty["E22"] == []
+    filled = expected_answers(test_engine, data, today=EVAL_TODAY)
+    assert filled["E10"] and filled["E22"]
+    # 기준 날짜와 무관한 문항은 그대로다
+    assert empty["E01"] == filled["E01"] and empty["E12"] == filled["E12"]
 
 
 def _fake_for(case_id: str) -> FakeModelClient:
