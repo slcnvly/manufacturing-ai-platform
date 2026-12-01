@@ -52,6 +52,7 @@ from app.qte_history_api import router as qte_history_router
 from app.qte_ml import router as qte_ml_router
 from app.qte_options_api import router as qte_options_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
+from app.qte_weight_api import router as qte_weight_router
 from app.qte_work_api import router as qte_work_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
@@ -127,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_quote_doc_router)
     application.include_router(qte_options_router)
     application.include_router(qte_work_router)
+    application.include_router(qte_weight_router)
     application.include_router(qte_history_router)
     application.include_router(agt_agent_router)
     application.include_router(dsh_equipment_router)
