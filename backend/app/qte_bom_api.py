@@ -22,6 +22,7 @@ from app.company import (
     OverheadBase,
     OverheadRounding,
     cost_structure,
+    drawing_spec,
 )
 from app.config import Settings, get_settings
 from app.db import get_db
@@ -269,7 +270,7 @@ def create_bom(
     cad_file = db.get(CadFile, file_id, with_for_update=True)
     if cad_file is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=FILE_NOT_FOUND)
-    detail = _detail(db, file_id)
+    detail = _detail(db, drawing_spec(settings), file_id)
     if not detail.bom_ready:
         missing = ", ".join(detail.missing_for_bom) or "도면 처리 완료"
         raise HTTPException(

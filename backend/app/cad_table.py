@@ -19,86 +19,9 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-# 기본 라벨 사전(설정 CAD_TABLE_LABELS가 비면 이 값). 정규화 전 표기로 적는다.
-DEFAULT_TABLE_LABELS: dict[str, list[str]] = {
-    "drawing_no": [
-        "DWG NO",
-        "DWG. NO.",
-        "DRAWING NO",
-        "DRAWING NUMBER",
-        "도면번호",
-        "도번",
-        "도면 번호",
-    ],
-    "material": ["MATERIAL", "MAT'L", "MATL", "MATERIALS", "재질", "재 질", "주재질"],
-    "design_pressure": [
-        "DESIGN PRESSURE",
-        "DESIGN PRESS",
-        "DESIGN PRESS.",
-        "DES. PRESS",
-        "설계압력",
-        "설계 압력",
-    ],
-    "capacity_l": ["CAPACITY", "VOLUME", "용량", "CAPA", "NOMINAL CAPACITY"],
-    "shell_inner_diameter_mm": [
-        "I.D",
-        "I.D.",
-        "INSIDE DIA",
-        "INSIDE DIAMETER",
-        "SHELL I.D",
-        "내경",
-    ],
-    "shell_height_mm": ["HEIGHT", "SHELL HEIGHT", "T.L~T.L", "T.L-T.L", "높이", "동체 높이"],
-    "shell_thickness_mm": ["THICKNESS", "SHELL THK", "SHELL THICKNESS", "THK", "두께", "동체 두께"],
-    # 값이 아닌 표 머리글(짝짓지 않고 다른 라벨의 값으로도 잡지 않는다). "_"로 시작하면 머리글
-    "_header": [
-        "NO",
-        "NO.",
-        "DESCRIPTION",
-        "PART NAME",
-        "Q'TY",
-        "QTY",
-        "QUANTITY",
-        "REMARKS",
-        "REMARK",
-        "SIZE",
-        "SPEC",
-        "SPECIFICATION",
-        "WEIGHT",
-        "UNIT",
-        "SCALE",
-        "DATE",
-        "REV",
-        "REV.",
-        "REV NO",
-        "REV. NO.",
-        "REVISION",
-        "TITLE",
-        "CLIENT",
-        "JOB NO",
-        "DRAWN",
-        "DRN",
-        "CHECKED",
-        "CHK",
-        "APPROVED",
-        "APP",
-        "DES",
-        "DESIGNED",
-        "SHT",
-        "SHEET",
-        "품명",
-        "수량",
-        "비고",
-        "규격",
-        "단위",
-        "중량",
-        "척도",
-        "일자",
-        "설계",
-        "검토",
-        "승인",
-    ],
-}
+# 라벨 사전의 기본값은 회사 도면 정의에 있다(DrawingSpec.table_labels, 설정 CAD_TABLE_LABELS로
+# 덮어쓴다). "_"로 시작하는 이름은 값이 아닌 표 머리글이다(짝짓지 않고 다른 라벨의 값으로도 잡지
+# 않는다).
 HEADER_PREFIX = "_"
 
 MAX_BLOCK_INSERTS = 5_000  # 블록 변환으로 펼칠 INSERT 수 상한(큰 도면 시간 보호)

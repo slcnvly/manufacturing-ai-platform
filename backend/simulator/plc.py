@@ -1,4 +1,4 @@
-"""가상 레이저 커팅기(KD-IOT-01): 고정 시드 가동 이력 + OPC-UA 서버 시뮬레이터. 가상 데이터다.
+"""가상 설비 한 대(KD-IOT-01): 고정 시드 가동 이력 + OPC-UA 서버 시뮬레이터. 가상 데이터다.
 
   python -m simulator.plc
   환경변수: PLC_SIM_SEED, PLC_SIM_TICK_SECONDS, PLC_SIM_PORT, PLC_SIM_EQUIPMENT

@@ -20,7 +20,7 @@ from app.auth_deps import (
     CurrentUser,
     require_authenticated_allow_password_change,
 )
-from app.company import final_process_name, profile_for, undecided_label
+from app.company import final_process_name, final_stage_label, profile_for, undecided_label
 from app.company import terms as company_terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
@@ -70,6 +70,8 @@ class MeResponse(BaseModel):
     # 회사별 말(app/company.py TERM_KEYS)과 마지막 공정 이름. 회사 프로필에 없으면 undecided_label.
     terms: dict[str, str]
     final_process_name: str
+    # 화면에서 마지막 단계를 부르는 짧은 말(열 이름·꼬리표). 프로필에 없으면 마지막 공정 이름
+    final_stage_label: str
     undecided_label: str
     # 이 회사가 쓰는 양식 가져오기(HUB-01 탭). 없는 양식은 탭을 숨긴다(API도 404).
     import_forms: list[str]
@@ -90,6 +92,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         company_name=profile.display_name,
         terms=company_terms(profile),
         final_process_name=final_process_name(profile),
+        final_stage_label=final_stage_label(profile),
         undecided_label=undecided_label(profile),
         import_forms=sorted(profile.import_forms),
     )

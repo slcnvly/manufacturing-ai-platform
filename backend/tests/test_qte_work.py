@@ -12,8 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from simulator.cad import VesselSpec
-from simulator.qte import SYNTHETIC_WORK_STANDARDS
+from tests.company_generators import SYNTHETIC_WORK_STANDARDS, VesselSpec
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline

@@ -14,6 +14,7 @@ from check_company_words import (
     common_files,
     company_words,
     compare,
+    exempt_dirs,
     scan,
 )
 
@@ -69,7 +70,8 @@ class RepositoryTest(unittest.TestCase):
 
     def test_company_folders_are_the_only_exemption(self) -> None:
         files = {f.as_posix() for f in common_files()}
-        for exempt in EXEMPT_DIRS:
+        self.assertGreater(len(exempt_dirs()), len(EXEMPT_DIRS))  # 회사마다의 생성기 폴더 포함
+        for exempt in exempt_dirs():
             self.assertFalse([f for f in files if f"/{exempt}/" in f], exempt)
 
     def test_common_code_matches_baseline(self) -> None:

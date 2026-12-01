@@ -15,11 +15,9 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.qte_bom import ConfigError, kg_from_volume, material_key, parse_pairs, round_amount
 from app.qte_formula import PI
-from simulator.baseline import workbook_bytes
-from simulator.cad import VesselSpec, vessel_dxf_bytes
-from simulator.qte import seed_formulas
 from tests.baseline_helpers import confirm_all
 from tests.baseline_helpers import upload_ok as baseline_upload_ok
+from tests.company_generators import VesselSpec, seed_formulas, vessel_dxf_bytes, workbook_bytes
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_qte_cad import MakeClient, detail, patch, run_worker, upload_ok
@@ -36,7 +34,7 @@ def setup_baseline(client: TestClient, engine: Engine, *, formulas: bool = True)
 
 
 def ready_drawing(
-    client: TestClient, engine: Engine, spec: VesselSpec | None = None, model: str | None = None
+    client: TestClient, engine: Engine, spec: Any = None, model: str | None = None
 ) -> int:
     """가상 도면 업로드 → 처리 → BOM 필수 Feature 확정."""
     file_id: int = upload_ok(

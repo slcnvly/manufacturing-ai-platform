@@ -34,7 +34,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
-from app.cad_features import FEATURE_BY_NAME, FEATURES
+from app.cad_features import DrawingSpec
+from app.company import drawing_spec
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import CadFeature, CadFile, GeneratedBom, RuleQuote
@@ -49,10 +50,15 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 MODEL_FILE = "quote_cost.txt"
 META_FILE = "quote_cost.json"
 CATEGORICAL = "material"
-# 모델 입력: 숫자·유무 Feature와 주 재질(범주). 순서가 곧 모델의 열 순서다.
-INPUTS: tuple[str, ...] = tuple(
-    f.name for f in FEATURES if f.kind in ("number", "yn") or f.name == CATEGORICAL
-)
+
+
+def input_names(spec: DrawingSpec) -> tuple[str, ...]:
+    """모델 입력: 회사 도면 정의의 숫자·유무 항목과 주 재질(범주). 순서가 곧 모델의 열 순서다."""
+    return tuple(
+        f.name for f in spec.features if f.kind in ("number", "yn") or f.name == CATEGORICAL
+    )
+
+
 TOP_CONTRIBUTIONS = 5
 VALID_RATIO = Decimal("0.2")
 WITHIN_PERCENT = Decimal("5")
@@ -87,15 +93,16 @@ def _yn(value: str | None) -> float:
     return 1.0 if value.strip().upper() in ("Y", "YES", "TRUE", "1", "있음") else 0.0
 
 
-def vector(values: dict[str, Any], categories: list[str]) -> list[float]:
+def vector(values: dict[str, Any], categories: list[str], spec: DrawingSpec) -> list[float]:
     """입력 한 줄을 모델의 열 순서로. 없는 값은 NaN(0이 아니다)."""
     row: list[float] = []
-    for name in INPUTS:
+    by_name = spec.by_name
+    for name in input_names(spec):
         value = values.get(name)
         if name == CATEGORICAL:
             text = None if value is None else str(value).strip().upper()
             row.append(float(categories.index(text)) if text in categories else math.nan)
-        elif FEATURE_BY_NAME[name].kind == "yn":
+        elif by_name[name].kind == "yn":
             row.append(_yn(None if value is None else str(value)))
         else:
             row.append(math.nan if value is None else float(value))
@@ -114,13 +121,16 @@ def train(
     data_kind: str,
     source: str,
     seed: int,
+    spec: DrawingSpec,
 ) -> dict[str, Any]:
     """학습·검증 분리(고정 시드) → 학습 → 검증 지표 → 모델과 설명 파일 저장.
 
-    돌려주는 값은 설명(dict)이다.
+    돌려주는 값은 설명(dict)이다. spec = 이 회사의 도면 정의(모델 입력 항목을 정한다).
     """
     import lightgbm as lgb
     import numpy as np
+
+    INPUTS = input_names(spec)  # noqa: N806 (모델의 열 순서)
 
     if len(rows) != len(targets) or len(rows) < 50:
         raise ValueError("학습 데이터가 너무 적습니다(50건 이상 필요).")
@@ -131,7 +141,7 @@ def train(
     random.Random(seed).shuffle(order)
     valid_count = int(len(rows) * VALID_RATIO)
     valid_idx, train_idx = order[:valid_count], order[valid_count:]
-    matrix = np.array([vector(r, categories) for r in rows], dtype=float)
+    matrix = np.array([vector(r, categories, spec) for r in rows], dtype=float)
     y = np.array([float(t) for t in targets], dtype=float)
     dataset = lgb.Dataset(
         matrix[train_idx],
@@ -181,10 +191,13 @@ def train(
 class Loaded:
     meta: dict[str, Any]
     booster: Any
+    spec: DrawingSpec
 
 
 def load(settings: Settings) -> tuple[Loaded | None, str | None]:
     """(모델, 없으면 사유 코드). 다른 데이터 종류로 학습한 모델은 쓰지 않는다."""
+    spec = drawing_spec(settings)
+    INPUTS = input_names(spec)  # noqa: N806
     folder = model_dir(settings)
     meta_path, model_path = folder / META_FILE, folder / MODEL_FILE
     if not meta_path.exists() or not model_path.exists():
@@ -196,20 +209,20 @@ def load(settings: Settings) -> tuple[Loaded | None, str | None]:
         return None, "no_model"
     import lightgbm as lgb
 
-    return Loaded(meta=meta, booster=lgb.Booster(model_file=str(model_path))), None
+    return Loaded(meta=meta, booster=lgb.Booster(model_file=str(model_path)), spec=spec), None
 
 
 def predict(loaded: Loaded, values: dict[str, Any]) -> tuple[Decimal, Decimal, dict[str, Decimal]]:
     """(예측값, 기준값, 입력별 기여). 예측값 = 기준값 + 기여의 합(원 단위 반올림 전)."""
     import numpy as np
 
-    row = np.array([vector(values, loaded.meta["categories"])], dtype=float)
+    row = np.array([vector(values, loaded.meta["categories"], loaded.spec)], dtype=float)
     contrib = loaded.booster.predict(row, pred_contrib=True)[0]
 
     def won(value: float) -> Decimal:
         return Decimal(str(float(value))).quantize(WON, ROUND_HALF_UP)
 
-    parts = {name: won(contrib[i]) for i, name in enumerate(INPUTS)}
+    parts = {name: won(contrib[i]) for i, name in enumerate(input_names(loaded.spec))}
     return won(float(sum(contrib))), won(contrib[-1]), parts
 
 
@@ -292,8 +305,8 @@ def _notice(settings: Settings, loaded: Loaded | None) -> str:
     return "규칙 원가와 견적서 금액을 대체하지 않습니다."
 
 
-def _label(name: str) -> str:
-    return FEATURE_BY_NAME[name].label
+def _label(spec: DrawingSpec, name: str) -> str:
+    return spec.by_name[name].label
 
 
 @router.get("/model")
@@ -318,9 +331,11 @@ def get_model(_: ReadUser, settings: AppSettings) -> ModelInfo:
     importance = meta.get("importance_percent", {})
     inputs = [
         InputImportance(
-            name=name, label=_label(name), importance_percent=Decimal(importance.get(name, "0"))
+            name=name,
+            label=_label(loaded.spec, name),
+            importance_percent=Decimal(importance.get(name, "0")),
         )
-        for name in INPUTS
+        for name in input_names(loaded.spec)
     ]
     inputs.sort(key=lambda item: (-item.importance_percent, item.name))
     return ModelInfo(
@@ -389,6 +404,7 @@ def get_predictions(
     ids = [f.id for f in files]
     features = _feature_values(db, ids)
     rules = _rule_amounts(db, ids) if visible else {}
+    spec = loaded.spec
     items = []
     for file in files:
         own = features.get(file.id, {})
@@ -396,9 +412,9 @@ def get_predictions(
             continue  # 아직 추출하지 않은 도면
         raw: dict[str, Any] = {}
         inputs = []
-        for name in INPUTS:
+        for name in input_names(spec):
             feature = own.get(name)
-            definition = FEATURE_BY_NAME[name]
+            definition = spec.by_name[name]
             value: Any = None
             if feature is not None:
                 value = feature.value_number if definition.kind == "number" else feature.value_text
@@ -426,7 +442,7 @@ def get_predictions(
             ranked = sorted(parts.items(), key=lambda item: (-abs(item[1]), item[0]))
             top = [
                 Contribution(
-                    name=name, label=_label(name), value=by_name[name].value, amount=amount
+                    name=name, label=_label(spec, name), value=by_name[name].value, amount=amount
                 )
                 for name, amount in ranked[:TOP_CONTRIBUTIONS]
             ]

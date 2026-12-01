@@ -19,6 +19,7 @@ export interface Me {
   // 회사별 말(서버의 회사 프로필), 마지막 공정 이름, 값이 없을 때의 문구, 이 회사가 쓰는 양식 가져오기
   terms: Partial<Record<string, string>>
   final_process_name: string
+  final_stage_label: string
   undecided_label: string
   import_forms: string[]
 }

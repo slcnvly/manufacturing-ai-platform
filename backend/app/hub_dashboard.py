@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
-from app.cad_features import FEATURE_BY_NAME, FEATURES
+from app.cad_features import DrawingSpec
 from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
@@ -189,7 +189,7 @@ def _orders(db: Session, visible: bool) -> OrdersSummary:
     )
 
 
-def _cad(db: Session) -> CadSummary:
+def _cad(db: Session, spec: DrawingSpec) -> CadSummary:
     file_count = db.scalar(select(func.count()).select_from(CadFile)) or 0
     counts: dict[str, int] = {s: 0 for s in CAD_STATUSES}
     for job_status, n in db.execute(select(CadJob.status, func.count()).group_by(CadJob.status)):
@@ -204,7 +204,8 @@ def _cad(db: Session) -> CadSummary:
     ):
         by_name.setdefault(name, {c: 0 for c in CONFIDENCES})[confidence] = n
     # Feature 정의 순서(도면 화면과 같은 순서), 정의에 없는 이름은 뒤에 이름 순
-    order = {f.name: i for i, f in enumerate(FEATURES)}
+    order = {f.name: i for i, f in enumerate(spec.features)}
+    by_def = spec.by_name
     names = sorted(by_name, key=lambda k: (order.get(k, len(order)), k))
     return CadSummary(
         file_count=file_count,
@@ -212,7 +213,7 @@ def _cad(db: Session) -> CadSummary:
         feature_confidence=[
             FeatureConfidence(
                 name=k,
-                label=FEATURE_BY_NAME[k].label if k in FEATURE_BY_NAME else k,
+                label=by_def[k].label if k in by_def else k,
                 **by_name[k],
             )
             for k in names
@@ -293,7 +294,7 @@ def build_dashboard(
         data_kind=data_kind,
         prices_visible=visible,
         orders=_orders(db, visible),
-        cad=_cad(db),
+        cad=_cad(db, profile.drawing),
         quotes=_quotes(db, visible),
         agent=_agent(db),
         lead_times=[

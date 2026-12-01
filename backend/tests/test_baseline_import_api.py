@@ -23,7 +23,6 @@ from app.baseline_form import (
     QUOTES,
 )
 from app.permissions import PRICE_HIDDEN_TEXT
-from simulator.baseline import normal_rows, rows_with, workbook_bytes
 from tests.baseline_helpers import (
     confirm,
     confirm_all,
@@ -33,6 +32,7 @@ from tests.baseline_helpers import (
     upload,
     upload_ok,
 )
+from tests.company_generators import normal_rows, rows_with, workbook_bytes
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, count, override_settings, role_client
 

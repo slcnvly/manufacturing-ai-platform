@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import app.companies
+from app.cad_features import NO_DRAWING_SPEC, DrawingSpec
 
 if TYPE_CHECKING:
     from app.config import Settings
@@ -204,6 +205,9 @@ class CompanyProfile:
     lead_time_kpis: tuple[LeadTimeKpi, ...] = DEFAULT_LEAD_TIME_KPIS
     # "포장 완료" = 이 공정의 종료 시각. 비어 있으면 공정 목록의 마지막 공정.
     packing_process_code: str = ""
+    # 화면에서 그 마지막 단계를 부르는 짧은 말(열 이름, "… 완료/… 전" 꼬리표).
+    # 비어 있으면 마지막 공정의 이름을 쓴다.
+    final_stage_label: str = ""
     # Agent가 찾아보는 문서의 종류(문서 등록 화면의 선택지)
     document_types: Mapping[str, str] = field(default_factory=lambda: dict(DEFAULT_DOCUMENT_TYPES))
     # 가상 데이터 환경에 넣는 가상 문서 묶음(회사 폴더의 documents/ 아래 파일). 없으면 넣지 않는다.
@@ -225,6 +229,27 @@ class CompanyProfile:
     product_families: tuple[str, ...] = ()
     equipment: tuple[EquipmentSpec, ...] = ()
     data_quality_targets: tuple[DataQualityTarget, ...] = ()
+    # 도면 정의(읽는 항목·표 라벨·글자 규칙·Vision 지시문). 없으면 도면에서 읽는 항목이 없다.
+    drawing: DrawingSpec = NO_DRAWING_SPEC
+
+
+def drawing_spec(settings: "Settings") -> DrawingSpec:
+    """이 실행 환경(회사)의 도면 정의."""
+    return profile_for(settings).drawing
+
+
+def drawing_table_labels(settings: "Settings") -> dict[str, list[str]]:
+    """표 라벨 사전: 설정값(CAD_TABLE_LABELS)이 있으면 그 값, 없으면 회사 도면 정의의 기본값."""
+    if settings.cad_table_labels is not None:
+        return settings.cad_table_labels
+    return drawing_spec(settings).default_table_labels()
+
+
+def drawing_kind_features(settings: "Settings") -> dict[str, list[str]]:
+    """도면 종류별로 읽는 항목: 설정값(CAD_DRAWING_KIND_FEATURES) 또는 회사 도면 정의의 기본값."""
+    if settings.cad_drawing_kind_features is not None:
+        return settings.cad_drawing_kind_features
+    return drawing_spec(settings).default_kind_features()
 
 
 def undecided_label(profile: CompanyProfile) -> str:
@@ -249,6 +274,11 @@ def final_process_name(profile: CompanyProfile) -> str:
         if process.code == code:
             return process.name
     return undecided_label(profile)
+
+
+def final_stage_label(profile: CompanyProfile) -> str:
+    """화면에서 마지막 단계를 부르는 말. 회사 프로필에 없으면 마지막 공정의 이름."""
+    return profile.final_stage_label or final_process_name(profile)
 
 
 def final_process_code(profile: CompanyProfile) -> str | None:

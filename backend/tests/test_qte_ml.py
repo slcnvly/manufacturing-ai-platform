@@ -20,15 +20,24 @@ from app.config import Settings, get_settings
 from app.db import get_engine
 from app.main import app
 from app.models import CadFeature, GeneratedBom, RuleQuote, User
-from simulator.qte_ml import SEED, NoBaselineError, rule_cost, synthetic_rows
-from simulator.qte_ml import main as train_command
-from tests.conftest import TEST_BASE_URL, truncate_all
+from tests.company_generators import (
+    SEED,
+    NoBaselineError,
+    rule_cost,
+    synthetic_rows,
+    train_command,
+)
+from tests.conftest import TEST_BASE_URL, company_drawing_attached, truncate_all
+from tests.drawing_helpers import company_drawing_spec
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
 from tests.test_quote_flow import generate
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
+# 도면 정의가 있는 회사의 항목으로 시험한다(tests/drawing_helpers.py)
+SPEC = company_drawing_spec()
+INPUTS = qte_ml.input_names(SPEC)
 ROWS = 300
 
 
@@ -45,10 +54,14 @@ def training_data(test_engine: Engine) -> tuple[list[dict[str, Any]], list[Decim
     truncate_all(test_engine)
     app.dependency_overrides[get_engine] = lambda: test_engine
     try:
-        with TestClient(app, base_url=TEST_BASE_URL) as client:
+        # 모듈에서 한 번 도는 준비라 테스트마다 붙는 도면 정의(conftest)가 아직 없다. 여기서 붙인다
+        with company_drawing_attached(), TestClient(app, base_url=TEST_BASE_URL) as client:
             generate(admin_client(lambda: client, test_engine), test_engine, 1)
         with Session(test_engine) as db:
-            return synthetic_rows(db, _scenario_settings(), ROWS)
+            data: tuple[list[dict[str, Any]], list[Decimal], int] = synthetic_rows(
+                db, _scenario_settings(), ROWS
+            )
+            return data
     finally:
         app.dependency_overrides.clear()
         truncate_all(test_engine)
@@ -64,7 +77,13 @@ def trained(
     settings = _scenario_settings(ml_model_dir=str(root))
     rows, targets, _skipped = training_data
     meta = qte_ml.train(
-        rows, targets, qte_ml.model_dir(settings), data_kind="synthetic", source="테스트", seed=SEED
+        rows,
+        targets,
+        qte_ml.model_dir(settings),
+        data_kind="synthetic",
+        source="테스트",
+        seed=SEED,
+        spec=SPEC,
     )
     return root, meta
 
@@ -121,7 +140,7 @@ def test_qte05_synthetic_rows_use_system_rule_cost_and_leave_no_data(
             f.name: f for f in db.scalars(select(CadFeature).where(CadFeature.file_id == file_id))
         }
         row: dict[str, Any] = {}
-        for name in qte_ml.INPUTS:
+        for name in INPUTS:
             feature = features.get(name)
             if feature is not None and feature.value_number is not None:
                 row[name] = feature.value_number
@@ -166,15 +185,19 @@ def test_qte05_training_is_reproducible_and_reports_both_metrics(
     assert (meta["rows_train"], meta["rows_valid"]) == (len(rows) - valid, valid)
     mape, within = Decimal(meta["mape_percent"]), Decimal(meta["within_5_percent"])
     assert Decimal(0) < mape < Decimal(30) and Decimal(0) <= within <= Decimal(100)
-    assert meta["data_kind"] == "synthetic" and meta["inputs"] == list(qte_ml.INPUTS)
+    assert meta["data_kind"] == "synthetic" and meta["inputs"] == list(INPUTS)
     assert sum(Decimal(v) for v in meta["importance_percent"].values()) == pytest.approx(
         Decimal(100), abs=Decimal("0.5")
     )
-    again = qte_ml.train(rows, targets, tmp_path, data_kind="synthetic", source="테스트", seed=SEED)
+    again = qte_ml.train(
+        rows, targets, tmp_path, data_kind="synthetic", source="테스트", seed=SEED, spec=SPEC
+    )
     assert again["mape_percent"] == meta["mape_percent"]
     assert again["model_sha256"] == meta["model_sha256"]
     with pytest.raises(ValueError, match="50건"):
-        qte_ml.train(rows[:10], targets[:10], tmp_path, data_kind="synthetic", source="x", seed=1)
+        qte_ml.train(
+            rows[:10], targets[:10], tmp_path, data_kind="synthetic", source="x", seed=1, spec=SPEC
+        )
 
 
 def test_qte06_contributions_sum_to_prediction_and_missing_is_not_zero(
@@ -198,17 +221,17 @@ def test_qte06_contributions_sum_to_prediction_and_missing_is_not_zero(
         "has_agitator": "N",
     }
     predicted, base, parts = qte_ml.predict(loaded, values)
-    assert set(parts) == set(qte_ml.INPUTS) and predicted > 0
+    assert set(parts) == set(INPUTS) and predicted > 0
     assert abs(predicted - base - sum(parts.values(), Decimal(0))) <= len(parts) + 1  # 반올림 차이
     bigger = qte_ml.predict(loaded, {**values, "shell_inner_diameter_mm": Decimal(1900)})[0]
     assert bigger > predicted  # 지름이 크면 원가가 오른다(가상 식의 방향)
 
     # 빠진 값·모르는 재질은 0이 아니라 NaN으로 들어간다(모델이 "없음"으로 다룬다)
-    row = qte_ml.vector({**values, "nozzle_count": None, "material": "UNKNOWN"}, ["SUS316L"])
-    assert math.isnan(row[qte_ml.INPUTS.index("nozzle_count")])
-    assert math.isnan(row[qte_ml.INPUTS.index("material")])
-    assert row[qte_ml.INPUTS.index("has_jacket")] == 1.0
-    assert row[qte_ml.INPUTS.index("has_agitator")] == 0.0
+    row = qte_ml.vector({**values, "nozzle_count": None, "material": "UNKNOWN"}, ["SUS316L"], SPEC)
+    assert math.isnan(row[INPUTS.index("nozzle_count")])
+    assert math.isnan(row[INPUTS.index("material")])
+    assert row[INPUTS.index("has_jacket")] == 1.0
+    assert row[INPUTS.index("has_agitator")] == 0.0
     # 값이 빠져도 예측은 나온다(화면에는 빠진 입력으로 표시한다)
     assert qte_ml.predict(loaded, {**values, "capacity_l": None})[0] > 0
 
@@ -228,7 +251,7 @@ def test_qte05_model_info_and_predictions_for_drawings(
     assert info["mape_percent"] == with_model["mape_percent"]
     assert info["within_5_percent"] == with_model["within_5_percent"]
     assert info["rows_train"] == with_model["rows_train"]
-    assert [i["name"] for i in info["inputs"]] != [] and len(info["inputs"]) == len(qte_ml.INPUTS)
+    assert [i["name"] for i in info["inputs"]] != [] and len(info["inputs"]) == len(INPUTS)
     shares = [Decimal(i["importance_percent"]) for i in info["inputs"]]
     assert shares == sorted(shares, reverse=True)
 
@@ -243,7 +266,7 @@ def test_qte05_model_info_and_predictions_for_drawings(
         assert len(item["top_contributions"]) == 5
         amounts = [abs(Decimal(c["amount"])) for c in item["top_contributions"]]
         assert amounts == sorted(amounts, reverse=True)
-        assert len(item["inputs"]) == len(qte_ml.INPUTS)
+        assert len(item["inputs"]) == len(INPUTS)
         assert item["missing_input_count"] == sum(1 for i in item["inputs"] if i["missing"])
     one = client.get("/qte/ml/predictions", params={"file_id": page["items"][0]["file_id"]})
     assert [i["file_id"] for i in one.json()["items"]] == [page["items"][0]["file_id"]]

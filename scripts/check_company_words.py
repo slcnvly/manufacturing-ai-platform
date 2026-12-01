@@ -38,9 +38,10 @@ COMMON_PATHS: tuple[str, ...] = (
 # 회사별 폴더(예외). 이 아래는 검사하지 않는다.
 EXEMPT_DIRS: tuple[str, ...] = (
     "backend/app/companies",
-    "backend/simulator/companies",
     "frontend/src/companies",
 )
+# 가상 데이터 생성기의 회사 폴더: backend/simulator/<회사 코드>/ (exempt_dirs가 회사마다 더한다)
+SIMULATOR_DIR = "backend/simulator"
 # 이 검사 자체의 파일(목록 파일에는 치우지 못한 곳의 말이 적힌다)
 EXEMPT_FILES: tuple[str, ...] = ("scripts/company_words_baseline.json",)
 TEXT_SUFFIXES = {".py", ".ts", ".tsx", ".json", ".yml", ".yaml", ".sh", ".md", ".toml", ".example"}
@@ -66,7 +67,14 @@ def company_words(companies_dir: Path = COMPANIES_DIR) -> dict[str, tuple[str, .
     return words
 
 
+def exempt_dirs(companies_dir: Path = COMPANIES_DIR) -> tuple[str, ...]:
+    """회사별 폴더 전체: EXEMPT_DIRS + 회사마다의 가상 데이터 생성기 폴더."""
+    codes = sorted(path.parent.name for path in companies_dir.glob("*/vocabulary.py"))
+    return EXEMPT_DIRS + tuple(f"{SIMULATOR_DIR}/{code}" for code in codes)
+
+
 def common_files(root: Path = REPO_ROOT) -> list[Path]:
+    exempt_all = exempt_dirs()
     files: list[Path] = []
     for entry in COMMON_PATHS:
         path = root / entry
@@ -79,7 +87,7 @@ def common_files(root: Path = REPO_ROOT) -> list[Path]:
                 continue
             if any(part in SKIP_DIR_NAMES for part in file.parts):
                 continue
-            if any(relative.startswith(exempt + "/") for exempt in EXEMPT_DIRS):
+            if any(relative.startswith(exempt + "/") for exempt in exempt_all):
                 continue
             if relative in EXEMPT_FILES:
                 continue

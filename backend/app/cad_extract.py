@@ -9,6 +9,7 @@
 """
 
 import argparse
+import importlib
 import json
 import logging
 import re
@@ -91,43 +92,7 @@ def normalize_text(text: str) -> str:
 # ---------------------------------------------------------------- 패턴(규칙)
 
 NUM = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
-ID_PAT = re.compile(r"(?<![A-Z])(?:I\.?\s?D\.?|INSIDE\s*DIA\.?)\s*[:=]?\s*[ØΦφ]?\s*" + NUM, re.I)
-DIA_PAT = re.compile(r"[ØΦφ]\s*" + NUM)
-# 높이: "T.L-T.L 2400", "H=1500", "H 1200".
-# H 앞에 숫자·Ø가 붙으면 끼워맞춤 공차 등급(Ø50h6, 152H8)이므로 받지 않는다.
-# 부품 기호(H1, H2)와 공차 등급 숫자는 MIN_SHELL_MM 미만이라 _height에서 한 번 더 걸러진다.
-H_PAT = re.compile(
-    r"(?:T\.?\s?L\.?\s*(?:-|TO|~)\s*T\.?\s?L\.?|(?<![A-Z0-9ØΦφ.])H)\s*[:=]?\s*" + NUM, re.I
-)
-# 동체 내경·높이로 받는 최소 값(mm). 표 칸 경로(TABLE_NUMBER_RANGES)와 같은 기준이다.
-MIN_SHELL_MM = Decimal(100)
-THK_AFTER = re.compile(r"(?<![A-Za-z0-9.])(\d{1,2}(?:\.\d)?)\s*(?:T|t|THK)(?![A-Za-z0-9])")
-THK_BEFORE = re.compile(r"(?<![A-Za-z])(?:THK|T|t)\s*[=.:]\s*(\d{1,2}(?:\.\d)?)(?![\d])")
-# 판재 글자 안의 붙여 쓴 두께(예: "PLATE, T10"). 판재 문맥(PLATE·PL·판)이 있을 때만 쓴다.
-THK_GLUED = re.compile(r"(?<![A-Za-z0-9])T(\d{1,2}(?:\.\d)?)(?![\d.A-Za-z])")
-PLATE_CONTEXT = re.compile(r"PLATE|(?<![A-Z])PL(?![A-Z])|판재|철판", re.I)
-# 강종: 스테인리스(SUS·STS·S.S) + 일반 구조용(SS 3자리, SM490) + 기계 구조용(SCM 3자리, S45C·SM45C)
-# + 냉간·열간 압연(SPCC·SPHC) + 특수 재질.
-# 기계 가공 부품도의 SCM440·S45C가 빠지던 것을 보강(새 세트 표본).
-MATERIAL_PAT = re.compile(
-    r"\b(?:(SUS|STS|S\.S\.?)\s*-?\s*(304L?|316L?|310S?|321|430)|(SS\s*\d{3}|SM\s*490[ABC]?|"
-    r"SM\s*\d{2}C|SCM\s*\d{3}|S\d{2}C|SPCC|SPHC|HASTELLOY|TITANIUM))\b",
-    re.I,
-)
-# 스테인리스 강종 번호(316L 등)는 용량 L로 보지 않는다.
-STEEL_GRADES = frozenset({"304", "316", "310", "321", "430"})
-# 숫자 앞에 글자가 붙으면 용량이 아니다(예: SUS316L의 316L)
-CAPACITY_PAT = re.compile(
-    r"(?<![A-Za-z0-9.])" + NUM + r"\s*(L|LIT|LITER|LITRE|ℓ|KL|M3|M³|㎥|CBM)(?![A-Za-z0-9])", re.I
-)
-PRESSURE_CONTEXT = re.compile(r"DESIGN\s*PRESS|설계\s*압력|(?<![A-Z])W\.?\s?P(?![A-Z])", re.I)
-PRESSURE_PAT = re.compile(NUM + r"\s*(KG/CM2G|KG/CM2|KG/CM²G|KG/CM²|KGF/CM2|MPA|KPA|BAR)", re.I)
-NOZZLE_MARK = re.compile(r"^N\s?-?(\d{1,2})$", re.I)
-SHELL_CONTEXT = re.compile(r"SHELL|동체|몸통", re.I)
-MATERIAL_CONTEXT = re.compile(r"MATERIAL|MAT'L|재질|SHELL|동체", re.I)
-CAPACITY_CONTEXT = re.compile(r"CAPACITY|VOLUME|용량", re.I)
-JACKET_PAT = re.compile(r"JACKET|자켓|쟈켓", re.I)
-AGITATOR_PAT = re.compile(r"AGITATOR|IMPELLER|MIXER|교반|임펠", re.I)
+# 회사마다 다른 항목의 패턴(치수·재질·용량 등)은 회사 규칙 모듈에 있다(DrawingSpec.rules_module).
 DRAWING_LABEL = re.compile(
     r"^(?:DWG\.?\s?NO\.?|DRAWING\s*NO\.?|도\s*면\s*번\s*호|도\s*번)\s*[:.]?\s*(.*)$", re.I
 )
@@ -238,123 +203,6 @@ def _scan(texts: Iterable[TextItem], pattern: re.Pattern[str], group: int = 1) -
     return found
 
 
-def _diameter(texts: list[TextItem], dims: list[tuple[int, float, str]]) -> dict[str, Any]:
-    ids = _scan(texts, ID_PAT)
-    if ids.hits:
-        return _number_feature(ids, "medium")
-    shell = _scan([t for t in texts if SHELL_CONTEXT.search(t.text)], DIA_PAT)
-    shell.hits = [h for h in shell.hits if Decimal(h[0]) >= 100]
-    if shell.hits:
-        return _number_feature(shell, "medium")
-    diameter_dims = Found()
-    for dimtype, measurement, handle in dims:
-        if dimtype == 3 and measurement >= 100:
-            value = _number(str(round(measurement, 1)))
-            if value is not None:
-                item = TextItem(f"DIMENSION Ø{value}", handle, 0.0, 0.0, "")
-                diameter_dims.add(value, item)
-    if diameter_dims.hits:
-        return _number_feature(diameter_dims, "low", "dimension")
-    plain = _scan(texts, DIA_PAT)
-    plain.hits = [h for h in plain.hits if Decimal(h[0]) >= 100]
-    return _number_feature(plain, "low")
-
-
-def _height(texts: list[TextItem]) -> dict[str, Any]:
-    """글자 규칙 경로의 높이. 표 칸 경로와 같이 100mm 미만은 높이로 받지 않는다."""
-    found = _scan(texts, H_PAT)
-    found.hits = [h for h in found.hits if Decimal(h[0]) >= MIN_SHELL_MM]
-    return _number_feature(found, "medium")
-
-
-def _thickness(texts: list[TextItem]) -> dict[str, Any]:
-    def scan(items: Iterable[TextItem]) -> Found:
-        found = Found()
-        for item in items:
-            patterns = [THK_AFTER, THK_BEFORE]
-            if PLATE_CONTEXT.search(item.text):
-                patterns.append(THK_GLUED)
-            for pattern in patterns:
-                for match in pattern.finditer(item.text):
-                    value = _number(match.group(1))
-                    if value is not None and Decimal("1") <= Decimal(value) <= Decimal("50"):
-                        found.add(value, item)
-        return found
-
-    shell = scan(t for t in texts if SHELL_CONTEXT.search(t.text))
-    if shell.hits:
-        return _number_feature(shell, "medium")
-    return _number_feature(scan(texts), "low")
-
-
-def _material(texts: list[TextItem]) -> dict[str, Any]:
-    found = Found()
-    context = Found()
-    for item in texts:
-        for match in MATERIAL_PAT.finditer(item.text):
-            value = re.sub(r"[\s-]", "", match.group(0)).upper()
-            found.add(value, item)
-            if MATERIAL_CONTEXT.search(item.text):
-                context.add(value, item)
-    if context.hits:
-        best = context.best()
-        return _feature(best, None, "text_rule", "medium", found, best)
-    best = found.best()
-    if best is None:
-        return dict(MISSING)
-    return _feature(best, None, "text_rule", "low", found, best)
-
-
-def _capacity(texts: list[TextItem]) -> dict[str, Any]:
-    found = Found()
-    context = Found()
-    for item in texts:
-        for match in CAPACITY_PAT.finditer(item.text):
-            number = _number(match.group(1))
-            if number is None:
-                continue
-            unit = match.group(2).upper()
-            glued = match.group(0)[len(match.group(1)) :][:1] not in (" ", "\t")
-            if unit == "L" and glued and number in STEEL_GRADES:
-                continue
-            liters = Decimal(number) * (1000 if unit in {"KL", "M3", "M³", "㎥", "CBM"} else 1)
-            value = f"{liters.normalize():f}"
-            found.add(value, item)
-            if CAPACITY_CONTEXT.search(item.text):
-                context.add(value, item)
-    if context.hits:
-        return _number_feature(context, "medium")
-    return _number_feature(found, "low")
-
-
-def _pressure(texts: list[TextItem]) -> dict[str, Any]:
-    found = Found()
-    for item in texts:
-        if not PRESSURE_CONTEXT.search(item.text):
-            continue
-        match = PRESSURE_PAT.search(item.text)
-        if match:
-            number = _number(match.group(1))
-            if number is not None:
-                found.add(f"{number} {match.group(2).upper()}", item)
-    best = found.best()
-    if best is None:
-        return dict(MISSING)
-    return _feature(best, None, "text_rule", "medium", found, best)
-
-
-def _nozzles(texts: list[TextItem]) -> dict[str, Any]:
-    marks: dict[str, TextItem] = {}
-    for item in texts:
-        match = NOZZLE_MARK.match(item.text)
-        if match:
-            marks.setdefault(match.group(1), item)
-    if not marks:
-        return dict(MISSING)
-    evidence = [_evidence(i) for i in list(marks.values())[:EVIDENCE_LIMIT]]
-    return _feature(None, str(len(marks)), "text_rule", "low", evidence=evidence)
-
-
 def _keyword(texts: list[TextItem], pattern: re.Pattern[str]) -> dict[str, Any]:
     hits = [t for t in texts if pattern.search(t.text)]
     if hits:
@@ -386,16 +234,17 @@ def _label_key(text: str) -> str:
     return normalize_label(text)
 
 
-def _default_label_keys() -> frozenset[str]:
-    from app.cad_table import DEFAULT_TABLE_LABELS, label_index
-
-    return frozenset(label_index(DEFAULT_TABLE_LABELS))
+def load_rules(module_name: str | None) -> Any | None:
+    """회사 규칙 모듈(DrawingSpec.rules_module). 이름이 없으면 None(공통 항목만 읽는다)."""
+    if not module_name:
+        return None
+    return importlib.import_module(module_name)
 
 
 def _drawing_no(
     texts: list[TextItem], file_name: str | None, label_keys: Collection[str] | None = None
 ) -> dict[str, Any]:
-    keys = _default_label_keys() if label_keys is None else label_keys
+    keys = frozenset[str]() if label_keys is None else label_keys
     for item in texts:
         if item.tag and re.sub(r"[^0-9A-Za-z가-힣]", "", item.tag).upper() in DRAWING_TAGS:
             value = drawing_no_value(item.text, keys)
@@ -436,74 +285,32 @@ def _drawing_no(
 
 # ---------------------------------------------------------------- 표 칸 짝짓기 (app/cad_table.py)
 
-# 라벨에 붙은 단위(정규화) → 값 단위
-_PRESSURE_UNITS = {
-    "KGCM2G": "KG/CM2G",
-    "KGCM²G": "KG/CM2G",
-    "KGCM2": "KG/CM2",
-    "KGFCM2": "KGF/CM2",
-    "MPA": "MPA",
-    "KPA": "KPA",
-    "BAR": "BAR",
-}
-_LITERS_PER = {"L": Decimal(1), "LIT": Decimal(1), "KL": Decimal(1000), "M3": Decimal(1000)}
-_LITERS_PER.update({"M³": Decimal(1000), "㎥": Decimal(1000)})
-_PLAIN_NUMBER = re.compile(r"^[ØΦφ]?\s*" + NUM + r"\s*(?:MM)?$", re.I)
-TABLE_NUMBER_RANGES = {
-    "shell_inner_diameter_mm": (Decimal(100), None),
-    "shell_height_mm": (Decimal(100), None),
-    "shell_thickness_mm": (Decimal(1), Decimal(50)),
-}
 
+def table_value(
+    feature: str, text: str, unit: str, rules: Any | None = None
+) -> tuple[str | None, str | None]:
+    """값 칸 글자 → (value_text, value_number). 해석할 수 없으면 (None, None).
 
-def table_value(feature: str, text: str, unit: str) -> tuple[str | None, str | None]:
-    """값 칸 글자 → (value_text, value_number). 해석할 수 없으면 (None, None)."""
+    도면번호만 여기서 해석한다. 나머지 항목은 회사 규칙 모듈(rules.table_value)이 해석한다.
+    """
     text = text.strip()
     if feature == "drawing_no":
         # 값 칸이 라벨인 경우는 짝짓기 단계(cad_table._is_value)에서 이미 빠진다.
         return drawing_no_value(text), None
-    if feature == "material":
-        # 재질 패턴에 맞는 값만 받는다. 이웃 칸 글자(SERVICE·PROJECT NAME 등)를 재질로 잡지 않게
-        match = MATERIAL_PAT.search(text)
-        if match:
-            return re.sub(r"[\s-]", "", match.group(0)).upper(), None
+    if rules is None:
         return None, None
-    if feature == "design_pressure":
-        match = PRESSURE_PAT.search(text)
-        if match and (number := _number(match.group(1))) is not None:
-            return f"{number} {match.group(2).upper()}", None
-        plain = re.search(NUM, text)
-        if plain and unit in _PRESSURE_UNITS and (number := _number(plain.group(1))) is not None:
-            return f"{number} {_PRESSURE_UNITS[unit]}", None
-        return None, None
-    if feature == "capacity_l":
-        match = CAPACITY_PAT.search(text)
-        if match and (number := _number(match.group(1))) is not None:
-            factor = 1000 if match.group(2).upper() in {"KL", "M3", "M³", "㎥", "CBM"} else 1
-            return None, f"{(Decimal(number) * factor).normalize():f}"
-        plain = _PLAIN_NUMBER.match(text)
-        if plain and unit in _LITERS_PER and (number := _number(plain.group(1))) is not None:
-            return None, f"{(Decimal(number) * _LITERS_PER[unit]).normalize():f}"
-        return None, None
-    if feature in TABLE_NUMBER_RANGES:
-        plain = _PLAIN_NUMBER.match(text)
-        number = _number(plain.group(1)) if plain else None
-        if number is None:
-            return None, None
-        low, high = TABLE_NUMBER_RANGES[feature]
-        if Decimal(number) < low or (high is not None and Decimal(number) > high):
-            return None, None
-        return None, number
-    return None, None
+    value_text, value_number = rules.table_value(feature, text, unit)
+    return value_text, value_number
 
 
-def table_features(pairs: list[Any]) -> dict[str, dict[str, Any]]:
+def table_features(pairs: list[Any], rules: Any | None = None) -> dict[str, dict[str, Any]]:
     """짝 목록 → Feature별 결과. 칸으로 짝지은 값이 하나라도 있으면 medium, 거리로만이면 low."""
     from app.cad_table import evidence as pair_evidence
 
+    number_features = frozenset() if rules is None else rules.TABLE_NUMBER_FEATURES
     grouped: dict[str, list[tuple[str, Any]]] = {}
     for pair in pairs:
-        value_text, value_number = table_value(pair.feature, pair.value.text, pair.unit)
+        value_text, value_number = table_value(pair.feature, pair.value.text, pair.unit, rules)
         value = value_text or value_number
         if value is not None:
             grouped.setdefault(pair.feature, []).append((value, pair))
@@ -514,7 +321,7 @@ def table_features(pairs: list[Any]) -> dict[str, dict[str, Any]]:
         counts = Counter(v for v, _ in chosen_hits)
         best = counts.most_common(1)[0][0]
         pair = next(p for v, p in chosen_hits if v == best)
-        number_feature = feature in TABLE_NUMBER_RANGES or feature == "capacity_l"
+        number_feature = feature in number_features
         results[feature] = {
             "value_text": None if number_feature else best,
             "value_number": best if number_feature else None,
@@ -557,9 +364,13 @@ def extract_features(
     file_name: str | None,
     table: dict[str, dict[str, Any]] | None = None,
     label_keys: Collection[str] | None = None,
+    rules: Any | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """label_keys: 라벨 사전의 정규화된 칸 이름(도면번호 값으로 받지 않는다). None이면 기본 사전."""
-    return merge_table(_rule_features(texts, dims, file_name, label_keys), table or {})
+    """label_keys: 라벨 사전의 정규화된 칸 이름(도면번호 값으로 받지 않는다). None이면 없음.
+
+    rules: 회사 규칙 모듈(load_rules). None이면 도면번호·모델 코드만 낸다.
+    """
+    return merge_table(_rule_features(texts, dims, file_name, label_keys, rules), table or {})
 
 
 def _rule_features(
@@ -567,21 +378,16 @@ def _rule_features(
     dims: list[tuple[int, float, str]],
     file_name: str | None,
     label_keys: Collection[str] | None = None,
+    rules: Any | None = None,
 ) -> dict[str, dict[str, Any]]:
-    return {
+    features: dict[str, dict[str, Any]] = {
         "drawing_no": _drawing_no(texts, file_name, label_keys),
         # 모델 코드는 도면번호 ↔ 20 매핑(worker)이나 사람이 정한다.
         "model_code": dict(MISSING, source="manual"),
-        "material": _material(texts),
-        "shell_inner_diameter_mm": _diameter(texts, dims),
-        "shell_height_mm": _height(texts),
-        "shell_thickness_mm": _thickness(texts),
-        "capacity_l": _capacity(texts),
-        "design_pressure": _pressure(texts),
-        "nozzle_count": _nozzles(texts),
-        "has_jacket": _keyword(texts, JACKET_PAT),
-        "has_agitator": _keyword(texts, AGITATOR_PAT),
     }
+    if rules is not None:
+        features.update(rules.rule_features(texts, dims))
+    return features
 
 
 # ---------------------------------------------------------------- 문서 읽기·요약·SVG
@@ -717,11 +523,14 @@ def run(
     svg_max_bytes: int,
     svg_max_entities: int = 50_000,
     table_labels: Mapping[str, list[str]] | None = None,
+    rules_module: str | None = None,
 ) -> int:
     if table_labels is None:
-        from app.cad_table import DEFAULT_TABLE_LABELS
-
-        table_labels = DEFAULT_TABLE_LABELS
+        table_labels = {}
+    try:
+        rules = load_rules(rules_module)
+    except ImportError:
+        return EXIT_START
     try:
         import ezdxf  # noqa: F401  (numpy 포함. 주소 공간 상한이 낮으면 여기서 실패한다)
         from ezdxf.addons.drawing import svg  # noqa: F401
@@ -745,7 +554,12 @@ def run(
         geometry = collect_geometry(doc)
         pairs = find_pairs(geometry, table_labels)
         features = extract_features(
-            texts, dims, file_name, table_features(pairs), frozenset(label_index(table_labels))
+            texts,
+            dims,
+            file_name,
+            table_features(pairs, rules),
+            frozenset(label_index(table_labels)),
+            rules,
         )
         svg_note: str | None = None
         svg_bytes: int | None = None
@@ -798,6 +612,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--svg-max-entities", type=int, default=50_000)
     # 표 라벨 사전 JSON 파일(worker가 설정 CAD_TABLE_LABELS로 만든다). 없으면 기본 사전
     parser.add_argument("--table-labels")
+    # 회사 규칙 모듈 이름(worker가 회사 도면 정의에서 넘긴다). 없으면 도면번호만 읽는다
+    parser.add_argument("--rules")
     args = parser.parse_args(argv)
     labels = None
     if args.table_labels:
@@ -814,8 +630,12 @@ def main(argv: list[str] | None = None) -> int:
         args.svg_max_bytes,
         args.svg_max_entities,
         labels,
+        args.rules,
     )
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # 회사 규칙 모듈이 이 모듈(app.cad_extract)의 도구를 쓴다. 같은 모듈 하나로 돌게 다시 불러 쓴다.
+    from app.cad_extract import main as _main
+
+    sys.exit(_main())

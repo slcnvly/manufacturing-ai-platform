@@ -7,6 +7,7 @@
 """
 
 from app.company import CompanyProfile, LeadTimeKpi
+from tests.company_fixtures.testco.drawing import DRAWING
 
 PROFILE = CompanyProfile(
     code="testco",
@@ -22,6 +23,7 @@ PROFILE = CompanyProfile(
         ),
     ),
     terms={"production_order": "시험 건", "product_model": "시험 제품"},
+    drawing=DRAWING,
     notification_rules=(
         "delivery_risk",
         "inspection_fail",

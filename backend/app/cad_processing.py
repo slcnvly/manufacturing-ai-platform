@@ -26,8 +26,8 @@ from sqlalchemy.orm import Session
 
 from app import cad_vision
 from app.cad_extract import EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
-from app.cad_features import FEATURES
 from app.cad_pdf import EXIT_TOO_MANY_PAGES
+from app.company import drawing_spec, drawing_table_labels
 from app.config import Settings
 from app.models import (
     CadExtraction,
@@ -152,9 +152,18 @@ def _convert_error(settings: Settings, result: StepResult, target: Path) -> JobF
     return None
 
 
-def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> StepResult:
+def _company_args(settings: Settings, out_dir: Path) -> list[str]:
+    """추출 자식 프로세스에 넘기는 회사 도면 정의: 표 라벨 사전 파일과 규칙 모듈 이름."""
     labels = out_dir.parent / "table_labels.json"
-    labels.write_text(json.dumps(settings.cad_table_labels, ensure_ascii=False), "utf-8")
+    labels.write_text(json.dumps(drawing_table_labels(settings), ensure_ascii=False), "utf-8")
+    args = ["--table-labels", str(labels)]
+    rules_module = drawing_spec(settings).rules_module
+    if rules_module:
+        args += ["--rules", rules_module]
+    return args
+
+
+def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> StepResult:
     return run_limited(
         [
             sys.executable,
@@ -168,8 +177,7 @@ def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> Ste
             str(settings.cad_preview_max_bytes),
             "--svg-max-entities",
             str(settings.cad_preview_max_entities),
-            "--table-labels",
-            str(labels),
+            *_company_args(settings, out_dir),
         ],
         timeout_seconds=settings.cad_extract_timeout_seconds,
         max_memory_mb=settings.cad_extract_max_memory_mb,
@@ -180,8 +188,6 @@ def extract(settings: Settings, dxf: Path, out_dir: Path, file_name: str) -> Ste
 
 def extract_pdf(settings: Settings, pdf: Path, out_dir: Path, file_name: str) -> StepResult:
     """PDF 도면: 글자 층을 읽어 규칙에 넣고 쪽을 그림으로 그린다(자식 프로세스, 추출과 같은 제한)"""
-    labels = out_dir.parent / "table_labels.json"
-    labels.write_text(json.dumps(settings.cad_table_labels, ensure_ascii=False), "utf-8")
     return run_limited(
         [
             sys.executable,
@@ -200,8 +206,7 @@ def extract_pdf(settings: Settings, pdf: Path, out_dir: Path, file_name: str) ->
             str(settings.cad_vision_tile_cols),
             "--rows",
             str(settings.cad_vision_tile_rows),
-            "--table-labels",
-            str(labels),
+            *_company_args(settings, out_dir),
         ],
         timeout_seconds=settings.cad_extract_timeout_seconds,
         max_memory_mb=settings.cad_extract_max_memory_mb,
@@ -271,6 +276,7 @@ def _map_model(db: Session, data_source: str, drawing_no: str | None) -> str | N
 
 def save_result(
     db: Session,
+    settings: Settings,
     cad_file: CadFile,
     result: dict[str, Any],
     preview: str | None,
@@ -309,7 +315,7 @@ def save_result(
     existing = {
         f.name: f for f in db.scalars(select(CadFeature).where(CadFeature.file_id == cad_file.id))
     }
-    for definition in FEATURES:
+    for definition in drawing_spec(settings).features:
         data = extracted.get(definition.name) or {}
         feature = existing.get(definition.name)
         # 규칙이 읽은 값은 사람이 확정한 칸에도 따로 남긴다(Vision 값과 나란히 보여 주기 위해).
@@ -395,7 +401,10 @@ def apply_vision(
             return
     if extraction.drawing_kind is not None:
         cad_vision.merge(
-            features, extraction.drawing_kind, cad_vision.stored_readings(features), settings
+            features,
+            extraction.drawing_kind,
+            cad_vision.stored_readings(features, drawing_spec(settings)),
+            settings,
         )
 
 
@@ -463,7 +472,7 @@ def process_job(
         with Session(engine) as db:
             cad_file = db.get(CadFile, file_id)
             assert cad_file is not None
-            save_result(db, cad_file, result, preview, preview_png)
+            save_result(db, settings, cad_file, result, preview, preview_png)
             db.flush()
             apply_vision(db, settings, vision_client, file_id, vision_requested, images)
             # 도면당 1회: Vision을 시도했으면(성공·실패·건너뜀 모두) 표시를 내린다.
