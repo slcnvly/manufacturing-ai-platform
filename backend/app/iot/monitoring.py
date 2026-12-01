@@ -40,6 +40,8 @@ class EquipmentStatus:
     availability_percent: Decimal | None
     alarm_count: int
     sample_count: int
+    # 가장 최근 표본의 측정값 묶음(측정값을 읽지 않는 설비는 None)
+    signals: dict[str, float] | None = None
 
 
 def _seconds(value: object) -> int:
@@ -122,6 +124,7 @@ def equipment_statuses(
                 availability_percent=availability,
                 alarm_count=alarms,
                 sample_count=count,
+                signals=latest.signals,
             )
         )
     return results

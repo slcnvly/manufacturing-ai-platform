@@ -1375,6 +1375,9 @@ class EquipmentTelemetry(Base):
     job_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     job_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     produced_count: Mapped[int] = mapped_column(Integer)
+    # 측정값 묶음 {신호 이름: 숫자}. 측정값을 읽지 않는 설비는 NULL(회사의 설비 구성이 정한다)
+    # none_as_null: 값이 없으면 JSON null이 아니라 SQL NULL로 둔다(IS NULL로 가려낼 수 있게)
+    signals: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     data_source: Mapped[str] = mapped_column(String(16))
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

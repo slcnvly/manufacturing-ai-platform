@@ -23,6 +23,7 @@ from app.iot.edge_collector import Forwarder, OpcReader, Outbox, Reading
 from app.iot.ingest import IngestService
 from simulator.plc import NAMESPACE_URI, PlcSimulator, timeline
 from tests import network_guard
+from tests import test_iot_equipment_config as equipment_config
 from tests.iot_helpers import BASE_TIME, Broker, connect, free_port, payload, wait_until
 from tests.iot_tls_helpers import make_certificate, tls_broker
 
@@ -487,3 +488,21 @@ def test_iot_broker_conf_has_tls_listener_only_when_asked() -> None:
     assert "certfile /certs/fullchain.pem" in text_ and "keyfile /certs/privkey.pem" in text_
     assert "cafile /certs/chain.pem" in text_ and "tls_version tlsv1.2" in text_
     assert "allow_anonymous false" in text_ and "per_listener_settings false" in text_
+
+
+# ---------------------------------------------------------------- 회사 설비 구성(REQ-IOT)
+# 본문은 tests/test_iot_equipment_config.py에 있다. OPC-UA 서버와 브로커를 이 컴퓨터 안에 띄우므로
+# 이 컴퓨터 안 연결을 여는 이 파일에서 부른다.
+
+
+@pytest.mark.parametrize("code", equipment_config.companies_with_equipment())
+def test_plant_to_database_with_company_equipment(
+    code: str, test_engine: Engine, tmp_path: Path
+) -> None:
+    """DSH-03·PRC-02: 회사 설비 구성의 가상 설비를 수집기가 읽어 측정값과 함께 DB에 들어간다."""
+    equipment_config.check_plant_to_database(code, test_engine, tmp_path)
+
+
+def test_one_company_credentials_cannot_use_another_company_topics(tmp_path: Path) -> None:
+    """회사 분리(REQ-IOT): 한 회사의 계정으로 다른 회사의 주제를 구독·발행할 수 없다."""
+    equipment_config.check_company_credentials_are_separate(tmp_path)

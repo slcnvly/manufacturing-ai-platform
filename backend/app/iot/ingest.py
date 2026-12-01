@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.data_environment import DataEnvironmentMismatch, check_or_claim
 from app.db import get_engine
-from app.iot.contract import equipment_of, telemetry_filter
+from app.iot.contract import check_signals, equipment_of, telemetry_filter
 from app.iot.mqtt import MqttSettings, new_client
 from app.models import EquipmentTelemetry, IotRejectedMessage
 
@@ -63,6 +63,17 @@ class TelemetryIn(BaseModel):
     job_ended_at: datetime | None = None
     produced_count: int = Field(ge=0, le=2_000_000_000)
     data_kind: Literal["synthetic", "real"]
+    # 측정값 묶음(선택). 이름 형식·개수·유한한 숫자인지 본다(app/iot/contract.py)
+    signals: dict[str, float] | None = None
+
+    @field_validator("signals", mode="before")
+    @classmethod
+    def _signals(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("signals는 객체여야 합니다.")
+        return check_signals(value)
 
     @field_validator("message_id")
     @classmethod
@@ -138,6 +149,7 @@ def store(engine: Engine, settings: Settings, topic: str, payload: bytes) -> Out
                 job_started_at=parsed.job_started_at,
                 job_ended_at=parsed.job_ended_at,
                 produced_count=parsed.produced_count,
+                signals=parsed.signals,
                 data_source=settings.data_kind,
             )
             .on_conflict_do_nothing(index_elements=["message_id"])

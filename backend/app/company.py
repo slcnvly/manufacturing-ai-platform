@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Literal
 
 import app.companies
 from app.cad_features import NO_DRAWING_SPEC, DrawingSpec
+from app.iot.contract import EquipmentConfig
 
 if TYPE_CHECKING:
     from app.config import Settings
@@ -107,6 +108,8 @@ class EquipmentSpec:
 
     source = 값이 나오는 곳("plc", "sensor", "vision", "scale" 등), protocol = 연결 방식,
     period_seconds = 수집 주기(건별 수집이면 None), reference = 근거(계획서 쪽 번호).
+    signal_keys = 메시지에 싣는 신호 이름(signals와 같은 순서, 영문 소문자). 비어 있으면 측정값을
+    수집기로 읽지 않는 설비다(건별 수집 등).
     """
 
     code: str
@@ -116,6 +119,17 @@ class EquipmentSpec:
     protocol: str
     period_seconds: Decimal | None
     reference: str
+    signal_keys: tuple[str, ...] = ()
+
+    @property
+    def collected(self) -> bool:
+        """수집기가 주기적으로 읽는 설비인가(주기와 신호 이름이 있다)."""
+        return self.period_seconds is not None and bool(self.signal_keys)
+
+    @property
+    def signal_labels(self) -> dict[str, str]:
+        """신호 이름 → 화면에 보이는 말."""
+        return dict(zip(self.signal_keys, self.signals, strict=False))
 
 
 @dataclass(frozen=True)
@@ -238,6 +252,15 @@ class CompanyProfile:
     # "many" = 여러 건·여러 개(양산형). "one"은 "many"의 특수한 경우다(순번 1, LOT 1개).
     work_orders_per_order: TrackingCount = "one"
     lots_per_work_order: TrackingCount = "one"
+
+
+def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:
+    """수집기가 주기적으로 읽는 설비 구성(회사 프로필의 설비 가운데 주기·신호 이름이 있는 것)."""
+    return [
+        EquipmentConfig(e.code, float(e.period_seconds or 0), e.signal_keys)
+        for e in profile.equipment
+        if e.collected
+    ]
 
 
 def drawing_spec(settings: "Settings") -> DrawingSpec:

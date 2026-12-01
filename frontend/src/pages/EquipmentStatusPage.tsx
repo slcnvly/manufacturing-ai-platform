@@ -64,6 +64,7 @@ function EquipmentCard({ status, staleAfter }: { status: EquipmentStatus; staleA
       title={
         <Flex gap={8} align="center">
           <span>{status.equipment_code}</span>
+          {status.equipment_name !== null && <span style={{ fontWeight: 400 }}>{status.equipment_name}</span>}
           <StateTag state={status.state} label={status.state_label} />
           {status.stale && <Tag color="volcano">수신 끊김</Tag>}
         </Flex>
@@ -96,6 +97,16 @@ function EquipmentCard({ status, staleAfter }: { status: EquipmentStatus; staleA
           <Statistic title="현재 작업" value={status.job_no ?? '-'} styles={{ content: { fontSize: 16 } }} />
         </Col>
       </Row>
+      {status.signals.length > 0 && (
+        // 가장 최근 측정값(측정값을 읽는 설비만). 신호의 말은 회사 프로필에서 온다
+        <Flex gap={8} wrap style={{ marginTop: 16 }} data-testid={`signals-${status.equipment_code}`}>
+          {status.signals.map((signal) => (
+            <Tag key={signal.key}>
+              {signal.label} {signal.value}
+            </Tag>
+          ))}
+        </Flex>
+      )}
       <div style={{ marginTop: 16 }}>
         <StateBar status={status} />
       </div>

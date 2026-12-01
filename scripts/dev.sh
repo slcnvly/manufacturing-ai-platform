@@ -9,6 +9,7 @@
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
+#   scripts/dev.sh iot up|stop|status          설비 수집(가상 설비 → 수집기 → 브로커 → 수집 서비스, 가상 환경만)
 #   scripts/dev.sh e2e-readonly                지금 떠 있는 환경에서 45개 화면을 열어만 보는 점검(실제 환경은 본인 계정)
 #   scripts/dev.sh e2e-prod [playwright 인자]   배포용 이미지로 전체를 띄워 브라우저 자동 테스트(운영 설정 그대로)
 #   scripts/dev.sh restore-check               백업·복원 연습: 가상 DB를 백업해 새 DB로 복원하고 행 수를 견준다
@@ -415,6 +416,19 @@ deliverables() {
     --junit /repo/backend/.test-results/pytest.xml "${args[@]}"
 }
 
+iot() {
+  # 설비 수집(compose profile iot): 지금 떠 있는 가상 환경의 회사 값으로 가상 설비 → 수집기 → 브로커 →
+  # 수집 서비스를 켜거나 멈춘다. 브로커 계정·주제 권한·보관함은 회사 × 데이터 종류별 볼륨에 따로 생긴다.
+  #   scripts/dev.sh iot up | stop | status
+  load_test_env
+  case "${1:-}" in
+    up) docker compose --profile iot up -d iot-init mqtt plc-sim edge-collector iot-ingest ;;
+    stop) docker compose --profile iot stop plc-sim edge-collector iot-ingest mqtt ;;
+    status) docker compose --profile iot ps --format '{{.Service}} {{.Status}}' ;;
+    *) echo "사용법: scripts/dev.sh iot up|stop|status" >&2; exit 2 ;;
+  esac
+}
+
 doc_eval() {
   # 문서 검색 평가. 테스트 전용 스택에서 돈다. 인자는 simulator.agent_eval_docs에 그대로 넘긴다.
   #   scripts/dev.sh doc-eval list                   문항·정답·판정 기준 출력(모델 호출 없음)
@@ -460,6 +474,7 @@ case "${1:-status}" in
   quote-flow) shift; quote_flow "$@" ;;
   agent-eval) shift; agent_eval "$@" ;;
   doc-eval) shift; doc_eval "$@" ;;
+  iot) shift; iot "$@" ;;
   e2e-readonly) shift; e2e_readonly "$@" ;;
   e2e-prod) shift; e2e_prod "$@" ;;
   restore-check) restore_check ;;
