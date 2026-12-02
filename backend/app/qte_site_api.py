@@ -39,6 +39,8 @@ CUSTOMER_NOT_FOUND = "거래처를 찾을 수 없습니다."
 SPEC_NOT_FOUND = "규격을 찾을 수 없습니다."
 SAME_SPEC = "도면 규격과 견적 규격이 같습니다."
 NO_CUSTOMER_RATE = "협의 단가 없음(일반 단가 사용)"
+DIRECT_PRICE = "직접 입력한 단가(단가표를 쓰지 않음)"
+PRICE_NOTES = frozenset({NO_CUSTOMER_RATE, DIRECT_PRICE})
 MAX_LINES = 500
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
@@ -791,6 +793,8 @@ class QuoteMemberIn(BaseModel):
     length_mm: Decimal = Field(gt=0, le=100_000)
     quantity: Quantity
     adjustment_per_kg: Adjustment = Decimal(0)
+    # 사람이 직접 넣은 kg당 판매 단가. 있으면 단가표 대신 쓴다(자재·가공 구분 없이 한 값)
+    direct_price_per_kg: Money | None = None
 
     _strip = field_validator("name")(_text)
 
@@ -823,7 +827,7 @@ class SiteQuoteLineOut(BaseModel):
     drawing_spec_code: str | None = None
     quote_spec_code: str | None = None
     mapping_assumed: bool | None = None
-    # customer = 거래처 단가, general = 일반 단가, null = 단가 없음
+    # customer = 거래처(협의) 단가, general = 일반 단가, direct = 직접 입력, null = 단가 없음
     rate_source: str | None = None
     length_mm: Decimal | None = None
     quantity: Decimal | None = None
@@ -873,16 +877,27 @@ def compute_site_quote(
         notes = []
         if mapping is not None:
             notes.append(f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}")
-        if source == "general" and customer_id is not None:
-            notes.append(NO_CUSTOMER_RATE)
         # 같은 규격이라도 줄마다 조정이 다를 수 있어 줄 번호를 열쇠에 붙인다
         key = f"{target.spec_code}#{index}"
-        rates[key] = engine.SpecRate(
-            unit_weight_kg_per_m=target.unit_weight_kg_per_m,
-            material_cost_per_kg=rate.material_cost_per_kg if rate and visible else None,
-            processing_cost_per_kg=rate.processing_cost_per_kg if rate and visible else None,
-        )
-        adjustment = m.adjustment_per_kg + (rate.adjustment_per_kg if rate else Decimal(0))
+        if m.direct_price_per_kg is not None:
+            # 직접 입력: 단가표를 쓰지 않는다. 한 값이라 자재 쪽에 넣고 가공비는 0으로 둔다
+            source = "direct"
+            notes.append(DIRECT_PRICE)
+            rates[key] = engine.SpecRate(
+                unit_weight_kg_per_m=target.unit_weight_kg_per_m,
+                material_cost_per_kg=m.direct_price_per_kg if visible else None,
+                processing_cost_per_kg=Decimal(0) if visible else None,
+            )
+            adjustment = m.adjustment_per_kg
+        else:
+            if source == "general" and customer_id is not None:
+                notes.append(NO_CUSTOMER_RATE)
+            rates[key] = engine.SpecRate(
+                unit_weight_kg_per_m=target.unit_weight_kg_per_m,
+                material_cost_per_kg=rate.material_cost_per_kg if rate and visible else None,
+                processing_cost_per_kg=rate.processing_cost_per_kg if rate and visible else None,
+            )
+            adjustment = m.adjustment_per_kg + (rate.adjustment_per_kg if rate else Decimal(0))
         members.append(engine.MemberLine(m.name, key, m.length_mm, m.quantity, adjustment))
         extras.append(
             {
@@ -955,7 +970,7 @@ def compute_site_quote(
                 unit_price=price_value(line.unit_price),
                 amount=price_value(line.amount),
                 missing=clean(line.missing),
-                notes=[n for n in extra["notes"] if visible or n != NO_CUSTOMER_RATE],
+                notes=[n for n in extra["notes"] if visible or n not in PRICE_NOTES],
             )
         )
     all_notes: list[str] = []

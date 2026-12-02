@@ -25,6 +25,111 @@ export interface Me {
   // 추적 구조(회사 프로필): 수주 1건에 만드는 일이 여러 건인가, 한 건에 제품 LOT이 여러 개인가
   many_work_orders: boolean
   many_lots: boolean
+  // 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
+  site_quotes: boolean
+}
+
+// ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
+export interface Site {
+  id: number
+  site_no: string
+  customer_code: string
+  customer_name: string
+  name: string
+  first_seen_on: string
+  data_source: DataKind
+}
+
+export interface SiteDrawing {
+  id: number
+  cad_file_id: number
+  file_name: string
+  file_size: number
+  kind: 'original' | 'work_copy'
+  file_date: string | null
+  job_status: CadJobStatus
+  error_message: string | null
+  member_line_count: number | null
+  rule_version: string | null
+  created_at: string
+}
+
+export type MemberOrigin = 'table' | 'text' | 'dimension' | 'manual'
+
+export interface MemberLine {
+  line_no: number
+  zone: string | null
+  name: string
+  spec_code: string
+  length_mm: string
+  quantity: string
+  is_punched: boolean | null
+  basis: string | null
+  origin: MemberOrigin
+  is_edited: boolean
+  cad_file_id: number | null
+  quote_spec_code: string
+  mapping_applied: boolean
+}
+
+export interface MemberList {
+  id: number
+  site_id: number
+  source: 'manual' | 'rule' | 'ai'
+  rule_version: string | null
+  status: 'draft' | 'confirmed'
+  confirmed_at: string | null
+  created_at: string
+  line_count: number
+  edited_count: number
+  notes: string[]
+  edited_at: string | null
+  data_source: DataKind
+  lines: MemberLine[] | null
+}
+
+export interface MemberSpec {
+  id: number
+  spec_code: string
+  shape: 'square_tube' | 'c_channel'
+  height: string
+  width: string
+  thickness: string
+  unit_weight_kg_per_m: string | null
+  is_active: boolean
+}
+
+export interface SiteQuoteLine {
+  line_no: number
+  kind: 'member' | 'unit' | 'transport' | 'deduction'
+  name: string
+  drawing_spec_code: string | null
+  quote_spec_code: string | null
+  rate_source: 'customer' | 'general' | 'direct' | null
+  length_mm: string | null
+  quantity: string | null
+  weight_kg: string | null
+  unit_price: string | null
+  amount: string | null
+}
+
+export interface SiteQuote {
+  id: number
+  site_id: number
+  site_no: string
+  revision: number
+  quote_date: string
+  member_list_id: number
+  is_complete: boolean
+  is_final: boolean
+  prices_hidden: boolean
+  total_weight_kg: string | null
+  total: string | null
+  missing_inputs: string[]
+  notes: string[]
+  created_at: string
+  data_source: DataKind
+  lines: SiteQuoteLine[] | null
 }
 
 // GET /auth/environment (로그인 전에도 받는다)

@@ -180,6 +180,14 @@ test_stack_up() {
   ensure_test_accounts "$password" backend-e2e
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
     python -m simulator.quote_flow | sed 's/^/  [가상 견적 흐름] /'
+  # 가상 현장 → 현장 도면 → 부재 목록 초안. 현장 단위 견적 구조가 없는 회사(종료 코드 3)는 건너뛴다.
+  local site_code=0
+  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
+    python -m simulator.site_flow >/dev/null 2>&1 || site_code=$?
+  if [ "$site_code" -ne 0 ] && [ "$site_code" -ne 3 ]; then
+    echo "가상 현장 흐름을 만들지 못했습니다(종료 코드 ${site_code})." >&2
+    return 1
+  fi
   # 견적 ML분석 화면용 모델(가상 데이터로 학습, 고정 시드. 모델 파일은 커밋하지 않는다)
   docker compose exec -T backend-e2e python -m simulator.qte_ml train >/dev/null
   for _ in $(seq 1 60); do
@@ -217,6 +225,14 @@ e2e() {
   # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다
   docker compose exec -T backend-e2e python -m simulator.cad write \
     --out ".synthetic/e2e/${run_id}/cad" >/dev/null
+  # 가상 현장 도면(현장 도면 올리기 화면 확인용). 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
+  local site_cad_code=0
+  docker compose exec -T backend-e2e python -m simulator.site_cad write \
+    --out ".synthetic/e2e/${run_id}/site" >/dev/null 2>&1 || site_cad_code=$?
+  if [ "$site_cad_code" -ne 0 ] && [ "$site_cad_code" -ne 3 ]; then
+    echo "가상 현장 도면을 만들지 못했습니다(종료 코드 ${site_cad_code})." >&2
+    return 1
+  fi
   # 가상 자료 요청 표(보낸 것·채운 것). 견적 1·2번의 도면으로 가상 견적 흐름의 첫 도면 이름을 적는다.
   # 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
   local request_code=0

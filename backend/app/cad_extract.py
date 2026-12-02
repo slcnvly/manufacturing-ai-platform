@@ -598,6 +598,10 @@ def run(
             "preview_bytes": svg_bytes,
             "preview_note": svg_note,
         }
+        # 도면 하나에서 부재 줄을 뽑는 회사(회사 규칙 모듈에 있을 때만)
+        if rules is not None and hasattr(rules, "member_lines"):
+            result["member_lines"] = rules.member_lines(doc)
+            result["member_rule_version"] = rules.MEMBER_RULE_VERSION
         (out_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False), "utf-8")
     except MemoryError:
         return EXIT_MEMORY

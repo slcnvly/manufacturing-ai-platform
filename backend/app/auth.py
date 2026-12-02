@@ -78,6 +78,8 @@ class MeResponse(BaseModel):
     many_lots: bool
     # 이 회사가 쓰는 양식 가져오기(HUB-01 탭). 없는 양식은 탭을 숨긴다(API도 404).
     import_forms: list[str]
+    # 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
+    site_quotes: bool
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -100,6 +102,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         many_work_orders=profile.work_orders_per_order == "many",
         many_lots=profile.lots_per_work_order == "many",
         import_forms=sorted(profile.import_forms),
+        site_quotes=bool(profile.weight_quote_module),
     )
 
 

@@ -1,0 +1,939 @@
+// 현장 단위 견적 구조를 쓰는 회사의 QTE-01~04 화면(서버의 회사 프로필이 정한다: me.site_quotes).
+//   QTE-01 현장 · 현장 도면: 현장 등록, 도면 올리기(고객 원본 / 회사 작업본), 처리 상태
+//   QTE-02·04 부재 목록: 도면에서 뽑은 초안 검토·수정(출처·고친 줄 표시) → 확정
+//   QTE-03 견적: 확정한 부재 목록 + 단가표 → 견적 한 판(단가 출처, 차감 줄), 판·최종 표시
+// 금액은 서버가 금액 권한이 있는 역할에만 준다(없으면 값이 비어 온다).
+import { PlusOutlined, UploadOutlined } from '@ant-design/icons'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  DatePicker,
+  Flex,
+  Form,
+  Input,
+  InputNumber,
+  Popconfirm,
+  Select,
+  Table,
+  Tag,
+  Typography,
+  Upload,
+} from 'antd'
+import type { TableColumnsType } from 'antd'
+import dayjs from 'dayjs'
+import type { Dayjs } from 'dayjs'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { apiFetch, errorMessage } from '../api/client'
+import type {
+  MemberLine,
+  MemberList,
+  MemberOrigin,
+  MemberSpec,
+  Site,
+  SiteDrawing,
+  SiteQuote,
+  SiteQuoteLine,
+} from '../api/types'
+import { useMe } from '../auth/context'
+import { DataSourceTag } from '../components/DataSourceTag'
+import { JOB_STATUS } from './CadAnalysisPage'
+
+const SITE_KEY = ['qte', 'sites'] as const
+const ORIGIN: Record<MemberOrigin, string> = { table: '표', text: '글자', dimension: '치수', manual: '사람' }
+const RATE_SOURCE: Record<string, { text: string; color: string }> = {
+  customer: { text: '협의 단가', color: 'blue' },
+  general: { text: '일반 단가', color: 'default' },
+  direct: { text: '직접 입력', color: 'purple' },
+}
+const LINE_KIND: Record<SiteQuoteLine['kind'], string> = {
+  member: '부재',
+  unit: '부속',
+  transport: '운반비',
+  deduction: '차감',
+}
+
+function num(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '-'
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed.toLocaleString('ko-KR') : value
+}
+
+// 현장 고르기: 주소의 ?site= 에 남긴다(세 화면이 같은 현장을 이어 본다).
+function useSite() {
+  const [params, setParams] = useSearchParams()
+  const sites = useQuery({ queryKey: SITE_KEY, queryFn: () => apiFetch<{ items: Site[] }>('/qte/sites') })
+  const raw = Number(params.get('site'))
+  const site = sites.data?.items.find((s) => s.id === raw) ?? null
+  const select = (id: number | undefined) => {
+    setParams(id === undefined ? {} : { site: String(id) })
+  }
+  return { sites, site, select }
+}
+
+function SitePicker({ state, extra }: { state: ReturnType<typeof useSite>; extra?: React.ReactNode }) {
+  const { sites, site, select } = state
+  return (
+    <Card size="small">
+      <Flex gap={12} wrap align="center">
+        <Typography.Text strong>현장</Typography.Text>
+        <Select
+          style={{ minWidth: 360 }}
+          placeholder="현장을 고르세요"
+          aria-label="현장"
+          showSearch
+          optionFilterProp="label"
+          loading={sites.isLoading}
+          value={site?.id}
+          onChange={select}
+          options={sites.data?.items.map((s) => ({
+            value: s.id,
+            label: `${s.site_no} · ${s.customer_name} · ${s.name}`,
+          }))}
+          notFoundContent="등록한 현장이 없습니다."
+        />
+        {site && <DataSourceTag source={site.data_source} />}
+        {site && (
+          <Flex gap={12}>
+            <Link to={`/qte-01?site=${site.id}`}>현장 도면</Link>
+            <Link to={`/qte-02?site=${site.id}`}>부재 목록</Link>
+            <Link to={`/qte-03?site=${site.id}`}>견적</Link>
+          </Flex>
+        )}
+        {extra}
+      </Flex>
+      {sites.isError && <Alert type="error" showIcon title={errorMessage(sites.error)} />}
+    </Card>
+  )
+}
+
+// ---------------------------------------------------------------- QTE-01 현장 · 현장 도면
+
+function NewSiteCard({ onCreated }: { onCreated: (site: Site) => void }) {
+  const { message } = App.useApp()
+  const [form] = Form.useForm<{ customer_code: string; name: string; first_seen_on: Dayjs }>()
+  const create = useMutation({
+    mutationFn: (values: { customer_code: string; name: string; first_seen_on: Dayjs }) =>
+      apiFetch<Site>('/qte/sites', {
+        method: 'POST',
+        body: { ...values, first_seen_on: values.first_seen_on.format('YYYY-MM-DD') },
+      }),
+    onSuccess: (site) => {
+      message.success(`현장을 등록했습니다(${site.site_no}).`)
+      form.resetFields()
+      onCreated(site)
+    },
+  })
+  return (
+    <Card size="small" title="현장 등록">
+      <Form form={form} layout="inline" onFinish={(v) => create.mutate(v)} initialValues={{ first_seen_on: dayjs() }}>
+        <Form.Item name="customer_code" label="거래처 코드" rules={[{ required: true, message: '거래처 코드를 적어 주세요.' }]}>
+          <Input style={{ width: 140 }} />
+        </Form.Item>
+        <Form.Item name="name" label="현장 이름" rules={[{ required: true, message: '현장 이름을 적어 주세요.' }]}>
+          <Input style={{ width: 240 }} maxLength={200} />
+        </Form.Item>
+        <Form.Item name="first_seen_on" label="처음 본 날짜" rules={[{ required: true }]}>
+          <DatePicker allowClear={false} />
+        </Form.Item>
+        <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={create.isPending}>
+          등록
+        </Button>
+      </Form>
+      <Typography.Text type="secondary">현장 번호는 등록할 때 만들어집니다(거래처 코드 - 연월 - 순번).</Typography.Text>
+      {create.isError && <Alert type="error" showIcon title={errorMessage(create.error)} />}
+    </Card>
+  )
+}
+
+function DrawingUpload({ site, onUploaded }: { site: Site; onUploaded: () => void }) {
+  const { message } = App.useApp()
+  const [file, setFile] = useState<File | null>(null)
+  const [kind, setKind] = useState<'original' | 'work_copy'>('original')
+  const [fileDate, setFileDate] = useState<Dayjs | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const upload = useMutation({
+    mutationFn: () => {
+      const form = new FormData()
+      form.append('file', file as File)
+      form.append('kind', kind)
+      if (fileDate) form.append('file_date', fileDate.format('YYYY-MM-DD'))
+      return apiFetch<SiteDrawing>(`/qte/sites/${site.id}/drawings`, { method: 'POST', body: form })
+    },
+    onSuccess: () => {
+      message.success('도면을 올렸습니다. 처리가 끝나면 부재 목록 초안이 만들어집니다.')
+      setFile(null)
+      onUploaded()
+    },
+  })
+  return (
+    <Card size="small" title="현장 도면 올리기">
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary">
+          .dwg 또는 .dxf. 고객 원본이 있으면 초안은 원본으로만 만들고, 원본이 없을 때만 작업본으로 만듭니다. 도면이
+          여럿이면 날짜가 늦은 도면의 줄이 앞의 것을 대신합니다.
+        </Typography.Text>
+        <Flex gap={8} wrap align="center">
+          <Select
+            style={{ width: 160 }}
+            aria-label="도면 종류"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'original', label: '고객 원본' },
+              { value: 'work_copy', label: '회사 작업본' },
+            ]}
+          />
+          <DatePicker placeholder="도면 날짜(선택)" value={fileDate} onChange={setFileDate} />
+          <Upload
+            accept=".dwg,.dxf"
+            maxCount={1}
+            fileList={file ? [{ uid: 'selected', name: file.name, status: 'done' }] : []}
+            beforeUpload={(selected) => {
+              const lower = selected.name.toLowerCase()
+              if (!lower.endsWith('.dwg') && !lower.endsWith('.dxf')) {
+                setLocalError('.dwg 또는 .dxf 파일만 올릴 수 있습니다.')
+                setFile(null)
+              } else {
+                setLocalError(null)
+                setFile(selected)
+              }
+              upload.reset()
+              return false
+            }}
+            onRemove={() => setFile(null)}
+          >
+            <Button icon={<UploadOutlined />}>파일 선택</Button>
+          </Upload>
+          <Button type="primary" disabled={!file} loading={upload.isPending} onClick={() => upload.mutate()}>
+            올리기
+          </Button>
+        </Flex>
+        {localError && <Alert type="error" showIcon title={localError} />}
+        {upload.isError && <Alert type="error" showIcon title={errorMessage(upload.error)} />}
+      </Flex>
+    </Card>
+  )
+}
+
+export function SiteDrawingsPage() {
+  const me = useMe()
+  const canWrite = me.permissions.QTE === 'write'
+  const queryClient = useQueryClient()
+  const state = useSite()
+  const { site } = state
+  const drawings = useQuery({
+    queryKey: [...SITE_KEY, site?.id, 'drawings'],
+    queryFn: () => apiFetch<{ items: SiteDrawing[] }>(`/qte/sites/${site?.id}/drawings`),
+    enabled: site !== null,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((d) => d.job_status === 'queued' || d.job_status === 'running') ? 3000 : false,
+  })
+  const columns: TableColumnsType<SiteDrawing> = [
+    { title: '파일', dataIndex: 'file_name' },
+    { title: '종류', dataIndex: 'kind', render: (k: string) => (k === 'original' ? '고객 원본' : '회사 작업본') },
+    { title: '도면 날짜', dataIndex: 'file_date', render: (v: string | null) => v ?? '-' },
+    { title: '크기', dataIndex: 'file_size', render: (v: number) => `${(v / 1024 / 1024).toFixed(1)}MB` },
+    {
+      title: '처리',
+      key: 'status',
+      render: (_, d) => (
+        <Flex vertical>
+          <Tag color={JOB_STATUS[d.job_status].color}>{JOB_STATUS[d.job_status].text}</Tag>
+          {d.error_message && <Typography.Text type="danger">{d.error_message}</Typography.Text>}
+        </Flex>
+      ),
+    },
+    {
+      title: '뽑은 부재 줄',
+      key: 'lines',
+      render: (_, d) =>
+        d.member_line_count === null ? '-' : `${d.member_line_count}줄${d.rule_version ? ` (규칙 ${d.rule_version})` : ''}`,
+    },
+    { title: '올린 때', dataIndex: 'created_at', render: (v: string) => dayjs(v).format('MM-DD HH:mm') },
+  ]
+  return (
+    <>
+      <Typography.Title level={4}>현장 · 현장 도면</Typography.Title>
+      <Flex vertical gap={16}>
+        <SitePicker state={state} />
+        {canWrite && (
+          <NewSiteCard
+            onCreated={(created) => {
+              void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+              state.select(created.id)
+            }}
+          />
+        )}
+        {site && canWrite && (
+          <DrawingUpload site={site} onUploaded={() => void queryClient.invalidateQueries({ queryKey: SITE_KEY })} />
+        )}
+        {site && (
+          <Card size="small" title={`현장 도면 (${site.site_no})`}>
+            {drawings.isError && <Alert type="error" showIcon title={errorMessage(drawings.error)} />}
+            <Table<SiteDrawing>
+              rowKey="id"
+              size="small"
+              columns={columns}
+              dataSource={drawings.data?.items}
+              loading={drawings.isLoading}
+              pagination={false}
+              locale={{ emptyText: '올린 도면이 없습니다.' }}
+            />
+          </Card>
+        )}
+      </Flex>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- QTE-02 부재 목록 검토
+
+interface EditLine {
+  key: string
+  from_line_no: number | null
+  zone: string
+  name: string
+  spec_code: string
+  length_mm: number | null
+  quantity: number | null
+  is_punched: boolean | null
+}
+
+function toEdit(line: MemberLine): EditLine {
+  return {
+    key: `line-${line.line_no}`,
+    from_line_no: line.line_no,
+    zone: line.zone ?? '',
+    name: line.name,
+    spec_code: line.spec_code,
+    length_mm: Number(line.length_mm),
+    quantity: Number(line.quantity),
+    is_punched: line.is_punched,
+  }
+}
+
+function changed(edit: EditLine, original: MemberLine | undefined): boolean {
+  if (!original) return true
+  return (
+    edit.zone !== (original.zone ?? '') ||
+    edit.name !== original.name ||
+    edit.spec_code !== original.spec_code ||
+    edit.length_mm !== Number(original.length_mm) ||
+    edit.quantity !== Number(original.quantity)
+  )
+}
+
+function lineTag(line: { origin: MemberOrigin; is_edited: boolean }) {
+  if (line.origin === 'manual') return <Tag color="purple">넣은 줄</Tag>
+  return line.is_edited ? <Tag color="gold">고침</Tag> : <Tag>초안</Tag>
+}
+
+function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: boolean }) {
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const original = list.lines ?? []
+  const byNo = new Map(original.map((l) => [l.line_no, l]))
+  const [rows, setRows] = useState<EditLine[]>(original.map(toEdit))
+  const [added, setAdded] = useState(0)
+  const specs = useQuery({
+    queryKey: ['qte', 'member-specs'],
+    queryFn: () => apiFetch<{ items: MemberSpec[] }>('/qte/member-specs'),
+  })
+  const editable = canWrite && list.status === 'draft'
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+  const save = useMutation({
+    mutationFn: () =>
+      apiFetch<MemberList>(`/qte/member-lists/${list.id}`, {
+        method: 'PUT',
+        body: {
+          lines: rows.map((r) => ({
+            from_line_no: r.from_line_no,
+            zone: r.zone || null,
+            name: r.name,
+            spec_code: r.spec_code,
+            length_mm: String(r.length_mm ?? ''),
+            quantity: String(r.quantity ?? ''),
+            is_punched: r.is_punched,
+          })),
+        },
+      }),
+    onSuccess: () => {
+      message.success('부재 목록을 저장했습니다.')
+      refresh()
+    },
+  })
+  const confirm = useMutation({
+    mutationFn: () => apiFetch<MemberList>(`/qte/member-lists/${list.id}/confirm`, { method: 'POST' }),
+    onSuccess: () => {
+      message.success('부재 목록을 확정했습니다. 이제 견적을 만들 수 있습니다.')
+      refresh()
+    },
+  })
+  const set = (key: string, patch: Partial<EditLine>) =>
+    setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const dirty =
+    rows.length !== original.length || rows.some((r) => r.from_line_no === null || changed(r, byNo.get(r.from_line_no)))
+  const invalid = rows.length === 0 || rows.some((r) => !r.name.trim() || !r.spec_code || !r.length_mm || !r.quantity)
+  const specOptions = specs.data?.items.filter((s) => s.is_active).map((s) => ({ value: s.spec_code, label: s.spec_code }))
+  const columns: TableColumnsType<EditLine> = [
+    {
+      title: '표시',
+      key: 'tag',
+      width: 90,
+      render: (_, r) => {
+        const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
+        if (!source) return <Tag color="purple">넣은 줄</Tag>
+        if (changed(r, source)) return <Tag color="gold">고침(저장 전)</Tag>
+        return lineTag(source)
+      },
+    },
+    {
+      title: '구역',
+      key: 'zone',
+      width: 110,
+      render: (_, r) =>
+        editable ? (
+          <Input size="small" value={r.zone} maxLength={50} onChange={(e) => set(r.key, { zone: e.target.value })} />
+        ) : (
+          r.zone || '-'
+        ),
+    },
+    {
+      title: '이름(기호)',
+      key: 'name',
+      width: 130,
+      render: (_, r) =>
+        editable ? (
+          <Input size="small" value={r.name} maxLength={100} onChange={(e) => set(r.key, { name: e.target.value })} />
+        ) : (
+          r.name
+        ),
+    },
+    {
+      title: '도면 규격',
+      key: 'spec',
+      width: 220,
+      render: (_, r) =>
+        editable ? (
+          <Select
+            size="small"
+            style={{ width: 200 }}
+            showSearch
+            value={r.spec_code || undefined}
+            options={specOptions}
+            onChange={(v: string) => set(r.key, { spec_code: v })}
+          />
+        ) : (
+          r.spec_code
+        ),
+    },
+    {
+      title: '견적 규격(대응표)',
+      key: 'quote_spec',
+      render: (_, r) => {
+        const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
+        if (!source || source.spec_code !== r.spec_code) return <Typography.Text type="secondary">저장하면 표시</Typography.Text>
+        return source.mapping_applied ? <Tag color="blue">{source.quote_spec_code}</Tag> : '그대로'
+      },
+    },
+    {
+      title: '길이(mm)',
+      key: 'length',
+      width: 110,
+      render: (_, r) =>
+        editable ? (
+          <InputNumber size="small" min={1} max={100000} value={r.length_mm} onChange={(v) => set(r.key, { length_mm: v })} />
+        ) : (
+          num(String(r.length_mm))
+        ),
+    },
+    {
+      title: '수량',
+      key: 'quantity',
+      width: 100,
+      render: (_, r) =>
+        editable ? (
+          <InputNumber size="small" min={1} value={r.quantity} onChange={(v) => set(r.key, { quantity: v })} />
+        ) : (
+          num(String(r.quantity))
+        ),
+    },
+    {
+      title: '출처 · 근거',
+      key: 'basis',
+      render: (_, r) => {
+        const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
+        if (!source) return '사람'
+        return (
+          <Typography.Text type="secondary">
+            {ORIGIN[source.origin]}
+            {source.basis ? ` · ${source.basis}` : ''}
+          </Typography.Text>
+        )
+      },
+    },
+    ...(editable
+      ? [
+          {
+            title: '',
+            key: 'remove',
+            width: 60,
+            render: (_: unknown, r: EditLine) => (
+              <Button size="small" type="link" danger onClick={() => setRows((c) => c.filter((x) => x.key !== r.key))}>
+                빼기
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+  return (
+    <Card
+      size="small"
+      title={
+        <Flex gap={8} align="center" wrap>
+          <span>부재 목록 #{list.id}</span>
+          <Tag color={list.status === 'confirmed' ? 'green' : 'default'}>{list.status === 'confirmed' ? '확정' : '고치는 중'}</Tag>
+          <Tag>{list.source === 'rule' ? `도면에서 뽑음(규칙 ${list.rule_version ?? '-'})` : '사람이 넣음'}</Tag>
+          <Typography.Text type="secondary">
+            {list.line_count}줄 · 고치거나 넣은 줄 {list.edited_count}
+          </Typography.Text>
+        </Flex>
+      }
+    >
+      <Flex vertical gap={8}>
+        {list.notes.map((note) => (
+          <Alert key={note} type="info" showIcon title={note} />
+        ))}
+        <Table<EditLine> rowKey="key" size="small" columns={columns} dataSource={rows} pagination={false} scroll={{ x: 1100 }} />
+        {editable && (
+          <Flex gap={8} wrap>
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => {
+                setAdded(added + 1)
+                setRows([
+                  ...rows,
+                  { key: `new-${added}`, from_line_no: null, zone: '', name: '', spec_code: '', length_mm: null, quantity: null, is_punched: null },
+                ])
+              }}
+            >
+              줄 더하기
+            </Button>
+            <Button type="primary" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate()}>
+              저장
+            </Button>
+            <Popconfirm
+              title="확정하면 이 목록은 고칠 수 없습니다. 확정할까요?"
+              okText="확정"
+              cancelText="취소"
+              onConfirm={() => confirm.mutate()}
+              disabled={dirty}
+            >
+              <Button disabled={dirty} loading={confirm.isPending}>
+                확정
+              </Button>
+            </Popconfirm>
+            {dirty && <Typography.Text type="secondary">저장한 뒤에 확정할 수 있습니다.</Typography.Text>}
+          </Flex>
+        )}
+        {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} />}
+        {confirm.isError && <Alert type="error" showIcon title={errorMessage(confirm.error)} />}
+      </Flex>
+    </Card>
+  )
+}
+
+export function SiteMemberListPage() {
+  const me = useMe()
+  const canWrite = me.permissions.QTE === 'write'
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const state = useSite()
+  const { site } = state
+  const [picked, setPicked] = useState<number | null>(null)
+  const [redrafts, setRedrafts] = useState(0)
+  const lists = useQuery({
+    queryKey: [...SITE_KEY, site?.id, 'member-lists'],
+    queryFn: () => apiFetch<{ items: MemberList[] }>(`/qte/sites/${site?.id}/member-lists`),
+    enabled: site !== null,
+  })
+  const items = lists.data?.items ?? []
+  // 고르지 않았으면 가장 최근 판을 연다
+  const listId = items.some((l) => l.id === picked) ? picked : (items.at(-1)?.id ?? null)
+  const detail = useQuery({
+    queryKey: [...SITE_KEY, site?.id, 'member-list', listId],
+    queryFn: () => apiFetch<MemberList>(`/qte/member-lists/${listId}`),
+    enabled: listId !== null,
+  })
+  const redraft = useMutation({
+    mutationFn: () => apiFetch<{ id: number }>(`/qte/sites/${site?.id}/member-lists/draft`, { method: 'POST' }),
+    onSuccess: (made) => {
+      message.success(`초안을 만들었습니다(부재 목록 #${made.id}).`)
+      setPicked(made.id)
+      setRedrafts(redrafts + 1)
+      void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+    },
+  })
+  return (
+    <>
+      <Typography.Title level={4}>부재 목록 검토</Typography.Title>
+      <Flex vertical gap={16}>
+        <SitePicker state={state} />
+        {site && (
+          <Card size="small" title="부재 목록의 판">
+            <Flex gap={8} wrap align="center">
+              <Select
+                style={{ minWidth: 320 }}
+                aria-label="부재 목록의 판"
+                placeholder="부재 목록이 없습니다"
+                value={listId ?? undefined}
+                onChange={setPicked}
+                options={items.map((l) => ({
+                  value: l.id,
+                  label: `#${l.id} · ${l.source === 'rule' ? '도면에서 뽑음' : '사람이 넣음'} · ${l.status === 'confirmed' ? '확정' : '고치는 중'} · ${l.line_count}줄`,
+                }))}
+              />
+              {canWrite && (
+                <Button loading={redraft.isPending} onClick={() => redraft.mutate()}>
+                  도면으로 초안 다시 만들기
+                </Button>
+              )}
+              <Typography.Text type="secondary">
+                손대지 않은 초안은 다시 만들 때 바뀌고, 고쳤거나 확정한 목록은 그대로 두고 새 판이 생깁니다.
+              </Typography.Text>
+            </Flex>
+            {lists.isError && <Alert type="error" showIcon title={errorMessage(lists.error)} />}
+            {redraft.isError && <Alert type="error" showIcon title={errorMessage(redraft.error)} />}
+            {!lists.isLoading && items.length === 0 && (
+              <Alert type="info" showIcon title="부재 목록이 없습니다. 현장 도면을 올리면 처리가 끝난 뒤 초안이 만들어집니다." />
+            )}
+          </Card>
+        )}
+        {detail.isError && <Alert type="error" showIcon title={errorMessage(detail.error)} />}
+        {/* 서버에서 다시 읽으면(저장·확정·다시 만들기) 편집 줄을 새로 맞춘다 */}
+        {site && detail.data && (
+          <MemberListEditor
+            key={`${detail.data.id}-${detail.data.status}-${detail.data.edited_at}-${detail.data.line_count}-${redrafts}`}
+            list={detail.data}
+            canWrite={canWrite}
+          />
+        )}
+      </Flex>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- QTE-03 견적
+
+interface AmountRow {
+  key: number
+  description: string
+  amount: number | null
+}
+
+function AmountRows({ title, rows, onChange }: { title: string; rows: AmountRow[]; onChange: (rows: AmountRow[]) => void }) {
+  return (
+    <Flex vertical gap={4}>
+      <Flex gap={8} align="center">
+        <Typography.Text strong>{title}</Typography.Text>
+        <Button
+          size="small"
+          icon={<PlusOutlined />}
+          onClick={() => onChange([...rows, { key: Date.now(), description: '', amount: null }])}
+        >
+          {title} 줄 더하기
+        </Button>
+      </Flex>
+      {rows.map((row) => (
+        <Flex key={row.key} gap={8} align="center">
+          <Input
+            style={{ width: 280 }}
+            placeholder={`${title} 내용`}
+            aria-label={`${title} 내용`}
+            maxLength={100}
+            value={row.description}
+            onChange={(e) => onChange(rows.map((r) => (r.key === row.key ? { ...r, description: e.target.value } : r)))}
+          />
+          <InputNumber
+            style={{ width: 180 }}
+            placeholder="금액(원)"
+            aria-label={`${title} 금액`}
+            min={0}
+            value={row.amount}
+            onChange={(v) => onChange(rows.map((r) => (r.key === row.key ? { ...r, amount: v } : r)))}
+          />
+          <Button type="link" danger onClick={() => onChange(rows.filter((r) => r.key !== row.key))}>
+            빼기
+          </Button>
+        </Flex>
+      ))}
+    </Flex>
+  )
+}
+
+function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberList[]; onCreated: (quote: SiteQuote) => void }) {
+  const { message } = App.useApp()
+  const confirmed = lists.filter((l) => l.status === 'confirmed')
+  const [listId, setListId] = useState<number | null>(null)
+  const [quoteDate, setQuoteDate] = useState<Dayjs>(dayjs())
+  const [transports, setTransports] = useState<AmountRow[]>([])
+  const [deductions, setDeductions] = useState<AmountRow[]>([])
+  const [direct, setDirect] = useState<Record<number, number | null>>({})
+  const chosen = confirmed.some((l) => l.id === listId) ? listId : (confirmed.at(-1)?.id ?? null)
+  const detail = useQuery({
+    queryKey: [...SITE_KEY, site.id, 'member-list', chosen],
+    queryFn: () => apiFetch<MemberList>(`/qte/member-lists/${chosen}`),
+    enabled: chosen !== null,
+  })
+  const create = useMutation({
+    mutationFn: () =>
+      apiFetch<SiteQuote>(`/qte/sites/${site.id}/quotes`, {
+        method: 'POST',
+        body: {
+          quote_date: quoteDate.format('YYYY-MM-DD'),
+          member_list_id: chosen,
+          adjustments: Object.entries(direct)
+            .filter(([, price]) => price !== null)
+            .map(([lineNo, price]) => ({ line_no: Number(lineNo), direct_price_per_kg: String(price) })),
+          transports: transports.map((t) => ({ description: t.description, amount: t.amount === null ? null : String(t.amount) })),
+          deductions: deductions.map((d) => ({ description: d.description, amount: d.amount === null ? null : String(d.amount) })),
+        },
+      }),
+    onSuccess: (quote) => {
+      message.success(`견적 ${quote.revision}판을 저장했습니다.`)
+      setTransports([])
+      setDeductions([])
+      setDirect({})
+      onCreated(quote)
+    },
+  })
+  if (confirmed.length === 0) {
+    return <Alert type="info" showIcon title="확정한 부재 목록이 없습니다. 부재 목록을 확정한 뒤에 견적을 만들 수 있습니다." />
+  }
+  const columns: TableColumnsType<MemberLine> = [
+    { title: '줄', dataIndex: 'line_no', width: 50 },
+    { title: '이름(기호)', dataIndex: 'name' },
+    { title: '도면 규격', dataIndex: 'spec_code' },
+    {
+      title: '견적 규격',
+      key: 'quote_spec',
+      render: (_, l) => (l.mapping_applied ? <Tag color="blue">{l.quote_spec_code}</Tag> : l.quote_spec_code),
+    },
+    { title: '길이(mm)', dataIndex: 'length_mm', render: num },
+    { title: '수량', dataIndex: 'quantity', render: num },
+    {
+      title: 'kg당 단가 직접 입력(비우면 단가표)',
+      key: 'direct',
+      render: (_, l) => (
+        <InputNumber
+          size="small"
+          style={{ width: 160 }}
+          min={0}
+          aria-label={`${l.line_no}번 줄 직접 입력 단가`}
+          value={direct[l.line_no] ?? null}
+          onChange={(v) => setDirect({ ...direct, [l.line_no]: v })}
+        />
+      ),
+    },
+  ]
+  return (
+    <Card size="small" title="새 견적 만들기">
+      <Flex vertical gap={12}>
+        <Flex gap={8} wrap align="center">
+          <Select
+            style={{ minWidth: 260 }}
+            aria-label="확정한 부재 목록"
+            value={chosen ?? undefined}
+            onChange={setListId}
+            options={confirmed.map((l) => ({ value: l.id, label: `부재 목록 #${l.id} · ${l.line_count}줄` }))}
+          />
+          <DatePicker allowClear={false} value={quoteDate} onChange={(v) => v && setQuoteDate(v)} aria-label="견적일자" />
+          <Typography.Text type="secondary">단가는 견적일자에 맞는 단가표에서 찾습니다(협의 단가 → 일반 단가).</Typography.Text>
+        </Flex>
+        <Table<MemberLine> rowKey="line_no" size="small" columns={columns} dataSource={detail.data?.lines ?? []} pagination={false} loading={detail.isLoading} />
+        <AmountRows title="운반비" rows={transports} onChange={setTransports} />
+        <AmountRows title="차감" rows={deductions} onChange={setDeductions} />
+        <Flex>
+          <Button type="primary" loading={create.isPending} disabled={chosen === null} onClick={() => create.mutate()}>
+            견적 저장
+          </Button>
+        </Flex>
+        {create.isError && <Alert type="error" showIcon title={errorMessage(create.error)} />}
+      </Flex>
+    </Card>
+  )
+}
+
+function QuoteDetail({ quoteId, canWrite }: { quoteId: number; canWrite: boolean }) {
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const quote = useQuery({
+    queryKey: [...SITE_KEY, 'quote', quoteId],
+    queryFn: () => apiFetch<SiteQuote>(`/qte/site-quotes/${quoteId}`),
+  })
+  const final = useMutation({
+    mutationFn: () => apiFetch<SiteQuote>(`/qte/site-quotes/${quoteId}/final`, { method: 'POST' }),
+    onSuccess: (saved) => {
+      message.success(`${saved.revision}판을 최종 견적으로 표시했습니다.`)
+      void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+    },
+  })
+  const data = quote.data
+  if (quote.isError) return <Alert type="error" showIcon title={errorMessage(quote.error)} />
+  if (!data) return null
+  const columns: TableColumnsType<SiteQuoteLine> = [
+    { title: '줄', dataIndex: 'line_no', width: 50 },
+    { title: '종류', dataIndex: 'kind', width: 80, render: (k: SiteQuoteLine['kind']) => LINE_KIND[k] },
+    { title: '이름', dataIndex: 'name' },
+    {
+      title: '규격(도면 → 견적)',
+      key: 'spec',
+      render: (_, l) =>
+        l.quote_spec_code === null
+          ? '-'
+          : l.drawing_spec_code && l.drawing_spec_code !== l.quote_spec_code
+            ? `${l.drawing_spec_code} → ${l.quote_spec_code}`
+            : l.quote_spec_code,
+    },
+    { title: '길이(mm)', dataIndex: 'length_mm', render: num },
+    { title: '수량', dataIndex: 'quantity', render: num },
+    { title: '중량(kg)', dataIndex: 'weight_kg', render: num },
+    ...(data.prices_hidden
+      ? []
+      : ([
+          {
+            title: '단가 출처',
+            key: 'source',
+            render: (_, l) => {
+              if (l.kind !== 'member') return '-'
+              const source = l.rate_source ? RATE_SOURCE[l.rate_source] : undefined
+              return source ? <Tag color={source.color}>{source.text}</Tag> : <Tag color="red">단가 없음</Tag>
+            },
+          },
+          { title: '단가', dataIndex: 'unit_price', render: num },
+          { title: '금액', dataIndex: 'amount', render: num },
+        ] as TableColumnsType<SiteQuoteLine>)),
+  ]
+  return (
+    <Card
+      size="small"
+      title={
+        <Flex gap={8} align="center" wrap>
+          <span>
+            견적 {data.site_no} · {data.revision}판
+          </span>
+          {data.is_final && <Tag color="green">최종</Tag>}
+          {!data.is_complete && <Tag color="red">빠진 입력값 있음</Tag>}
+          <DataSourceTag source={data.data_source} />
+          <Typography.Text type="secondary">
+            견적일자 {data.quote_date} · 부재 목록 #{data.member_list_id}
+          </Typography.Text>
+        </Flex>
+      }
+      extra={
+        canWrite && !data.prices_hidden && !data.is_final ? (
+          <Popconfirm title="이 판을 최종 견적으로 표시할까요?" okText="표시" cancelText="취소" onConfirm={() => final.mutate()}>
+            <Button size="small" loading={final.isPending}>
+              최종으로 표시
+            </Button>
+          </Popconfirm>
+        ) : null
+      }
+    >
+      <Flex vertical gap={8}>
+        {data.prices_hidden && <Alert type="info" showIcon title="금액은 금액 권한이 있는 역할에만 보입니다. 중량까지만 표시합니다." />}
+        {data.missing_inputs.length > 0 && (
+          <Alert type="warning" showIcon title={`빠진 입력값(0으로 채우지 않습니다): ${data.missing_inputs.join(', ')}`} />
+        )}
+        {data.notes.map((note) => (
+          <Alert key={note} type="info" showIcon title={note} />
+        ))}
+        <Table<SiteQuoteLine> rowKey="line_no" size="small" columns={columns} dataSource={data.lines ?? []} pagination={false} scroll={{ x: 1000 }} />
+        <Flex gap={24} justify="flex-end">
+          <Typography.Text>총중량 {num(data.total_weight_kg)} kg</Typography.Text>
+          {!data.prices_hidden && <Typography.Text strong>합계 {data.total === null ? '계산할 수 없음' : `${num(data.total)} 원`}</Typography.Text>}
+        </Flex>
+        {final.isError && <Alert type="error" showIcon title={errorMessage(final.error)} />}
+      </Flex>
+    </Card>
+  )
+}
+
+export function SiteQuotePage() {
+  const me = useMe()
+  const canWrite = me.permissions.QTE === 'write'
+  const queryClient = useQueryClient()
+  const state = useSite()
+  const { site } = state
+  const [picked, setPicked] = useState<number | null>(null)
+  const quotes = useQuery({
+    queryKey: [...SITE_KEY, site?.id, 'quotes'],
+    queryFn: () => apiFetch<{ items: SiteQuote[] }>(`/qte/sites/${site?.id}/quotes`),
+    enabled: site !== null,
+  })
+  const lists = useQuery({
+    queryKey: [...SITE_KEY, site?.id, 'member-lists'],
+    queryFn: () => apiFetch<{ items: MemberList[] }>(`/qte/sites/${site?.id}/member-lists`),
+    enabled: site !== null,
+  })
+  const items = quotes.data?.items ?? []
+  const quoteId = items.some((q) => q.id === picked) ? picked : (items.at(-1)?.id ?? null)
+  const columns: TableColumnsType<SiteQuote> = [
+    { title: '판', dataIndex: 'revision', width: 60, render: (v: number) => `${v}판` },
+    { title: '견적일자', dataIndex: 'quote_date' },
+    { title: '부재 목록', dataIndex: 'member_list_id', render: (v: number) => `#${v}` },
+    { title: '총중량(kg)', dataIndex: 'total_weight_kg', render: num },
+    { title: '합계(원)', key: 'total', render: (_, q) => (q.prices_hidden ? '권한 없음' : q.total === null ? '계산할 수 없음' : num(q.total)) },
+    {
+      title: '표시',
+      key: 'flags',
+      render: (_, q) => (
+        <Flex gap={4}>
+          {q.is_final && <Tag color="green">최종</Tag>}
+          {!q.is_complete && <Tag color="red">빠진 입력값</Tag>}
+        </Flex>
+      ),
+    },
+    { title: '만든 때', dataIndex: 'created_at', render: (v: string) => dayjs(v).format('MM-DD HH:mm') },
+  ]
+  return (
+    <>
+      <Typography.Title level={4}>현장 견적</Typography.Title>
+      <Flex vertical gap={16}>
+        <SitePicker state={state} />
+        {site && (
+          <Card size="small" title="견적의 판 (행을 누르면 아래에 줄이 보입니다)">
+            {quotes.isError && <Alert type="error" showIcon title={errorMessage(quotes.error)} />}
+            <Table<SiteQuote>
+              rowKey="id"
+              size="small"
+              columns={columns}
+              dataSource={items}
+              loading={quotes.isLoading}
+              pagination={false}
+              locale={{ emptyText: '저장한 견적이 없습니다.' }}
+              rowSelection={{ type: 'radio', selectedRowKeys: quoteId === null ? [] : [quoteId], onChange: (keys) => setPicked(Number(keys[0])) }}
+              onRow={(q) => ({ onClick: () => setPicked(q.id), style: { cursor: 'pointer' } })}
+            />
+          </Card>
+        )}
+        {site && quoteId !== null && <QuoteDetail key={quoteId} quoteId={quoteId} canWrite={canWrite} />}
+        {site && canWrite && (
+          <NewQuoteCard
+            site={site}
+            lists={lists.data?.items ?? []}
+            onCreated={(quote) => {
+              setPicked(quote.id)
+              void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+            }}
+          />
+        )}
+      </Flex>
+    </>
+  )
+}

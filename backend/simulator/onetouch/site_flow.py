@@ -1,0 +1,138 @@
+"""가상 현장 흐름(이 회사 전용): 기준정보 → 현장 → 현장 도면 → 부재 목록 초안.
+
+화면과 같은 API를 부른다.
+
+  python -m simulator.site_flow        (FLOW_LOGIN_ID, E2E_PASSWORD 환경변수가 필요하다)
+
+가상 데이터 환경에서만 돈다. 규격·단중·단가·대응표·현장 이름은 모두 지은 값이다(실제 값이 아니다).
+- 기준정보: 가상 규격(도면용 3개 + 견적용 1개)과 단중, 대응표 1줄(도면 3.0t → 견적 2.8t),
+  일반 kg 단가, 첫 거래처의 협의 단가 1줄, 볼트 단가.
+- 현장 1곳에 고객 원본 도면 2장(부재표 방식 1장, 단품도 방식 1장)을 올리고 바로 처리한다.
+  부재 목록은 초안 상태로 둔다(검토·확정·견적은 화면에서 한다).
+이미 같은 이름의 가상 현장이 있으면 아무것도 하지 않는다(여러 번 돌려도 한 벌만 있다).
+"""
+
+import os
+import sys
+from datetime import date
+from typing import Any
+
+from simulator.flow_api import Api, Caller, FlowError, process_queued_jobs
+from simulator.onetouch import site_cad
+from simulator.orders import CUSTOMERS
+
+SITE_NAME = "가상 현장 A동"
+FIRST_SEEN = date(2026, 4, 7)
+QUOTE_SPEC = "가상-C-120x60x2.8"
+# (규격 코드, 가상 규격, 단중 kg/m) — 단중은 지은 값이다
+SPECS: tuple[tuple[str, site_cad.MemberSpecText, str], ...] = (
+    ("가상-C-120x60x3.0", site_cad.CHANNEL, "6.1"),
+    ("가상-C-120x60x2.6", site_cad.CHANNEL_THIN, "5.3"),
+    ("가상-SQ-80x80x3.0", site_cad.TUBE, "7.0"),
+)
+UNIT_ITEM = ("가상볼트", "가상 볼트 세트")
+
+
+def _spec_body(code: str, spec: site_cad.MemberSpecText, thickness: str, weight: str) -> Any:
+    return {
+        "spec_code": code,
+        "shape": spec.shape,
+        "height": str(spec.height),
+        "width": str(spec.width),
+        "thickness": thickness,
+        "unit_weight_kg_per_m": weight,
+    }
+
+
+def seed_masters(api: Caller) -> None:
+    for code, spec, weight in SPECS:
+        api.call("POST", "/qte/member-specs", _spec_body(code, spec, spec.thickness, weight))
+    api.call("POST", "/qte/member-specs", _spec_body(QUOTE_SPEC, site_cad.CHANNEL, "2.8", "5.7"))
+    mapping = {"drawing_spec_code": SPECS[0][0], "quote_spec_code": QUOTE_SPEC, "note": "가상 값"}
+    api.call("POST", "/qte/spec-mappings", mapping)
+    for code in (QUOTE_SPEC, SPECS[1][0], SPECS[2][0]):
+        rate = {
+            "spec_code": code,
+            "valid_from": "2026-01-01",
+            "material_cost_per_kg": "1000",
+            "processing_cost_per_kg": "300",
+        }
+        api.call("POST", "/qte/weight-rates", rate)
+    negotiated = {
+        "spec_code": QUOTE_SPEC,
+        "customer_code": CUSTOMERS[0][0],
+        "valid_from": "2026-03-01",
+        "material_cost_per_kg": "950",
+        "processing_cost_per_kg": "300",
+    }
+    api.call("POST", "/qte/weight-rates", negotiated)
+    unit = {
+        "item_code": UNIT_ITEM[0],
+        "item_name": UNIT_ITEM[1],
+        "valid_from": "2026-01-01",
+        "material_cost_each": "250",
+        "processing_cost_each": "50",
+    }
+    api.call("POST", "/qte/unit-prices", unit)
+
+
+def run(api: Caller, process: Any) -> list[str]:
+    """process(): 대기 중인 도면 처리 작업을 돌리는 함수(실행 때는 이 프로세스에서 바로)."""
+    _, sites = api.call("GET", "/qte/sites")
+    if any(site["name"] == SITE_NAME for site in sites["items"]):
+        return ["가상 현장이 이미 있습니다. 아무것도 하지 않았습니다."]
+    seed_masters(api)
+    body = {
+        "customer_code": CUSTOMERS[0][0],
+        "name": SITE_NAME,
+        "first_seen_on": FIRST_SEEN.isoformat(),
+    }
+    _, site = api.call("POST", "/qte/sites", body)
+    members = site_cad.DEMO_MEMBERS
+    drawings = (
+        ("가상현장_부재표.dxf", site_cad.table_dxf_bytes(members[:4]), "2026-04-01"),
+        ("가상현장_단품도.dxf", site_cad.piece_dxf_bytes(members[4:]), "2026-04-03"),
+    )
+    for name, content, day in drawings:
+        api.call(
+            "POST",
+            f"/qte/sites/{site['id']}/drawings",
+            files={"file": (name, content, "application/octet-stream")},
+            fields={"kind": "original", "file_date": day},
+        )
+    process()
+    _, lists = api.call("GET", f"/qte/sites/{site['id']}/member-lists")
+    if len(lists["items"]) != 1 or lists["items"][0]["line_count"] != len(members):
+        raise FlowError("가상 현장 도면에서 부재 목록 초안이 기대한 줄 수로 만들어지지 않았습니다.")
+    return [
+        f"현장 {site['site_no']} · 도면 {len(drawings)}장 · "
+        f"부재 목록 초안 {lists['items'][0]['line_count']}줄"
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    from app.config import get_settings
+    from app.db import get_engine
+
+    settings = get_settings()
+    if settings.data_kind != "synthetic":
+        print("가상 데이터 환경(DATA_KIND=synthetic)에서만 실행합니다.", file=sys.stderr)
+        return 2
+    login_id = os.environ.get("FLOW_LOGIN_ID", "")
+    password = os.environ.get("E2E_PASSWORD", "")
+    if not login_id or not password:
+        print("FLOW_LOGIN_ID, E2E_PASSWORD 환경변수가 필요합니다.", file=sys.stderr)
+        return 2
+    api: Any = Api(os.environ.get("FLOW_BASE_URL", "http://127.0.0.1:8000"))
+    try:
+        api.call("POST", "/auth/login", {"login_id": login_id, "password": password})
+        for line in run(api, lambda: process_queued_jobs(get_engine(), settings)):
+            print(line)
+    except FlowError as exc:
+        print(f"오류: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

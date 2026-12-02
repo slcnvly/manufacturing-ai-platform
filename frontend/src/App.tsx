@@ -10,6 +10,7 @@ import { AgentQueryPage } from './pages/AgentQueryPage'
 import { DecisionSupportPage } from './pages/DecisionSupportPage'
 import { NotificationInboxPage, NotificationSettingsPage } from './pages/NotificationPages'
 import { AnalysisAgentPage, InboundAgentPage, ShippingAgentPage } from './pages/ScopedAgentPages'
+import { SiteDrawingsPage, SiteMemberListPage, SiteQuotePage } from './pages/SiteQuotePages'
 import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
@@ -46,14 +47,21 @@ import { WorkConditionsPage } from './pages/WorkConditionsPage'
 import { WorkStandardsPage } from './pages/WorkStandardsPage'
 
 // 실제 동작하는 화면. 나머지 기능은 공통 "준비 중" 화면을 보여준다.
+// 현장 단위 견적 구조를 쓰는 회사(서버의 회사 프로필: me.site_quotes)는 같은 메뉴에서 현장 화면을 본다.
+function bySiteQuotes(SitePage: ComponentType, DefaultPage: ComponentType): ComponentType {
+  return function SiteOrDefault() {
+    return useMe().site_quotes ? <SitePage /> : <DefaultPage />
+  }
+}
+
 const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-01': UsersPage,
   'ADM-02': AuditLogsPage,
   'ADM-04': SystemSettingsPage,
-  'QTE-01': CadAnalysisPage,
-  'QTE-02': CadReviewPage,
-  'QTE-03': QteCostPage,
-  'QTE-04': QteBomPage,
+  'QTE-01': bySiteQuotes(SiteDrawingsPage, CadAnalysisPage),
+  'QTE-02': bySiteQuotes(SiteMemberListPage, CadReviewPage),
+  'QTE-03': bySiteQuotes(SiteQuotePage, QteCostPage),
+  'QTE-04': bySiteQuotes(SiteMemberListPage, QteBomPage),
   'QTE-05': QuoteMlPage,
   'QTE-06': QuoteFactorsPage,
   'MST-01': QualityStandardsPage,
