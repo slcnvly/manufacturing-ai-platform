@@ -1876,3 +1876,163 @@ class WorkCondition(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+# ---------------------------------------------------------------- 현장 단위 견적의 기준정보
+# 현장 한 곳의 도면에서 부재를 세어 중량 × kg당 단가로 견적하는 회사가 쓴다(회사 프로필의
+# weight_quote_module). 쓰지 않는 회사의 DB에는 빈 표로만 있다. 금액·단가 열은
+# permissions.can_view_prices 역할에만 보인다.
+
+
+class Site(Base):
+    """현장: 거래처의 현장 한 곳. 견적·도면·발주·작업지시·출하가 현장 번호로 이어진다.
+
+    site_no는 우리가 만든다(받은 서류에 현장·수주 번호가 없다).
+    """
+
+    __tablename__ = "sites"
+    __table_args__ = (CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    site_no: Mapped[str] = mapped_column(String(50), unique=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    first_seen_on: Mapped[date] = mapped_column(Date)
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SiteDrawing(Base):
+    """현장에 붙은 도면 파일. kind: original = 고객 원본, work_copy = 회사가 다시 그린 작업본."""
+
+    __tablename__ = "site_drawings"
+    __table_args__ = (
+        UniqueConstraint("site_id", "cad_file_id"),
+        CheckConstraint("kind IN ('original', 'work_copy')", name="kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    site_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sites.id"))
+    cad_file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    # 파일 이름에 적힌 날짜(같은 현장의 도면이 여럿일 때 늦은 것을 쓴다). 없으면 NULL
+    file_date: Mapped[date | None] = mapped_column(Date)
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MemberSpec(Base):
+    """부재 규격(단면): 종류·높이·폭·두께와 단중(kg/m). 단중이 비면 견적에서 빠진 입력값이다."""
+
+    __tablename__ = "member_specs"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("shape IN ('square_tube', 'c_channel')", name="shape"),
+        CheckConstraint("height > 0 AND width > 0 AND thickness > 0", name="size_positive"),
+        CheckConstraint(
+            "unit_weight_kg_per_m IS NULL OR unit_weight_kg_per_m > 0", name="unit_weight_positive"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    spec_code: Mapped[str] = mapped_column(String(50), unique=True)
+    shape: Mapped[str] = mapped_column(String(16))
+    height: Mapped[Decimal] = mapped_column(Numeric)
+    width: Mapped[Decimal] = mapped_column(Numeric)
+    thickness: Mapped[Decimal] = mapped_column(Numeric)
+    unit_weight_kg_per_m: Mapped[Decimal | None] = mapped_column(Numeric)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SpecMapping(Base):
+    """도면 규격 → 견적 규격 대응표. customer_id가 NULL이면 모든 거래처에 쓰는 줄이다.
+
+    도면에 적힌 규격과 견적에 쓰는 규격이 다른 회사가 있다(두께를 바꿔 견적한다).
+    거래처 줄을 먼저 찾고 없으면 공통 줄을 쓴다. is_assumed = 샘플에서 뽑은 가정 값.
+    """
+
+    __tablename__ = "spec_mappings"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "drawing_spec_id", postgresql_nulls_not_distinct=True),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("drawing_spec_id <> quote_spec_id", name="different_specs"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    drawing_spec_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    quote_spec_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    is_assumed: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    note: Mapped[str | None] = mapped_column(String(200))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WeightRate(Base):
+    """kg당 단가: 규격 × (거래처) × 적용 기간. customer_id가 NULL이면 일반 단가다.
+
+    견적일자에 맞는 거래처 단가를 먼저 찾고, 없으면 일반 단가를 쓰며 "협의 단가 없음"으로 표시한다.
+    """
+
+    __tablename__ = "weight_rates"
+    __table_args__ = (
+        UniqueConstraint(
+            "spec_id", "customer_id", "valid_from", postgresql_nulls_not_distinct=True
+        ),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint(
+            "material_cost_per_kg >= 0 AND processing_cost_per_kg >= 0", name="cost_non_negative"
+        ),
+        CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_range"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    spec_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_to: Mapped[date | None] = mapped_column(Date)
+    material_cost_per_kg: Mapped[Decimal] = mapped_column(Numeric)
+    processing_cost_per_kg: Mapped[Decimal] = mapped_column(Numeric)
+    # 거래처와 정한 판매 단가를 맞추는 조정(음수일 수 있다)
+    adjustment_per_kg: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UnitPrice(Base):
+    """개수 단가: 볼트 세트·플레이트 같은 부속의 개(세트)당 단가. 적용 시작일별로 둔다."""
+
+    __tablename__ = "unit_prices"
+    __table_args__ = (
+        UniqueConstraint("item_code", "valid_from"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint(
+            "material_cost_each >= 0 AND processing_cost_each >= 0", name="cost_non_negative"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    item_code: Mapped[str] = mapped_column(String(50))
+    item_name: Mapped[str] = mapped_column(String(100))
+    valid_from: Mapped[date] = mapped_column(Date)
+    material_cost_each: Mapped[Decimal] = mapped_column(Numeric)
+    processing_cost_each: Mapped[Decimal] = mapped_column(Numeric)
+    adjustment_each: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
