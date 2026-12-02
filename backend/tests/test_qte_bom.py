@@ -337,6 +337,29 @@ def test_qte04_generate_rejections(make_client: MakeClient, test_engine: Engine)
     assert estimator.post(f"/qte/cad-files/{ready}/bom", headers=CSRF).status_code == 201
 
 
+def _keys_and_values(body: object) -> tuple[set[str], set[Decimal]]:
+    """JSON 응답의 모든 칸 이름과, 숫자로 읽히는 칸 값(시각·날짜 글자는 숫자로 읽히지 않는다)."""
+    keys: set[str] = set()
+    values: set[Decimal] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                keys.add(str(key))
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, int | float | str) and not isinstance(node, bool):
+            try:
+                values.add(Decimal(str(node)))
+            except ArithmeticError:
+                pass
+
+    walk(body)
+    return keys, values
+
+
 def test_qte03_prices_only_for_price_roles(make_client: MakeClient, test_engine: Engine) -> None:
     """QTE-03: 원가 API는 can_view_prices(admin·production·estimator)만.
 
@@ -351,8 +374,10 @@ def test_qte03_prices_only_for_price_roles(make_client: MakeClient, test_engine:
     bom = viewer.get(f"/qte/cad-files/{file_id}/bom")
     assert bom.status_code == 200
     assert bom.json()["prices_visible"] is False
-    for word in ("amount", "unit_price", "6500", "2800000"):
-        assert word not in bom.text
+    # 응답 전체 글자가 아니라 칸 이름과 칸 값으로 본다(시각·번호에 같은 숫자가 우연히 들어간다)
+    keys, values = _keys_and_values(bom.json())
+    assert not [k for k in keys if "amount" in k or "unit_price" in k or "cost" in k]
+    assert not values & {Decimal("6500"), Decimal("2800000")}
     denied = viewer.get(f"/qte/boms/{bom_id}/quote")
     assert denied.status_code == 403
     assert "amount" not in denied.text and "2800000" not in denied.text
