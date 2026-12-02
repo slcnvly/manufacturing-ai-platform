@@ -852,9 +852,15 @@ class SiteQuoteOut(BaseModel):
 def calculate_site_quote(
     body: SiteQuoteIn, current: ReadUser, db: Db, settings: AppSettings
 ) -> SiteQuoteOut:
+    return compute_site_quote(db, settings, body, visible=can_view_prices(current.user.role))
+
+
+def compute_site_quote(
+    db: Session, settings: Settings, body: SiteQuoteIn, *, visible: bool
+) -> SiteQuoteOut:
+    """단가표로 견적 한 건을 계산한다(저장하지 않는다). 계산 API와 견적 저장이 함께 쓴다."""
     engine = _engine(settings)
     kind = settings.data_kind
-    visible = can_view_prices(current.user.role)
     customer = _customer(db, kind, body.customer_code)
     customer_id = None if customer is None else customer.id
     rates: dict[str, Any] = {}

@@ -2011,6 +2011,111 @@ class WeightRate(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MemberList(Base):
+    """부재 목록: 현장의 도면에서 뽑은(또는 사람이 넣은) 부재 줄의 한 판.
+
+    status: draft = 고치는 중, confirmed = 확정(견적에 쓴다. 확정 뒤에는 새 판을 만든다).
+    source: manual = 사람이 넣음, rule = 추출 규칙(rule_version), ai = AI 읽기.
+    """
+
+    __tablename__ = "member_lists"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('draft', 'confirmed')", name="status"),
+        CheckConstraint("source IN ('manual', 'rule', 'ai')", name="source"),
+        Index("ix_member_lists_site_id", "site_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    site_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sites.id"))
+    source: Mapped[str] = mapped_column(String(16))
+    rule_version: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(16), server_default="draft")
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MemberListLine(Base):
+    """부재 줄: 구역, 이름(기호), 도면 규격, 길이(mm), 수량. 견적·작업지시의 줄이 여기서 나온다."""
+
+    __tablename__ = "member_list_lines"
+    __table_args__ = (
+        UniqueConstraint("list_id", "line_no"),
+        CheckConstraint("length_mm > 0 AND quantity > 0", name="positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    list_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_lists.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    zone: Mapped[str | None] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(String(100))
+    spec_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    length_mm: Mapped[Decimal] = mapped_column(Numeric)
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    # 타공 여부. 도면에서 알 수 없으면 NULL
+    is_punched: Mapped[bool | None] = mapped_column(Boolean)
+    # 근거(도면 파일·규칙·위치). 사람이 넣은 줄은 NULL
+    basis: Mapped[str | None] = mapped_column(String(200))
+
+
+class SiteQuote(Base):
+    """현장 견적의 한 판. 저장할 때의 계산 결과(줄·합계)를 남긴다(단가표가 바뀌어도 그대로다).
+
+    total이 NULL이면 빠진 입력값이 있는 견적이다(is_complete = false).
+    같은 현장에서 is_final은 하나뿐이다(애플리케이션이 지킨다).
+    """
+
+    __tablename__ = "site_quotes"
+    __table_args__ = (
+        UniqueConstraint("site_id", "revision"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("revision > 0", name="revision_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    site_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sites.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    quote_date: Mapped[date] = mapped_column(Date)
+    member_list_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("member_lists.id"))
+    total_weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    total: Mapped[Decimal | None] = mapped_column(Numeric)
+    is_complete: Mapped[bool] = mapped_column(Boolean)
+    is_final: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    # 빠진 입력값과 안내(금액은 들어가지 않는다)
+    missing_inputs: Mapped[list[str]] = mapped_column(JSONB, server_default="[]")
+    notes: Mapped[list[str]] = mapped_column(JSONB, server_default="[]")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SiteQuoteLine(Base):
+    """현장 견적의 줄. kind: member 중량 줄, unit 개수 줄, transport 운반비, deduction 차감."""
+
+    __tablename__ = "site_quote_lines"
+    __table_args__ = (
+        UniqueConstraint("quote_id", "line_no"),
+        CheckConstraint("kind IN ('member', 'unit', 'transport', 'deduction')", name="kind"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("site_quotes.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(100))
+    drawing_spec_code: Mapped[str | None] = mapped_column(String(50))
+    quote_spec_code: Mapped[str | None] = mapped_column(String(50))
+    rate_source: Mapped[str | None] = mapped_column(String(16))
+    length_mm: Mapped[Decimal | None] = mapped_column(Numeric)
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric)
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric)
+
+
 class UnitPrice(Base):
     """개수 단가: 볼트 세트·플레이트 같은 부속의 개(세트)당 단가. 적용 시작일별로 둔다."""
 
