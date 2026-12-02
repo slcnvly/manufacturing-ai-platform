@@ -11,7 +11,8 @@ import type { MemberSpec, RateImportResult, SpecMapping, UnitPrice, WeightRate }
 
 const KEY = ['qte', 'site-masters'] as const
 const SPEC_KEY = ['qte', 'member-specs'] as const
-const SHAPE: Record<MemberSpec['shape'], string> = { square_tube: '각관', c_channel: 'C형강' }
+// 단면 종류의 표시 이름(회사 고유의 제품 이름이 아니라 단면 모양을 가리키는 말만 쓴다)
+const SHAPE: Record<MemberSpec['shape'], string> = { square_tube: '각관', c_channel: '형강' }
 const RATE_HEADERS = ['규격 코드', '거래처 코드', '적용 시작일', '적용 종료일', 'kg당 자재원가', 'kg당 가공비', 'kg당 조정']
 
 function num(value: string | null | undefined): string {
@@ -133,7 +134,7 @@ function SpecsTab({ canWrite }: { canWrite: boolean }) {
             <Input style={{ width: 180 }} maxLength={50} />
           </Form.Item>
           <Form.Item name="shape" label="종류">
-            <Select style={{ width: 100 }} options={[{ value: 'c_channel', label: 'C형강' }, { value: 'square_tube', label: '각관' }]} />
+            <Select style={{ width: 100 }} options={[{ value: 'c_channel', label: SHAPE.c_channel }, { value: 'square_tube', label: SHAPE.square_tube }]} />
           </Form.Item>
           {(['height', 'width', 'thickness'] as const).map((name) => (
             <Form.Item key={name} name={name} label={{ height: '높이', width: '폭', thickness: '두께' }[name]} rules={[{ required: true, message: '값을 적어 주세요.' }]}>

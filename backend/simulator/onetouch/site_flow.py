@@ -83,7 +83,10 @@ def seed_masters(api: Caller) -> None:
 
 
 def rate_workbook_bytes() -> bytes:
-    """가상 kg 단가표 엑셀(단가표 올리기 화면 확인용). 가상 현장 흐름의 규격에 새 적용일의 단가를 넣는다."""
+    """가상 kg 단가표 엑셀(단가표 올리기 화면 확인용).
+
+    가상 현장 흐름의 규격에 새 적용일의 단가를 넣는다.
+    """
     import io
 
     from openpyxl import Workbook
