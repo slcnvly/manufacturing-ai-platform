@@ -86,8 +86,11 @@ def test_prc01_final_quote_becomes_work_orders_by_zone_and_spec(
     assert [line["name"] for line in orders[0]["lines"]] == ["가", "나", "라"]
     assert orders[0]["planned_ship_date"] == "2026-04-28" and orders[0]["due_date"] == "2026-05-01"
     assert _make(client, quote["id"]).status_code == 409  # 두 번 만들지 않는다
-    listed = client.get(f"/prc/sites/{site['id']}/work-orders").json()["items"]
+    listed_body = client.get(f"/prc/sites/{site['id']}/work-orders").json()
+    listed = listed_body["items"]
     assert len(listed) == 2 and len(listed[1]["lines"]) == 1
+    assert (listed_body["made_from_revision"], listed_body["final_revision"]) == (1, 1)
+    assert listed_body["quote_revised"] is False
     (log,) = audit_rows(test_engine, "site_work_orders.created")
     assert log["after"]["work_order_count"] == 2 and log["after"]["line_count"] == 4
     # 줄의 다발 번호와 만들었음
@@ -104,6 +107,65 @@ def test_prc01_final_quote_becomes_work_orders_by_zone_and_spec(
     assert denied.status_code == 403
     assert _make(viewer, quote["id"]).status_code == 403
     assert make_client().get(f"/prc/sites/{site['id']}/work-orders").status_code == 401
+
+
+def test_prc01_revised_final_quote_only_warns(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """PRC-01: 작업지시를 만든 뒤 다른 판을 최종으로 표시하면 "개정됨"만 알린다.
+
+    작업지시는 그대로 두고 다시 만들지 않는다(두 번 만들기는 409).
+    """
+    client = admin_client(make_client, test_engine)
+    first, _ = _customers(client, test_engine)
+    site, quote = _final_quote(client, first)
+    client.post(f"/qte/site-quotes/{quote['id']}/final", headers=CSRF)
+    assert _make(client, quote["id"]).status_code == 201
+    body = {"quote_date": "2026-04-20", "member_list_id": quote["member_list_id"]}
+    second = _post(client, f"/qte/sites/{site['id']}/quotes", body)
+    path = f"/prc/sites/{site['id']}/work-orders"
+    assert client.get(path).json()["quote_revised"] is False  # 새 판이 있어도 최종이 아니면 그대로
+    client.post(f"/qte/site-quotes/{second['id']}/final", headers=CSRF)
+    revised = client.get(path).json()
+    assert (revised["made_from_revision"], revised["final_revision"]) == (1, 2)
+    assert revised["quote_revised"] is True and len(revised["items"]) == 2
+    assert _make(client, second["id"]).status_code == 409
+
+
+def test_prc01_person_chosen_quote_spec_is_used_in_quote_and_work_orders(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-02·PRC-01: 부재 줄에서 사람이 고른 견적 규격이 견적과 작업지시에 그대로 쓰인다.
+
+    대응표가 있으면 그 값이 기본이고, 확정할 때 빈 줄은 기본값으로 채워진다.
+    """
+    client = admin_client(make_client, test_engine)
+    first, _ = _customers(client, test_engine)
+    _masters(client, first)
+    site = _site(client, first)
+    lines = [
+        _line(None, "가", "가상C-두꺼움", "3000", "10"),
+        {**_line(None, "나", "가상C-두꺼움", "2000", "5"), "quote_spec_code": "가상C-두꺼움"},
+    ]
+    made = _post(client, f"/qte/sites/{site['id']}/member-lists", {"lines": lines})
+    first_line, second_line = made["lines"]
+    # 첫 줄은 기본값(이 거래처의 대응표), 둘째 줄은 사람이 고른 값(도면 규격 그대로)
+    assert (first_line["quote_spec_code"], first_line["quote_spec_saved"]) == ("가상C-얇음", False)
+    assert (second_line["quote_spec_code"], second_line["quote_spec_saved"]) == (
+        "가상C-두꺼움",
+        True,
+    )
+    assert second_line["quote_spec_default"] == "가상C-얇음"
+    bad = {"lines": [{**lines[1], "quote_spec_code": "없는규격"}]}
+    assert client.put(f"/qte/member-lists/{made['id']}", json=bad, headers=CSRF).status_code == 422
+    done = client.post(f"/qte/member-lists/{made['id']}/confirm", headers=CSRF).json()
+    assert [x["quote_spec_saved"] for x in done["lines"]] == [True, True]
+    body = {"quote_date": "2026-04-07", "member_list_id": made["id"]}
+    quote = _post(client, f"/qte/sites/{site['id']}/quotes", body)
+    assert [x["quote_spec_code"] for x in quote["lines"]] == ["가상C-얇음", "가상C-두꺼움"]
+    client.post(f"/qte/site-quotes/{quote['id']}/final", headers=CSRF)
+    orders = _make(client, quote["id"]).json()["items"]
+    assert sorted(o["spec_code"] for o in orders) == ["가상C-두꺼움", "가상C-얇음"]
 
 
 def test_shp01_shipment_lines_for_site_work_orders(

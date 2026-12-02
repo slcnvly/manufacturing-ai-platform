@@ -127,6 +127,8 @@ class MemberLineIn(BaseModel):
     from_line_no: int | None = Field(default=None, ge=1)
     # 새로 넣는 줄을 어떻게 넣었는가: manual = 한 줄씩 넣음, paste = 표에서 붙여 넣음
     entered_by: Literal["manual", "paste"] = "manual"
+    # 견적에 쓰는 규격을 사람이 고른 것. 비우면 거래처 대응표의 값(없으면 도면 규격)
+    quote_spec_code: Code | None = None
 
     _strip = field_validator("name")(_text)
 
@@ -153,9 +155,13 @@ class MemberLineOut(BaseModel):
     origin: str
     is_edited: bool
     cad_file_id: int | None
-    # 대응표를 거친 견적 규격(대응표에 없으면 도면 규격 그대로)
+    # 견적에 쓰는 규격: 줄에 저장한 값, 없으면 기본값(대응표를 거친 값, 대응표에 없으면 도면 규격)
     quote_spec_code: str
+    # 기본값이 거래처 대응표에서 왔는가
     mapping_applied: bool
+    quote_spec_default: str
+    # 줄에 견적 규격이 저장돼 있는가(사람이 골랐거나 확정할 때 채움)
+    quote_spec_saved: bool
 
 
 class MemberListOut(BaseModel):
@@ -195,11 +201,19 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
         site = db.get(Site, row.site_id)
         assert site is not None
         mapped: dict[int, tuple[str, bool]] = {}
+        chosen: dict[int, str] = {}
         out = []
         for line, spec in lines:
             if spec.id not in mapped:
                 target, mapping = quote_spec_for(db, row.data_source, spec, site.customer_id)
                 mapped[spec.id] = (target.spec_code, mapping is not None)
+            if line.quote_spec_id is not None and line.quote_spec_id not in chosen:
+                stored = db.get(MemberSpec, line.quote_spec_id)
+                assert stored is not None
+                chosen[line.quote_spec_id] = stored.spec_code
+            quote_code = (
+                chosen[line.quote_spec_id] if line.quote_spec_id is not None else mapped[spec.id][0]
+            )
             out.append(
                 MemberLineOut(
                     line_no=line.line_no,
@@ -213,8 +227,10 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
                     origin=line.origin,
                     is_edited=line.is_edited,
                     cad_file_id=line.cad_file_id,
-                    quote_spec_code=mapped[spec.id][0],
+                    quote_spec_code=quote_code,
                     mapping_applied=mapped[spec.id][1],
+                    quote_spec_default=mapped[spec.id][0],
+                    quote_spec_saved=line.quote_spec_id is not None,
                 )
             )
     auto = [line for line, _ in lines if line.origin in AUTO_ORIGINS]
@@ -253,7 +269,10 @@ def _put_lines(
     """
     before = before or {}
     specs: dict[str, int] = {}
-    for code in {line.spec_code for line in lines}:
+    codes = {line.spec_code for line in lines} | {
+        line.quote_spec_code for line in lines if line.quote_spec_code
+    }
+    for code in codes:
         spec_id = db.scalar(
             select(MemberSpec.id).where(
                 MemberSpec.spec_code == code, MemberSpec.data_source == kind
@@ -274,6 +293,7 @@ def _put_lines(
             quantity=line.quantity,
             is_punched=line.is_punched,
             origin=line.entered_by,
+            quote_spec_id=specs[line.quote_spec_code] if line.quote_spec_code else None,
         )
         old = None
         if line.from_line_no is not None and line.from_line_no not in used:
@@ -288,7 +308,11 @@ def _put_lines(
                 new.name,
                 new.spec_id,
                 new.is_punched,
-            ) and (old.length_mm, old.quantity) == (new.length_mm, new.quantity)
+            ) and (old.length_mm, old.quantity, old.quote_spec_id) == (
+                new.length_mm,
+                new.quantity,
+                new.quote_spec_id,
+            )
             new.origin = old.origin
             new.basis = old.basis
             new.cad_file_id = old.cad_file_id
@@ -389,6 +413,14 @@ def confirm_member_list(
     row = _member_list(db, settings, list_id, lock=True)
     if row.status != "draft":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LIST_CONFIRMED)
+    # 견적 규격이 빈 줄은 지금의 기본값(거래처 대응표 → 도면 규격)으로 채운다.
+    # 확정 뒤에 대응표가 바뀌어도 이 목록의 견적 규격은 그대로다.
+    site = db.get(Site, row.site_id)
+    assert site is not None
+    for line, spec in _lines(db, row.id):
+        if line.quote_spec_id is None:
+            target, _ = quote_spec_for(db, row.data_source, spec, site.customer_id)
+            line.quote_spec_id = target.id
     row.status = "confirmed"
     row.confirmed_by = current.user.id
     row.confirmed_at = db.execute(select(func.now())).scalar_one()
@@ -556,6 +588,13 @@ def create_site_quote(
     if member_list.status != "confirmed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LIST_NOT_CONFIRMED)
     lines = _lines(db, member_list.id)
+    # 줄에 저장한 견적 규격(확정할 때 채운다)
+    quote_codes: dict[int, str] = {}
+    for member, _ in lines:
+        if member.quote_spec_id is not None and member.quote_spec_id not in quote_codes:
+            stored = db.get(MemberSpec, member.quote_spec_id)
+            assert stored is not None
+            quote_codes[member.quote_spec_id] = stored.spec_code
     adjustments = {a.line_no: a.adjustment_per_kg for a in body.adjustments}
     direct = {a.line_no: a for a in body.adjustments}
     if set(adjustments) - {line.line_no for line, _ in lines}:
@@ -582,6 +621,7 @@ def create_site_quote(
                     direct_processing_per_kg=_direct_of(
                         direct, line.line_no, "direct_processing_per_kg"
                     ),
+                    quote_spec_code=quote_codes.get(line.quote_spec_id or 0),
                 )
                 for line, spec in lines
             ],

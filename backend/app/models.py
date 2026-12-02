@@ -2127,6 +2127,9 @@ class MemberListLine(Base):
     # 초안에서 나온 줄을 사람이 고쳤는가(사람이 넣은 줄은 false)
     is_edited: Mapped[bool] = mapped_column(Boolean, server_default="false")
     cad_file_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    # 견적에 쓰는 규격. 비면 거래처 대응표의 값(없으면 도면 규격). 사람이 고르면 그 값이 남고,
+    # 목록을 확정할 때 빈 줄은 그때의 기본값으로 채운다
+    quote_spec_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
 
 
 class SiteQuote(Base):

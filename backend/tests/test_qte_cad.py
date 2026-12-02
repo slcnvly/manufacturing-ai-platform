@@ -5,6 +5,7 @@
 DWG 경로는 가짜 변환기 스크립트로 시험한다.
 """
 
+import io
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -294,10 +295,10 @@ def test_extract_limits_and_unreadable(make_client: MakeClient, test_engine: Eng
     unreadable = upload_ok(client, broken, "broken.dxf")["id"]
     run_worker(test_engine)
     broken_result = detail(client, unreadable)
-    # ezdxf recover 모드가 읽어 낸다: 성공하되 경고를 남기고, 값 Feature는 비어 있다.
-    assert broken_result["job"]["status"] == "succeeded"
-    assert "recover 모드로 읽었습니다." in broken_result["extraction"]["warnings"]
-    assert features(broken_result)["material"]["status"] == "missing"
+    # ezdxf recover 모드가 읽어 내지만 남는 도형이 없다 → 실패로 처리한다(2026-12-03 바뀜:
+    # 전에는 성공 + 경고였다. 도형 0개인 도면을 성공으로 넘기지 않는다는 사용자 결정)
+    assert broken_result["job"]["status"] == "failed"
+    assert broken_result["job"]["error_code"] == "drawing_empty"
 
     small = upload_ok(client, vessel_dxf_bytes(VesselSpec(drawing_no="S")))["id"]
     run_worker(test_engine, base.model_copy(update={"cad_preview_max_bytes": 100}))
@@ -366,6 +367,37 @@ def test_extract_exit_code_mapping(returncode: int, timed_out: bool, code: str) 
 
     error = _extract_error(get_settings(), StepResult(returncode, timed_out, 1, 1))
     assert error is not None and error.code == code
+
+
+def test_qte01_empty_drawing_is_a_failure_and_dwg_conversion_is_blamed() -> None:
+    """QTE-01: 도형이 하나도 없는 도면은 실패다. DWG에서 바꾼 것이면 변환 실패로 보고 이유를 남긴다.
+
+    (변환기가 성공으로 끝나고 빈 DXF를 낸 실제 사례가 있었다.)
+    """
+    from app.cad_extract import EXIT_EMPTY_DRAWING
+    from app.cad_processing import StepResult, _extract_error
+
+    step = StepResult(EXIT_EMPTY_DRAWING, False, 1, 1)
+    dwg = _extract_error(get_settings(), step, "dwg")
+    assert dwg is not None and dwg.code == "convert_empty" and "변환 실패" in dwg.message
+    dxf = _extract_error(get_settings(), step, "dxf")
+    assert dxf is not None and dxf.code == "drawing_empty"
+
+
+def test_qte01_empty_dxf_upload_fails_with_reason(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-01 실패 경로: 도형이 없는 DXF를 올리면 처리가 실패하고 화면에 이유가 나온다."""
+    from ezdxf.filemanagement import new as new_document
+
+    stream = io.StringIO()
+    new_document("R2010", setup=True).write(stream)
+    client = admin_client(make_client, test_engine)
+    file_id = upload_ok(client, stream.getvalue().encode("utf-8"), "empty.dxf")["id"]
+    run_worker(test_engine)
+    job = detail(client, file_id)["job"]
+    assert (job["status"], job["error_code"]) == ("failed", "drawing_empty")
+    assert job["error_message"] == "도면에 도형이 하나도 없습니다."
 
 
 def test_qte01_drawing_no_check_applies_to_every_path() -> None:

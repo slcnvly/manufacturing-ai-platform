@@ -812,6 +812,8 @@ class QuoteMemberIn(BaseModel):
     # 직접 입력을 자재원가와 가공비로 나눠 넣을 때(둘 다 넣는다. 한 값과 함께 넣을 수 없다)
     direct_material_per_kg: Money | None = None
     direct_processing_per_kg: Money | None = None
+    # 견적에 쓰는 규격(부재 줄에 저장한 것). 비우면 거래처 대응표로 찾는다
+    quote_spec_code: Code | None = None
 
     _strip = field_validator("name")(_text)
 
@@ -897,10 +899,18 @@ def compute_site_quote(
     for index, m in enumerate(body.members):
         drawing = _spec(db, kind, m.spec_code)
         target, mapping = quote_spec_for(db, kind, drawing, customer_id)
+        chosen_by_person = False
+        if m.quote_spec_code is not None and m.quote_spec_code != target.spec_code:
+            # 줄에 저장한 견적 규격이 대응표의 값과 다르다 → 사람이 고른 것
+            target, mapping, chosen_by_person = _spec(db, kind, m.quote_spec_code), None, True
         rate, source = rate_for(db, kind, target.id, customer_id, body.quote_date)
         notes = []
         if mapping is not None:
             notes.append(f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}")
+        elif chosen_by_person and target.id != drawing.id:
+            notes.append(
+                f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}(사람이 고름)"
+            )
         # 같은 규격이라도 줄마다 조정이 다를 수 있어 줄 번호를 열쇠에 붙인다
         key = f"{target.spec_code}#{index}"
         if m.direct_price_per_kg is not None or m.direct_material_per_kg is not None:

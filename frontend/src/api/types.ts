@@ -71,7 +71,10 @@ export interface MemberLine {
   is_edited: boolean
   cad_file_id: number | null
   quote_spec_code: string
+  // 기본값이 거래처 대응표에서 왔는가, 기본값, 줄에 저장돼 있는가(사람이 골랐거나 확정할 때 채움)
   mapping_applied: boolean
+  quote_spec_default: string
+  quote_spec_saved: boolean
 }
 
 export interface MemberList {
@@ -125,6 +128,14 @@ export interface SiteWorkOrder {
     bundle_no: string | null
     is_produced: boolean
   }[]
+}
+
+export interface SiteWorkOrders {
+  items: SiteWorkOrder[]
+  // 작업지시를 만든 견적의 판과 지금 최종인 판. 다르면 견적이 개정된 것이다(자동으로 다시 만들지 않는다)
+  made_from_revision: number | null
+  final_revision: number | null
+  quote_revised: boolean
 }
 
 export interface SpecMapping {
