@@ -132,6 +132,11 @@ DATA_QUALITY_TARGETS = (
     ),
 )
 
+_CLOSED_PREDICTION = (
+    "원터치에서는 견적이 식으로 계산되어 금액 예측을 쓰지 않습니다. "
+    "협의 단가 추천으로 재정의할 예정입니다."
+)
+
 PROFILE = CompanyProfile(
     code="onetouch",
     display_name="원터치",
@@ -147,6 +152,12 @@ PROFILE = CompanyProfile(
     lots_per_work_order="many",
     # 견적 = 중량 × kg당 단가(자재원가 + 가공비 ± 조정) + 운반비 + 볼트 세트(결정 79)
     weight_quote_module="app.companies.onetouch.weight_quote",
+    # 금액 예측 화면은 닫아 둔다(사용자 결정 2026-12-02). 견적 금액은 식으로 나온다.
+    # [가정] 다시 정의할 방향: QTE-05 = 거래처·규격·시기별 kg당 단가 추천, QTE-06 = 단가 근거 설명.
+    closed_features={
+        "QTE-05": _CLOSED_PREDICTION,
+        "QTE-06": _CLOSED_PREDICTION,
+    },
     # 큰 현장 도면 [가정, 사용자 결정 2026-12-01]: 올리기 150MB, 변환 300초, 추출 600초·3GB.
     # 멈춘 작업으로 보는 시간은 변환 + 추출보다 길게 둔다.
     cad_limits={

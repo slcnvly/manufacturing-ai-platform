@@ -80,6 +80,8 @@ class MeResponse(BaseModel):
     import_forms: list[str]
     # 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
     site_quotes: bool
+    # 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
+    closed_features: dict[str, str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -103,6 +105,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         many_lots=profile.lots_per_work_order == "many",
         import_forms=sorted(profile.import_forms),
         site_quotes=bool(profile.weight_quote_module),
+        closed_features=dict(profile.closed_features),
     )
 
 

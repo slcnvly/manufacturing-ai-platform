@@ -10,11 +10,13 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   DatePicker,
   Flex,
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Select,
   Table,
@@ -41,9 +43,16 @@ import type {
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { JOB_STATUS } from './CadAnalysisPage'
+import { SiteMastersPanel } from './SiteMastersPanel'
 
 const SITE_KEY = ['qte', 'sites'] as const
-const ORIGIN: Record<MemberOrigin, string> = { table: '표', text: '글자', dimension: '치수', manual: '사람' }
+const ORIGIN: Record<MemberOrigin, string> = {
+  table: '자동(표)',
+  text: '자동(글자)',
+  dimension: '자동(치수)',
+  manual: '사람 입력',
+  paste: '붙여넣기',
+}
 const RATE_SOURCE: Record<string, { text: string; color: string }> = {
   customer: { text: '협의 단가', color: 'blue' },
   general: { text: '일반 단가', color: 'default' },
@@ -301,10 +310,82 @@ interface EditLine {
   length_mm: number | null
   quantity: number | null
   is_punched: boolean | null
+  // 새로 넣는 줄을 어떻게 넣었는가(이미 있던 줄에는 쓰지 않는다)
+  entered_by: 'manual' | 'paste'
+}
+
+interface PastedRow {
+  zone: string
+  name: string
+  spec_text: string
+  length_mm: number | null
+  quantity: number | null
+}
+
+function pastedNumber(cell: string): number | null {
+  const cleaned = cell.replace(/,/g, '').replace(/(mm|ea|개|본)\s*$/i, '').trim()
+  const value = Number(cleaned)
+  return cleaned !== '' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+// 엑셀·표에서 복사한 글자를 줄로 바꾼다. 칸은 탭(없으면 쉼표)으로 나뉜다.
+// 칸 순서: [구역] 이름 규격 길이 수량 — 5칸이면 구역이 있고, 3칸이면 이름이 없다(규격 길이 수량).
+function parsePasted(text: string): PastedRow[] {
+  const rows: PastedRow[] = []
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) continue
+    const cells = (raw.includes('\t') ? raw.split('\t') : raw.split(',')).map((c) => c.trim())
+    if (cells.length < 3) continue
+    const [quantity, length, spec] = [cells.at(-1) ?? '', cells.at(-2) ?? '', cells.at(-3) ?? '']
+    // 머리글 줄(길이·수량이 숫자가 아님)은 건너뛴다
+    if (pastedNumber(length) === null && pastedNumber(quantity) === null) continue
+    rows.push({
+      zone: cells.length >= 5 ? (cells.at(-5) ?? '') : '',
+      name: cells.length >= 4 ? (cells.at(-4) ?? '') : '',
+      spec_text: spec,
+      length_mm: pastedNumber(length),
+      quantity: pastedNumber(quantity),
+    })
+  }
+  return rows
+}
+
+function specKey(text: string): string {
+  return text.replace(/\s/g, '').replace(/[*×X]/g, 'x').toLowerCase()
+}
+
+function PasteModal({ open, onClose, onRows }: { open: boolean; onClose: () => void; onRows: (rows: PastedRow[]) => void }) {
+  const [text, setText] = useState('')
+  const rows = parsePasted(text)
+  return (
+    <Modal
+      title="표에서 복사해 붙여넣기"
+      open={open}
+      onCancel={onClose}
+      okText={`${rows.length}줄 넣기`}
+      cancelText="취소"
+      okButtonProps={{ disabled: rows.length === 0 }}
+      onOk={() => {
+        onRows(rows)
+        setText('')
+        onClose()
+      }}
+    >
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary">
+          엑셀에서 칸을 골라 복사한 뒤 아래에 붙여 넣으세요. 칸 순서는 [구역] 이름 · 규격 · 길이(mm) · 수량입니다(구역과 이름은 없어도
+          됩니다). 규격 글자가 등록된 규격 코드와 같으면 자동으로 골라지고, 아니면 줄에서 직접 고릅니다.
+        </Typography.Text>
+        <Input.TextArea aria-label="붙여 넣을 내용" rows={8} value={text} onChange={(e) => setText(e.target.value)} />
+        <Typography.Text>읽은 줄: {rows.length}</Typography.Text>
+      </Flex>
+    </Modal>
+  )
 }
 
 function toEdit(line: MemberLine): EditLine {
   return {
+    entered_by: 'manual',
     key: `line-${line.line_no}`,
     from_line_no: line.line_no,
     zone: line.zone ?? '',
@@ -328,6 +409,7 @@ function changed(edit: EditLine, original: MemberLine | undefined): boolean {
 }
 
 function lineTag(line: { origin: MemberOrigin; is_edited: boolean }) {
+  if (line.origin === 'paste') return <Tag color="cyan">붙여넣기</Tag>
   if (line.origin === 'manual') return <Tag color="purple">넣은 줄</Tag>
   return line.is_edited ? <Tag color="gold">고침</Tag> : <Tag>초안</Tag>
 }
@@ -339,6 +421,9 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
   const byNo = new Map(original.map((l) => [l.line_no, l]))
   const [rows, setRows] = useState<EditLine[]>(original.map(toEdit))
   const [added, setAdded] = useState(0)
+  const [selected, setSelected] = useState<string[]>([])
+  const [bulkQuantity, setBulkQuantity] = useState<number | null>(null)
+  const [pasteOpen, setPasteOpen] = useState(false)
   const specs = useQuery({
     queryKey: ['qte', 'member-specs'],
     queryFn: () => apiFetch<{ items: MemberSpec[] }>('/qte/member-specs'),
@@ -358,6 +443,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
             length_mm: String(r.length_mm ?? ''),
             quantity: String(r.quantity ?? ''),
             is_punched: r.is_punched,
+            entered_by: r.entered_by,
           })),
         },
       }),
@@ -379,6 +465,37 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     rows.length !== original.length || rows.some((r) => r.from_line_no === null || changed(r, byNo.get(r.from_line_no)))
   const invalid = rows.length === 0 || rows.some((r) => !r.name.trim() || !r.spec_code || !r.length_mm || !r.quantity)
   const specOptions = specs.data?.items.filter((s) => s.is_active).map((s) => ({ value: s.spec_code, label: s.spec_code }))
+  // 새 줄의 열쇠는 겹치지 않게 번호를 이어 붙인다
+  const appendRows = (more: Omit<EditLine, 'key'>[]) => {
+    setRows([...rows, ...more.map((r, i) => ({ ...r, key: `new-${added + i}` }))])
+    setAdded(added + more.length)
+  }
+  const blank: Omit<EditLine, 'key'> = {
+    from_line_no: null,
+    zone: '',
+    name: '',
+    spec_code: '',
+    length_mm: null,
+    quantity: null,
+    is_punched: null,
+    entered_by: 'manual',
+  }
+  const addPasted = (pasted: PastedRow[]) => {
+    const codes = new Map((specs.data?.items ?? []).map((s) => [specKey(s.spec_code), s.spec_code]))
+    appendRows(
+      pasted.map((p, i) => ({
+        ...blank,
+        zone: p.zone,
+        name: p.name || `부재 ${rows.length + i + 1}`,
+        spec_code: codes.get(specKey(p.spec_text)) ?? '',
+        length_mm: p.length_mm,
+        quantity: p.quantity,
+        entered_by: 'paste',
+      })),
+    )
+  }
+  const duplicate = (keys: string[]) =>
+    appendRows(rows.filter((r) => keys.includes(r.key)).map(({ key: _key, ...rest }) => ({ ...rest, from_line_no: null, entered_by: 'manual' })))
   const columns: TableColumnsType<EditLine> = [
     {
       title: '표시',
@@ -386,7 +503,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
       width: 90,
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
-        if (!source) return <Tag color="purple">넣은 줄</Tag>
+        if (!source) return r.entered_by === 'paste' ? <Tag color="cyan">붙여넣기</Tag> : <Tag color="purple">넣은 줄</Tag>
         if (changed(r, source)) return <Tag color="gold">고침(저장 전)</Tag>
         return lineTag(source)
       },
@@ -481,11 +598,16 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           {
             title: '',
             key: 'remove',
-            width: 60,
+            width: 110,
             render: (_: unknown, r: EditLine) => (
-              <Button size="small" type="link" danger onClick={() => setRows((c) => c.filter((x) => x.key !== r.key))}>
-                빼기
-              </Button>
+              <Flex>
+                <Button size="small" type="link" onClick={() => duplicate([r.key])}>
+                  복제
+                </Button>
+                <Button size="small" type="link" danger onClick={() => setRows((c) => c.filter((x) => x.key !== r.key))}>
+                  빼기
+                </Button>
+              </Flex>
             ),
           },
         ]
@@ -501,6 +623,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           <Tag>{list.source === 'rule' ? `도면에서 뽑음(규칙 ${list.rule_version ?? '-'})` : '사람이 넣음'}</Tag>
           <Typography.Text type="secondary">
             {list.line_count}줄 · 고치거나 넣은 줄 {list.edited_count}
+            {list.auto_count > 0 && ` · 자동 줄 ${list.auto_count} 가운데 그대로 ${list.auto_kept_count}`}
           </Typography.Text>
         </Flex>
       }
@@ -509,20 +632,37 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
         {list.notes.map((note) => (
           <Alert key={note} type="info" showIcon title={note} />
         ))}
-        <Table<EditLine> rowKey="key" size="small" columns={columns} dataSource={rows} pagination={false} scroll={{ x: 1100 }} />
+        <Table<EditLine>
+          rowKey="key"
+          size="small"
+          columns={columns}
+          dataSource={rows}
+          pagination={false}
+          scroll={{ x: 1100 }}
+          rowSelection={editable ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) } : undefined}
+        />
         {editable && (
-          <Flex gap={8} wrap>
-            <Button
-              icon={<PlusOutlined />}
-              onClick={() => {
-                setAdded(added + 1)
-                setRows([
-                  ...rows,
-                  { key: `new-${added}`, from_line_no: null, zone: '', name: '', spec_code: '', length_mm: null, quantity: null, is_punched: null },
-                ])
-              }}
-            >
+          <Flex gap={8} wrap align="center">
+            <Button icon={<PlusOutlined />} onClick={() => appendRows([blank])}>
               줄 더하기
+            </Button>
+            <Button onClick={() => setPasteOpen(true)}>표에서 붙여넣기</Button>
+            <Button disabled={selected.length === 0} onClick={() => duplicate(selected)}>
+              고른 줄 복제
+            </Button>
+            <InputNumber
+              style={{ width: 130 }}
+              min={1}
+              placeholder="수량"
+              aria-label="일괄 변경할 수량"
+              value={bulkQuantity}
+              onChange={setBulkQuantity}
+            />
+            <Button
+              disabled={selected.length === 0 || bulkQuantity === null}
+              onClick={() => setRows(rows.map((r) => (selected.includes(r.key) ? { ...r, quantity: bulkQuantity } : r)))}
+            >
+              고른 줄 수량 바꾸기
             </Button>
             <Button type="primary" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate()}>
               저장
@@ -541,6 +681,10 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
             {dirty && <Typography.Text type="secondary">저장한 뒤에 확정할 수 있습니다.</Typography.Text>}
           </Flex>
         )}
+        {editable && invalid && rows.length > 0 && (
+          <Alert type="warning" showIcon title="이름·규격·길이·수량이 빈 줄이 있습니다. 채우거나 뺀 뒤에 저장할 수 있습니다." />
+        )}
+        <PasteModal open={pasteOpen} onClose={() => setPasteOpen(false)} onRows={addPasted} />
         {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} />}
         {confirm.isError && <Alert type="error" showIcon title={errorMessage(confirm.error)} />}
       </Flex>
@@ -569,6 +713,21 @@ export function SiteMemberListPage() {
     queryKey: [...SITE_KEY, site?.id, 'member-list', listId],
     queryFn: () => apiFetch<MemberList>(`/qte/member-lists/${listId}`),
     enabled: listId !== null,
+  })
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pasteError, setPasteError] = useState<string | null>(null)
+  const specs = useQuery({
+    queryKey: ['qte', 'member-specs'],
+    queryFn: () => apiFetch<{ items: MemberSpec[] }>('/qte/member-specs'),
+  })
+  const createPasted = useMutation({
+    mutationFn: (lines: unknown[]) =>
+      apiFetch<MemberList>(`/qte/sites/${site?.id}/member-lists`, { method: 'POST', body: { lines } }),
+    onSuccess: (made) => {
+      message.success(`붙여 넣은 줄로 부재 목록 #${made.id}을 만들었습니다.`)
+      setPicked(made.id)
+      void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+    },
   })
   const redraft = useMutation({
     mutationFn: () => apiFetch<{ id: number }>(`/qte/sites/${site?.id}/member-lists/draft`, { method: 'POST' }),
@@ -603,12 +762,45 @@ export function SiteMemberListPage() {
                   도면으로 초안 다시 만들기
                 </Button>
               )}
+              {canWrite && (
+                <Button loading={createPasted.isPending} onClick={() => setPasteOpen(true)}>
+                  붙여넣기로 새 목록 만들기
+                </Button>
+              )}
               <Typography.Text type="secondary">
                 손대지 않은 초안은 다시 만들 때 바뀌고, 고쳤거나 확정한 목록은 그대로 두고 새 판이 생깁니다.
               </Typography.Text>
             </Flex>
             {lists.isError && <Alert type="error" showIcon title={errorMessage(lists.error)} />}
             {redraft.isError && <Alert type="error" showIcon title={errorMessage(redraft.error)} />}
+            {pasteError && <Alert type="error" showIcon title={pasteError} />}
+            {createPasted.isError && <Alert type="error" showIcon title={errorMessage(createPasted.error)} />}
+            <PasteModal
+              open={pasteOpen}
+              onClose={() => setPasteOpen(false)}
+              onRows={(pasted) => {
+                // 새 목록은 규격이 모두 등록돼 있어야 만든다(모르는 규격은 기준정보에 먼저 넣는다)
+                const codes = new Map((specs.data?.items ?? []).map((s) => [specKey(s.spec_code), s.spec_code]))
+                const unknown = pasted.filter((p) => !codes.has(specKey(p.spec_text)) || !p.length_mm || !p.quantity)
+                if (unknown.length > 0) {
+                  setPasteError(
+                    `규격을 찾지 못했거나 길이·수량이 빈 줄이 ${unknown.length}개 있습니다. 규격은 기준정보에 먼저 등록해 주세요.`,
+                  )
+                  return
+                }
+                setPasteError(null)
+                createPasted.mutate(
+                  pasted.map((p, i) => ({
+                    zone: p.zone || null,
+                    name: p.name || `부재 ${i + 1}`,
+                    spec_code: codes.get(specKey(p.spec_text)),
+                    length_mm: String(p.length_mm),
+                    quantity: String(p.quantity),
+                    entered_by: 'paste',
+                  })),
+                )
+              }}
+            />
             {!lists.isLoading && items.length === 0 && (
               <Alert type="info" showIcon title="부재 목록이 없습니다. 현장 도면을 올리면 처리가 끝난 뒤 초안이 만들어집니다." />
             )}
@@ -684,6 +876,16 @@ function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberLis
   const [transports, setTransports] = useState<AmountRow[]>([])
   const [deductions, setDeductions] = useState<AmountRow[]>([])
   const [direct, setDirect] = useState<Record<number, number | null>>({})
+  // 직접 입력을 자재원가·가공비로 나눠 넣기(선택). 나눠 넣을 때 direct는 자재원가, directProcessing은 가공비다
+  const [split, setSplit] = useState(false)
+  const [directProcessing, setDirectProcessing] = useState<Record<number, number | null>>({})
+  const directIncomplete =
+    split &&
+    Object.keys({ ...direct, ...directProcessing }).some((key) => {
+      const material = direct[Number(key)] ?? null
+      const processing = directProcessing[Number(key)] ?? null
+      return (material === null) !== (processing === null)
+    })
   const chosen = confirmed.some((l) => l.id === listId) ? listId : (confirmed.at(-1)?.id ?? null)
   const detail = useQuery({
     queryKey: [...SITE_KEY, site.id, 'member-list', chosen],
@@ -699,7 +901,15 @@ function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberLis
           member_list_id: chosen,
           adjustments: Object.entries(direct)
             .filter(([, price]) => price !== null)
-            .map(([lineNo, price]) => ({ line_no: Number(lineNo), direct_price_per_kg: String(price) })),
+            .map(([lineNo, price]) =>
+              split
+                ? {
+                    line_no: Number(lineNo),
+                    direct_material_per_kg: String(price),
+                    direct_processing_per_kg: String(directProcessing[Number(lineNo)]),
+                  }
+                : { line_no: Number(lineNo), direct_price_per_kg: String(price) },
+            ),
           transports: transports.map((t) => ({ description: t.description, amount: t.amount === null ? null : String(t.amount) })),
           deductions: deductions.map((d) => ({ description: d.description, amount: d.amount === null ? null : String(d.amount) })),
         },
@@ -709,6 +919,7 @@ function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberLis
       setTransports([])
       setDeductions([])
       setDirect({})
+      setDirectProcessing({})
       onCreated(quote)
     },
   })
@@ -727,17 +938,31 @@ function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberLis
     { title: '길이(mm)', dataIndex: 'length_mm', render: num },
     { title: '수량', dataIndex: 'quantity', render: num },
     {
-      title: 'kg당 단가 직접 입력(비우면 단가표)',
+      title: split ? 'kg당 자재원가 · 가공비 직접 입력(비우면 단가표)' : 'kg당 단가 직접 입력(비우면 단가표)',
       key: 'direct',
       render: (_, l) => (
-        <InputNumber
-          size="small"
-          style={{ width: 160 }}
-          min={0}
-          aria-label={`${l.line_no}번 줄 직접 입력 단가`}
-          value={direct[l.line_no] ?? null}
-          onChange={(v) => setDirect({ ...direct, [l.line_no]: v })}
-        />
+        <Flex gap={4}>
+          <InputNumber
+            size="small"
+            style={{ width: split ? 110 : 160 }}
+            min={0}
+            placeholder={split ? '자재원가' : undefined}
+            aria-label={split ? `${l.line_no}번 줄 직접 입력 자재원가` : `${l.line_no}번 줄 직접 입력 단가`}
+            value={direct[l.line_no] ?? null}
+            onChange={(v) => setDirect({ ...direct, [l.line_no]: v })}
+          />
+          {split && (
+            <InputNumber
+              size="small"
+              style={{ width: 110 }}
+              min={0}
+              placeholder="가공비"
+              aria-label={`${l.line_no}번 줄 직접 입력 가공비`}
+              value={directProcessing[l.line_no] ?? null}
+              onChange={(v) => setDirectProcessing({ ...directProcessing, [l.line_no]: v })}
+            />
+          )}
+        </Flex>
       ),
     },
   ]
@@ -754,12 +979,23 @@ function NewQuoteCard({ site, lists, onCreated }: { site: Site; lists: MemberLis
           />
           <DatePicker allowClear={false} value={quoteDate} onChange={(v) => v && setQuoteDate(v)} aria-label="견적일자" />
           <Typography.Text type="secondary">단가는 견적일자에 맞는 단가표에서 찾습니다(협의 단가 → 일반 단가).</Typography.Text>
+          <Checkbox
+            checked={split}
+            onChange={(e) => {
+              setSplit(e.target.checked)
+              setDirect({})
+              setDirectProcessing({})
+            }}
+          >
+            직접 입력을 자재원가·가공비로 나눠 넣기
+          </Checkbox>
         </Flex>
+        {directIncomplete && <Alert type="warning" showIcon title="나눠 넣을 때는 자재원가와 가공비를 둘 다 넣어 주세요." />}
         <Table<MemberLine> rowKey="line_no" size="small" columns={columns} dataSource={detail.data?.lines ?? []} pagination={false} loading={detail.isLoading} />
         <AmountRows title="운반비" rows={transports} onChange={setTransports} />
         <AmountRows title="차감" rows={deductions} onChange={setDeductions} />
         <Flex>
-          <Button type="primary" loading={create.isPending} disabled={chosen === null} onClick={() => create.mutate()}>
+          <Button type="primary" loading={create.isPending} disabled={chosen === null || directIncomplete} onClick={() => create.mutate()}>
             견적 저장
           </Button>
         </Flex>
@@ -933,6 +1169,9 @@ export function SiteQuotePage() {
             }}
           />
         )}
+        <Card size="small" title="기준정보 (규격 · 단가 · 거래처별 대응표)">
+          <SiteMastersPanel canWrite={canWrite} />
+        </Card>
       </Flex>
     </>
   )

@@ -48,7 +48,13 @@ def seed_masters(api: Caller) -> None:
     for code, spec, weight in SPECS:
         api.call("POST", "/qte/member-specs", _spec_body(code, spec, spec.thickness, weight))
     api.call("POST", "/qte/member-specs", _spec_body(QUOTE_SPEC, site_cad.CHANNEL, "2.8", "5.7"))
-    mapping = {"drawing_spec_code": SPECS[0][0], "quote_spec_code": QUOTE_SPEC, "note": "가상 값"}
+    # 대응표는 거래처별이다: 첫 거래처에만 둔다
+    mapping = {
+        "customer_code": CUSTOMERS[0][0],
+        "drawing_spec_code": SPECS[0][0],
+        "quote_spec_code": QUOTE_SPEC,
+        "note": "가상 값",
+    }
     api.call("POST", "/qte/spec-mappings", mapping)
     for code in (QUOTE_SPEC, SPECS[1][0], SPECS[2][0]):
         rate = {
@@ -74,6 +80,26 @@ def seed_masters(api: Caller) -> None:
         "processing_cost_each": "50",
     }
     api.call("POST", "/qte/unit-prices", unit)
+
+
+def rate_workbook_bytes() -> bytes:
+    """가상 kg 단가표 엑셀(단가표 올리기 화면 확인용). 가상 현장 흐름의 규격에 새 적용일의 단가를 넣는다."""
+    import io
+
+    from openpyxl import Workbook
+
+    from app.qte_rate_import_api import HEADERS
+
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(list(HEADERS))
+    for code in (QUOTE_SPEC, SPECS[1][0], SPECS[2][0]):
+        sheet.append([code, None, date(2026, 7, 1), None, 1050, 310, None])
+    sheet.append([QUOTE_SPEC, CUSTOMERS[1][0], date(2026, 7, 1), date(2026, 12, 31), 990, 310, -20])
+    stream = io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
 
 
 def run(api: Caller, process: Any) -> list[str]:

@@ -22,9 +22,6 @@ import {
 } from '../../helpers.ts'
 
 const ctx = runContext()
-const YEAR = kst(0, false).slice(2, 4)
-// scripts/dev.sh e2e가 먼저 돌리는 가상 도면 → 견적 흐름(simulator.quote_flow)의 첫 도면
-const FLOW_DRAWING = `VPD-${YEAR}-0001`
 // 이 회사가 "만드는 일의 단위"를 부르는 말(회사 프로필)
 const UNIT = '작업지시 건'
 
@@ -157,11 +154,16 @@ test.describe('관리자', () => {
     await expect(page.getByText('도면 확인표 정답')).toHaveCount(0)
   })
 
-  test('08 ML분석 — 가상 도면의 원가 예측(가상 데이터 학습)', async ({ page }) => {
-    await page.goto('/qte-05')
-    await expect(page.getByText('가상 데이터 학습').first()).toBeVisible()
-    await expect(page.getByText('홀 수량·절단 길이').first()).toBeVisible()
-    await expect(row(page, FLOW_DRAWING)).toBeVisible()
+  test('08 ML분석·영향요인분석 — 이 회사에서는 닫혀 있다(메뉴에 없고, 직접 열면 안내)', async ({ page }) => {
+    for (const path of ['/qte-05', '/qte-06']) {
+      await page.goto(path)
+      await expect(page.getByText('이 회사에서는 쓰지 않는 화면입니다.')).toBeVisible()
+      await expect(page.getByText('견적이 식으로 계산되어 금액 예측을 쓰지 않습니다.')).toBeVisible()
+    }
+    await page.getByRole('menuitem', { name: '수주견적AI관리' }).click()
+    await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'ML분석' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: '영향요인분석' })).toHaveCount(0)
   })
 
   // 09~11은 이어진 흐름이다(scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름의 현장: 도면 2장, 초안 6줄).
@@ -194,8 +196,8 @@ test.describe('관리자', () => {
     const lines = page.locator('tr.ant-table-row')
     await expect(lines).toHaveCount(6)
     await expect(lines.filter({ hasText: '초안' })).toHaveCount(6)
-    await expect(lines.filter({ hasText: '표 · 가상현장_부재표.dxf' })).toHaveCount(4)
-    await expect(lines.filter({ hasText: '치수 · 가상현장_단품도.dxf' })).toHaveCount(2)
+    await expect(lines.filter({ hasText: '자동(표) · 가상현장_부재표.dxf' })).toHaveCount(4)
+    await expect(lines.filter({ hasText: '자동(치수) · 가상현장_단품도.dxf' })).toHaveCount(2)
     // 대응표: 도면 규격 3.0t 세 줄은 견적 규격 2.8t로 보인다(가상 값)
     await expect(lines.filter({ hasText: '가상-C-120x60x2.8' })).toHaveCount(3)
     // 수량을 고치면 "고침", 줄을 넣으면 "넣은 줄"
@@ -206,18 +208,35 @@ test.describe('관리자', () => {
     await expect(g1).toContainText('고침(저장 전)')
     await page.getByRole('button', { name: '줄 더하기' }).click()
     const added = lines.last()
-    await added.locator('input').nth(1).fill('E2E 추가')
+    await added.locator('td').nth(3).locator('input').fill('E2E 추가')
     await added.locator('.ant-select').click()
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: '가상-SQ-80x80x3.0' }).click()
     await added.locator('.ant-input-number input').nth(0).fill('1000')
     await added.locator('.ant-input-number input').nth(1).fill('2')
     await added.locator('.ant-input-number input').nth(1).press('Tab')
+    // 표에서 복사해 붙여넣기: 머리글 줄은 건너뛰고, 규격 글자가 규격 코드와 같으면 자동으로 골라진다
+    await page.getByRole('button', { name: '표에서 붙여넣기' }).click()
+    await page
+      .getByLabel('붙여 넣을 내용')
+      .fill('이름\t규격\t길이\t수량\n가상 붙임\t가상-c-120X60X2.6\t1,500\t3EA\n')
+    await page.getByRole('button', { name: '1줄 넣기' }).click()
+    const pasted = lines.filter({ has: page.locator('input[value="가상 붙임"]') })
+    await expect(pasted).toContainText('붙여넣기')
+    await expect(pasted).toContainText('가상-C-120x60x2.6')
+    // 고른 줄의 수량을 한 번에 바꾸고, 한 줄을 복제한다
+    await pasted.locator('input[type="checkbox"]').check()
+    await page.getByLabel('일괄 변경할 수량').fill('9')
+    await page.getByRole('button', { name: '고른 줄 수량 바꾸기' }).click()
+    await expect(pasted.locator('.ant-input-number input').nth(1)).toHaveValue('9')
+    await pasted.getByRole('button', { name: /복\s?제/ }).click()
+    await expect(lines).toHaveCount(9)
     await page.getByRole('button', { name: /^저\s?장$/ }).click()
     await expect(toast(page, '부재 목록을 저장했습니다.')).toBeVisible()
-    await expect(lines).toHaveCount(7)
+    await expect(lines).toHaveCount(9)
     await expect(lines.filter({ hasText: '고침' })).toHaveCount(1)
-    await expect(lines.filter({ hasText: '넣은 줄' })).toHaveCount(1)
-    await expect(page.getByText('7줄 · 고치거나 넣은 줄 2')).toBeVisible()
+    await expect(lines.filter({ hasText: '넣은 줄' })).toHaveCount(2)
+    await expect(lines.filter({ hasText: '붙여넣기' })).toHaveCount(1)
+    await expect(page.getByText('9줄 · 고치거나 넣은 줄 4 · 자동 줄 6 가운데 그대로 5')).toBeVisible()
     // 확정하면 고칠 수 없다
     await page.getByRole('button', { name: /^확\s?정$/ }).click()
     await page.locator('.ant-popconfirm button', { hasText: /확\s?정/ }).click()
@@ -246,7 +265,7 @@ test.describe('관리자', () => {
     const rows = detail.locator('tr.ant-table-row')
     await expect(rows.filter({ hasText: '협의 단가' })).toHaveCount(3)
     await expect(rows.filter({ hasText: '직접 입력' })).toHaveCount(1)
-    await expect(rows.filter({ hasText: '일반 단가' })).toHaveCount(3)
+    await expect(rows.filter({ hasText: '일반 단가' })).toHaveCount(5)
     await expect(rows.filter({ hasText: '가상-C-120x60x3.0 → 가상-C-120x60x2.8' })).toHaveCount(3)
     await expect(rows.filter({ hasText: '차감' }).filter({ hasText: '가상 차감' })).toContainText('-50,000')
     await expect(detail.getByText('직접 입력한 단가(단가표를 쓰지 않음)')).toBeVisible()
@@ -257,6 +276,62 @@ test.describe('관리자', () => {
     await page.locator('.ant-popconfirm button', { hasText: /표\s?시/ }).click()
     await expect(toast(page, '1판을 최종 견적으로 표시했습니다.')).toBeVisible()
     await expect(detail.getByText('최종', { exact: true }).first()).toBeVisible()
+  })
+})
+
+test.describe('관리자 — 기준정보', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('13 기준정보 — 규격·단중, kg 단가 엑셀 올리기(미리보기 → 확정), 거래처별 대응표', async ({ page, watch }) => {
+    watch.allow(409)
+    await open(page, '/qte-03', '현장 견적', false)
+    const card = page.locator('.ant-card').filter({ hasText: '기준정보 (규격 · 단가 · 거래처별 대응표)' })
+    // 규격: 단중 없이 등록하면 "단중 없음", 단중을 넣어 저장하면 사라진다
+    const code = `E2E-${ctx.runId}`
+    await fill(card, '규격 코드', code)
+    await fill(card, '높이', '90')
+    await fill(card, '폭', '45')
+    await fill(card, '두께', '2.2')
+    await card.getByRole('button', { name: '규격 등록' }).click()
+    await expect(toast(page, '규격을 등록했습니다.')).toBeVisible()
+    const spec = row(card, code)
+    await expect(spec).toContainText('단중 없음')
+    await spec.getByLabel(`${code} 단중`).fill('3.3')
+    await spec.getByRole('button', { name: /저\s?장/ }).click()
+    await expect(toast(page, `${code}의 단중을 저장했습니다.`)).toBeVisible()
+    await expect(row(card, code)).not.toContainText('단중 없음')
+    // kg 단가: 엑셀 미리보기 → 확정
+    await card.getByRole('tab', { name: 'kg 단가(일반 · 거래처)' }).click()
+    await expect(card.getByText('협의 단가 · C-0001')).toBeVisible()
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상_단가표.xlsx'))
+    await card.getByRole('button', { name: '미리보기' }).click()
+    await expect(card.getByText('읽은 줄 4개, 오류가 있는 줄 0개')).toBeVisible()
+    await card.getByRole('button', { name: '확정해서 넣기' }).click()
+    await expect(toast(page, '단가 4줄을 넣었습니다.')).toBeVisible()
+    await expect(card.getByText('협의 단가 · C-0002')).toBeVisible()
+    // 같은 파일을 다시 올리면 모두 "이미 있음"이라 확정할 수 없다
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상_단가표.xlsx'))
+    await card.getByRole('button', { name: '미리보기' }).click()
+    await expect(card.getByText('읽은 줄 4개, 오류가 있는 줄 4개')).toBeVisible()
+    await expect(card.getByRole('button', { name: '확정해서 넣기' })).toBeDisabled()
+    // 대응표는 거래처별이다
+    await card.getByRole('tab', { name: '거래처별 대응표' }).click()
+    const pane = card.getByRole('tabpanel').filter({ visible: true })
+    await expect(row(pane, 'C-0001')).toContainText('가상-C-120x60x2.8')
+    await fill(pane, '거래처 코드', 'C-0002')
+    // 규격은 글자를 쳐서 걸러 낸 뒤 고른다
+    for (const [label, code] of [
+      ['도면 규격', '가상-C-120x60x3.0'],
+      ['견적 규격', '가상-C-120x60x2.6'],
+    ]) {
+      const input = pane.getByLabel(label)
+      await input.click()
+      await input.fill(code)
+      await input.press('Enter')
+    }
+    await card.getByRole('button', { name: '대응표 줄 등록' }).click()
+    await expect(toast(page, '대응표 줄을 등록했습니다.')).toBeVisible()
+    await expect(row(pane, 'C-0002')).toContainText('가상-C-120x60x2.6')
   })
 })
 

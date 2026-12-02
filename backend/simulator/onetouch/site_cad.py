@@ -158,7 +158,11 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "가상현장_부재표.dxf").write_bytes(table_dxf_bytes())
     (out / "가상현장_단품도.dxf").write_bytes(piece_dxf_bytes())
-    print(f"가상 현장 도면 2개를 만들었습니다: {out}")
+    # 단가표 올리기 화면 확인용 가상 단가표(가상 현장 흐름의 규격을 쓴다)
+    from simulator.onetouch.site_flow import rate_workbook_bytes
+
+    (out / "가상_단가표.xlsx").write_bytes(rate_workbook_bytes())
+    print(f"가상 현장 도면 2개와 가상 단가표를 만들었습니다: {out}")
     return 0
 
 

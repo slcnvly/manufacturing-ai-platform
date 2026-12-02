@@ -41,6 +41,8 @@ SAME_SPEC = "도면 규격과 견적 규격이 같습니다."
 NO_CUSTOMER_RATE = "협의 단가 없음(일반 단가 사용)"
 DIRECT_PRICE = "직접 입력한 단가(단가표를 쓰지 않음)"
 PRICE_NOTES = frozenset({NO_CUSTOMER_RATE, DIRECT_PRICE})
+DIRECT_SPLIT_BOTH = "직접 입력을 나눠 넣을 때는 자재원가와 가공비를 둘 다 넣어 주세요."
+DIRECT_ONE_WAY = "직접 입력은 한 값이나 자재·가공 나눠 넣기 가운데 하나만 쓸 수 있습니다."
 MAX_LINES = 500
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
@@ -344,8 +346,8 @@ def update_member_spec(
 
 
 class SpecMappingIn(BaseModel):
-    # 비우면 모든 거래처에 쓰는 줄
-    customer_code: Code | None = None
+    # 대응표는 거래처별이다(모든 거래처에 쓰는 줄은 두지 않는다)
+    customer_code: Code
     drawing_spec_code: Code
     quote_spec_code: Code
     is_assumed: bool = True
@@ -740,23 +742,25 @@ def update_unit_price(
 def quote_spec_for(
     db: Session, kind: str, drawing: MemberSpec, customer_id: int | None
 ) -> tuple[MemberSpec, SpecMapping | None]:
-    """도면 규격 → 견적 규격. 거래처 줄을 먼저 찾고 없으면 공통 줄, 그것도 없으면 그대로."""
-    for owner in (customer_id, None) if customer_id is not None else (None,):
-        condition = (
-            SpecMapping.customer_id.is_(None) if owner is None else SpecMapping.customer_id == owner
+    """도면 규격 → 견적 규격. 그 거래처의 줄만 쓴다. 없거나 거래처를 모르면 그대로.
+
+    두께를 바꾸는 규칙은 거래처마다 달랐다(확인 측정 2026-12-02). 한 거래처의 규칙을 다른
+    거래처에 쓰지 않는다. 거래처가 없는 옛 줄(customer_id NULL)은 쓰지 않는다.
+    """
+    if customer_id is None:
+        return drawing, None
+    mapping = db.scalar(
+        select(SpecMapping).where(
+            SpecMapping.data_source == kind,
+            SpecMapping.drawing_spec_id == drawing.id,
+            SpecMapping.customer_id == customer_id,
         )
-        mapping = db.scalar(
-            select(SpecMapping).where(
-                SpecMapping.data_source == kind,
-                SpecMapping.drawing_spec_id == drawing.id,
-                condition,
-            )
-        )
-        if mapping is not None:
-            target = db.get(MemberSpec, mapping.quote_spec_id)
-            assert target is not None
-            return target, mapping
-    return drawing, None
+    )
+    if mapping is None:
+        return drawing, None
+    target = db.get(MemberSpec, mapping.quote_spec_id)
+    assert target is not None
+    return target, mapping
 
 
 def rate_for(
@@ -786,6 +790,16 @@ def rate_for(
     return None, None
 
 
+def check_direct_price(
+    single: Decimal | None, material: Decimal | None, processing: Decimal | None
+) -> None:
+    """직접 입력 단가: 한 값이거나, 자재·가공 둘 다이거나, 없거나."""
+    if (material is None) != (processing is None):
+        raise ValueError(DIRECT_SPLIT_BOTH)
+    if single is not None and material is not None:
+        raise ValueError(DIRECT_ONE_WAY)
+
+
 class QuoteMemberIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     # 도면에 적힌 규격(대응표로 견적 규격을 찾는다)
@@ -795,8 +809,18 @@ class QuoteMemberIn(BaseModel):
     adjustment_per_kg: Adjustment = Decimal(0)
     # 사람이 직접 넣은 kg당 판매 단가. 있으면 단가표 대신 쓴다(자재·가공 구분 없이 한 값)
     direct_price_per_kg: Money | None = None
+    # 직접 입력을 자재원가와 가공비로 나눠 넣을 때(둘 다 넣는다. 한 값과 함께 넣을 수 없다)
+    direct_material_per_kg: Money | None = None
+    direct_processing_per_kg: Money | None = None
 
     _strip = field_validator("name")(_text)
+
+    @model_validator(mode="after")
+    def _direct(self) -> "QuoteMemberIn":
+        check_direct_price(
+            self.direct_price_per_kg, self.direct_material_per_kg, self.direct_processing_per_kg
+        )
+        return self
 
 
 class QuoteUnitIn(BaseModel):
@@ -879,14 +903,20 @@ def compute_site_quote(
             notes.append(f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}")
         # 같은 규격이라도 줄마다 조정이 다를 수 있어 줄 번호를 열쇠에 붙인다
         key = f"{target.spec_code}#{index}"
-        if m.direct_price_per_kg is not None:
-            # 직접 입력: 단가표를 쓰지 않는다. 한 값이라 자재 쪽에 넣고 가공비는 0으로 둔다
+        if m.direct_price_per_kg is not None or m.direct_material_per_kg is not None:
+            # 직접 입력: 단가표를 쓰지 않는다. 한 값이면 자재 쪽에 넣고 가공비는 0으로 둔다
             source = "direct"
             notes.append(DIRECT_PRICE)
+            if m.direct_price_per_kg is not None:
+                material, processing = m.direct_price_per_kg, Decimal(0)
+            else:
+                assert m.direct_material_per_kg is not None
+                assert m.direct_processing_per_kg is not None
+                material, processing = m.direct_material_per_kg, m.direct_processing_per_kg
             rates[key] = engine.SpecRate(
                 unit_weight_kg_per_m=target.unit_weight_kg_per_m,
-                material_cost_per_kg=m.direct_price_per_kg if visible else None,
-                processing_cost_per_kg=Decimal(0) if visible else None,
+                material_cost_per_kg=material if visible else None,
+                processing_cost_per_kg=processing if visible else None,
             )
             adjustment = m.adjustment_per_kg
         else:

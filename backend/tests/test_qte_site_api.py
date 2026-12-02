@@ -66,11 +66,12 @@ def _masters(client: TestClient, first: str) -> None:
     """가상 규격 둘(도면용 두꺼운 것, 견적용 얇은 것), 대응표, 일반 단가, 거래처 단가, 볼트 단가."""
     _post(client, "/qte/member-specs", _spec("가상C-두꺼움", "2.5", "4.5"))
     _post(client, "/qte/member-specs", _spec("가상C-얇음", "2.0", "4.0"))
-    _post(
-        client,
-        "/qte/spec-mappings",
-        {"drawing_spec_code": "가상C-두꺼움", "quote_spec_code": "가상C-얇음", "note": "가상"},
-    )
+    # 대응표는 거래처마다 따로 둔다(가상 거래처 모두에 같은 줄)
+    from simulator.orders import CUSTOMERS
+
+    for code, _ in CUSTOMERS:
+        mapping = {"drawing_spec_code": "가상C-두꺼움", "quote_spec_code": "가상C-얇음"}
+        _post(client, "/qte/spec-mappings", {**mapping, "customer_code": code, "note": "가상"})
     general = {
         "spec_code": "가상C-얇음",
         "valid_from": "2026-01-01",
@@ -153,7 +154,7 @@ def test_qte03_member_spec_and_mapping_rules(
 ) -> None:
     """QTE-03: 규격 등록·수정, 대응표의 고유 조건(거래처 × 도면 규격)과 입력 검증."""
     client = admin_client(make_client, test_engine)
-    first, _ = _customers(client, test_engine)
+    first, second = _customers(client, test_engine)
     thick = _post(client, "/qte/member-specs", _spec("가상C-두꺼움", "2.5", None))
     _post(client, "/qte/member-specs", _spec("가상C-얇음", "2.0", "4.0"))
     assert thick["unit_weight_kg_per_m"] is None
@@ -168,14 +169,17 @@ def test_qte03_member_spec_and_mapping_rules(
         == 404
     )
 
-    common = {"drawing_spec_code": "가상C-두꺼움", "quote_spec_code": "가상C-얇음"}
-    made = _post(client, "/qte/spec-mappings", common)
-    assert made["customer_code"] is None and made["is_assumed"] is True
-    _post(client, "/qte/spec-mappings", common, 409)  # 공통 줄은 도면 규격마다 하나
-    _post(client, "/qte/spec-mappings", {**common, "customer_code": first})  # 거래처 줄은 따로
-    _post(client, "/qte/spec-mappings", {**common, "customer_code": first}, 409)
-    _post(client, "/qte/spec-mappings", {**common, "quote_spec_code": "가상C-두꺼움"}, 422)
-    _post(client, "/qte/spec-mappings", {**common, "quote_spec_code": "없는규격"}, 422)
+    pair = {"drawing_spec_code": "가상C-두꺼움", "quote_spec_code": "가상C-얇음"}
+    # 대응표는 거래처별이다: 거래처 없는 줄은 받지 않는다
+    _post(client, "/qte/spec-mappings", pair, 422)
+    mine = {**pair, "customer_code": first}
+    made = _post(client, "/qte/spec-mappings", mine)
+    assert made["customer_code"] == first and made["is_assumed"] is True
+    _post(client, "/qte/spec-mappings", mine, 409)  # 거래처 × 도면 규격마다 하나
+    _post(client, "/qte/spec-mappings", {**pair, "customer_code": second})  # 다른 거래처는 따로
+    _post(client, "/qte/spec-mappings", {**mine, "quote_spec_code": "가상C-두꺼움"}, 422)
+    _post(client, "/qte/spec-mappings", {**mine, "quote_spec_code": "없는규격"}, 422)
+    _post(client, "/qte/spec-mappings", {**pair, "customer_code": "없는거래처"}, 422)
     assert len(client.get("/qte/spec-mappings").json()["items"]) == 2
     assert len(audit_rows(test_engine, "spec_mapping.created")) == 2
 
@@ -222,10 +226,14 @@ def test_qte03_quote_falls_back_to_general_rate_and_says_so(
         assert member["rate_source"] == "general" and D(member["unit_price"]) == D(1300)
         assert "협의 단가 없음(일반 단가 사용)" in body["notes"]
         assert D(body["total"]) == D(156000 + 30000 + 300000 - 50000)
-    # 거래처를 정하지 않은 견적은 일반 단가이고 안내가 붙지 않는다
+    # 거래처를 정하지 않은 견적에는 대응표를 쓰지 않는다(대응표는 거래처별이다).
+    # 도면 규격 그대로라 그 규격의 단가가 없으면 빠진 입력값으로 나온다
     plain = _post(client, "/qte/site-quotes/calculate", _quote(None, "2026-04-07"), 200)
-    assert plain["lines"][0]["rate_source"] == "general"
-    assert "협의 단가 없음(일반 단가 사용)" not in plain["notes"]
+    line = plain["lines"][0]
+    assert line["quote_spec_code"] == line["drawing_spec_code"] == "가상C-두꺼움"
+    assert line["mapping_assumed"] is None and line["rate_source"] is None
+    assert "kg당 자재원가: 가상C-두꺼움" in plain["missing_inputs"]
+    assert plain["notes"] == []
 
 
 def test_qte03_missing_rate_is_reported_not_zero(

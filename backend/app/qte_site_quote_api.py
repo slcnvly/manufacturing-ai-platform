@@ -11,10 +11,10 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ from app.qte_site_api import (
     QuoteUnitIn,
     SiteQuoteIn,
     _engine,
+    check_direct_price,
     compute_site_quote,
     quote_spec_for,
 )
@@ -57,6 +58,8 @@ LIST_CONFIRMED = "확정한 부재 목록은 고칠 수 없습니다. 새 목록
 LIST_NOT_CONFIRMED = "확정한 부재 목록으로만 견적을 만들 수 있습니다."
 LIST_OTHER_SITE = "이 현장의 부재 목록이 아닙니다."
 UNKNOWN_LINE = "부재 목록에 없는 줄 번호입니다."
+# 도면에서 자동으로 나온 줄의 출처
+AUTO_ORIGINS = frozenset({"table", "text", "dimension"})
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -122,6 +125,8 @@ class MemberLineIn(BaseModel):
     is_punched: bool | None = None
     # 고치기 전의 줄 번호(초안에서 온 줄). 없으면 사람이 새로 넣은 줄이다
     from_line_no: int | None = Field(default=None, ge=1)
+    # 새로 넣는 줄을 어떻게 넣었는가: manual = 한 줄씩 넣음, paste = 표에서 붙여 넣음
+    entered_by: Literal["manual", "paste"] = "manual"
 
     _strip = field_validator("name")(_text)
 
@@ -163,6 +168,10 @@ class MemberListOut(BaseModel):
     created_at: datetime
     line_count: int
     edited_count: int
+    # 자동으로 나온 줄(표·글자·치수) 수와 그 가운데 사람이 고치지 않고 남은 줄 수.
+    # 확정한 목록에서 auto_kept_count / (초안의 자동 줄 수)가 "자동이 도움이 된 정도"다
+    auto_count: int
+    auto_kept_count: int
     notes: list[str]
     edited_at: datetime | None
     data_source: str
@@ -208,6 +217,7 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
                     mapping_applied=mapped[spec.id][1],
                 )
             )
+    auto = [line for line, _ in lines if line.origin in AUTO_ORIGINS]
     return MemberListOut(
         id=row.id,
         site_id=row.site_id,
@@ -217,7 +227,11 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
         confirmed_at=row.confirmed_at,
         created_at=row.created_at,
         line_count=len(lines),
-        edited_count=sum(1 for line, _ in lines if line.is_edited or line.origin == "manual"),
+        edited_count=sum(
+            1 for line, _ in lines if line.is_edited or line.origin not in AUTO_ORIGINS
+        ),
+        auto_count=len(auto),
+        auto_kept_count=sum(1 for line in auto if not line.is_edited),
         notes=[str(note) for note in row.notes or []],
         edited_at=row.edited_at,
         data_source=row.data_source,
@@ -259,6 +273,7 @@ def _put_lines(
             length_mm=line.length_mm,
             quantity=line.quantity,
             is_punched=line.is_punched,
+            origin=line.entered_by,
         )
         old = None
         if line.from_line_no is not None and line.from_line_no not in used:
@@ -277,7 +292,7 @@ def _put_lines(
             new.origin = old.origin
             new.basis = old.basis
             new.cad_file_id = old.cad_file_id
-            new.is_edited = old.is_edited or (not same and old.origin != "manual")
+            new.is_edited = old.is_edited or (not same and old.origin in AUTO_ORIGINS)
         db.add(new)
 
 
@@ -399,6 +414,22 @@ class LineAdjustmentIn(BaseModel):
     adjustment_per_kg: Adjustment = Decimal(0)
     # 직접 넣은 kg당 판매 단가(있으면 단가표 대신 쓴다)
     direct_price_per_kg: Money | None = None
+    # 나눠 넣을 때(둘 다)
+    direct_material_per_kg: Money | None = None
+    direct_processing_per_kg: Money | None = None
+
+    @model_validator(mode="after")
+    def _direct(self) -> "LineAdjustmentIn":
+        check_direct_price(
+            self.direct_price_per_kg, self.direct_material_per_kg, self.direct_processing_per_kg
+        )
+        return self
+
+
+def _direct_of(rows: dict[int, LineAdjustmentIn], line_no: int, name: str) -> Decimal | None:
+    row = rows.get(line_no)
+    value: Decimal | None = None if row is None else getattr(row, name)
+    return value
 
 
 class SiteQuoteCreateIn(BaseModel):
@@ -526,7 +557,7 @@ def create_site_quote(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LIST_NOT_CONFIRMED)
     lines = _lines(db, member_list.id)
     adjustments = {a.line_no: a.adjustment_per_kg for a in body.adjustments}
-    direct = {a.line_no: a.direct_price_per_kg for a in body.adjustments}
+    direct = {a.line_no: a for a in body.adjustments}
     if set(adjustments) - {line.line_no for line, _ in lines}:
         raise HTTPException(status_code=422, detail=UNKNOWN_LINE)
     customer = db.get(Customer, site.customer_id)
@@ -544,7 +575,13 @@ def create_site_quote(
                     length_mm=line.length_mm,
                     quantity=line.quantity,
                     adjustment_per_kg=adjustments.get(line.line_no, Decimal(0)),
-                    direct_price_per_kg=direct.get(line.line_no),
+                    direct_price_per_kg=_direct_of(direct, line.line_no, "direct_price_per_kg"),
+                    direct_material_per_kg=_direct_of(
+                        direct, line.line_no, "direct_material_per_kg"
+                    ),
+                    direct_processing_per_kg=_direct_of(
+                        direct, line.line_no, "direct_processing_per_kg"
+                    ),
                 )
                 for line, spec in lines
             ],

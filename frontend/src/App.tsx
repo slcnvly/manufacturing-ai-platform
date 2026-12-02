@@ -107,6 +107,11 @@ function FeatureRoute({ feature }: { feature: Feature }) {
   if (me.permissions[menuCodeOf(feature)] === undefined) {
     return <Result status="403" title="이 기능을 사용할 권한이 없습니다." />
   }
+  // 이 회사에서 닫아 둔 기능: 주소로 직접 열면 안내만 보인다(서버의 회사 프로필)
+  const closed = me.closed_features[feature.id]
+  if (closed !== undefined) {
+    return <Result status="info" title={`${feature.name} — 이 회사에서는 쓰지 않는 화면입니다.`} subTitle={closed} />
+  }
   const Page = IMPLEMENTED[feature.id]
   return Page ? <Page /> : <PlaceholderPage feature={feature} />
 }
