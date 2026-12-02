@@ -254,6 +254,9 @@ class CompanyProfile:
     lots_per_work_order: TrackingCount = "one"
     # 중량 단가 견적(중량 × kg당 단가)을 쓰는 회사의 계산 모듈 경로. 비어 있으면 그 API는 404다.
     weight_quote_module: str = ""
+    # 도면 처리 상한의 회사 기본값(Settings 필드 이름 → 값). 큰 도면을 받는 회사만 둔다.
+    # 설정값(환경변수)으로 코드 기본값과 다른 값을 주면 그 설정값이 이긴다.
+    cad_limits: Mapping[str, int] = field(default_factory=dict)
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:
@@ -361,6 +364,22 @@ def load_profile(code: str) -> CompanyProfile:
 
 def profile_for(settings: "Settings") -> CompanyProfile:
     return load_profile(settings.company)
+
+
+def with_cad_limits(settings: "Settings") -> "Settings":
+    """도면 처리 상한에 회사 기본값을 입힌 설정.
+
+    회사 프로필에 값이 있고 설정값이 코드 기본값 그대로일 때만 회사 값을 쓴다
+    (환경변수로 따로 준 값은 그대로 둔다).
+    """
+    limits = profile_for(settings).cad_limits
+    fields = type(settings).model_fields
+    changes = {
+        name: value
+        for name, value in limits.items()
+        if getattr(settings, name) == fields[name].default
+    }
+    return settings.model_copy(update=changes) if changes else settings
 
 
 def cost_structure(settings: "Settings") -> CostStructure:

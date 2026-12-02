@@ -147,6 +147,15 @@ PROFILE = CompanyProfile(
     lots_per_work_order="many",
     # 견적 = 중량 × kg당 단가(자재원가 + 가공비 ± 조정) + 운반비 + 볼트 세트(결정 79)
     weight_quote_module="app.companies.onetouch.weight_quote",
+    # 큰 현장 도면 [가정, 사용자 결정 2026-12-01]: 올리기 150MB, 변환 300초, 추출 600초·3GB.
+    # 멈춘 작업으로 보는 시간은 변환 + 추출보다 길게 둔다.
+    cad_limits={
+        "cad_upload_max_file_bytes": 150 * 1024 * 1024,
+        "cad_convert_timeout_seconds": 300,
+        "cad_extract_timeout_seconds": 600,
+        "cad_extract_max_memory_mb": 3072,
+        "cad_job_stale_seconds": 1200,
+    },
     # 도면에서 읽는 항목(31쪽 객체 정보). 항목·규칙은 [가정]
     drawing=DRAWING,
     inspection_types=INSPECTION_TYPES,

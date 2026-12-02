@@ -33,7 +33,7 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.cad_features import DrawingSpec
 from app.cad_pdf import pdf_page_count
-from app.company import drawing_spec
+from app.company import drawing_spec, with_cad_limits
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import (
@@ -402,7 +402,7 @@ def store_upload(
 ) -> CadFile:
     """올린 파일을 검사하고 원본·처리 작업·감사 로그를 넣는다(commit은 부른 쪽이 한다)."""
     data_source = settings.data_kind
-    max_bytes = settings.cad_upload_max_file_bytes
+    max_bytes = with_cad_limits(settings).cad_upload_max_file_bytes
     too_large = HTTPException(
         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
         detail=f"파일 크기가 상한({max_bytes:,} 바이트)을 넘습니다.",

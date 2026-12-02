@@ -367,6 +367,43 @@ def test_qte01_synthetic_site_flow_reaches_a_complete_quote(
     assert {x["rate_source"] for x in quote["lines"]} == {"customer", "general"}
 
 
+def test_qte01_large_drawing_limits_come_from_company_profile(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-01: 큰 도면 상한은 회사 프로필의 기본값이고, 설정값으로 따로 준 값이 이긴다.
+
+    상한이 없는 회사는 코드 기본값 그대로다. 상한을 넘는 파일은 거부한다(413, 남는 것 없음).
+    """
+    from app.company import with_cad_limits
+
+    base = get_settings()
+    limits = load_profile(CODE).cad_limits
+    assert limits, "이 회사 프로필에 도면 상한이 있어야 한다"
+    applied = with_cad_limits(base.model_copy(update={"company": CODE}))
+    for name, value in limits.items():
+        assert getattr(applied, name) == value, name
+    assert applied.cad_job_stale_seconds > (
+        applied.cad_convert_timeout_seconds + applied.cad_extract_timeout_seconds
+    )
+    explicit = base.model_copy(update={"company": CODE, "cad_extract_timeout_seconds": 77})
+    assert with_cad_limits(explicit).cad_extract_timeout_seconds == 77
+    other = base.model_copy(update={"company": _company(False)})
+    assert with_cad_limits(other) is other
+    # 관리 화면에는 실제로 적용되는 값이 보인다
+    client = admin_client(make_client, test_engine)
+    shown = {x["name"]: x["value"] for x in client.get("/adm/system-settings").json()["limits"]}
+    assert shown["추출 시간 상한"] == str(limits["cad_extract_timeout_seconds"])
+    # 설정값으로 낮춘 상한을 넘는 파일은 거부한다
+    first, _ = _customers(client, test_engine)
+    site = _site(client, first)
+    data = site_cad.table_dxf_bytes()
+    with override_settings(company=CODE, cad_upload_max_file_bytes=len(data) - 1):
+        assert _upload(client, site["id"], data, "큰.dxf").status_code == 413
+        assert scalar(test_engine, "SELECT count(*) FROM cad_files") == 0
+    with override_settings(company=CODE, cad_upload_max_file_bytes=len(data)):
+        assert _add(client, site["id"], data, "큰.dxf")["job_status"] == "queued"
+
+
 def test_qte01_site_drawing_closed_for_other_structure(
     make_client: MakeClient, test_engine: Engine
 ) -> None:
