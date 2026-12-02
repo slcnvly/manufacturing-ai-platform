@@ -39,6 +39,7 @@ import type {
   SiteDrawing,
   SiteQuote,
   SiteQuoteLine,
+  SiteWorkOrder,
 } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
@@ -1100,6 +1101,82 @@ function QuoteDetail({ quoteId, canWrite }: { quoteId: number; canWrite: boolean
   )
 }
 
+// 최종 견적 → 작업지시 건(구역 × 견적 규격)과 줄. 만들기는 공정 쓰기 권한이 있는 역할만 한다.
+function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: SiteQuote | undefined }) {
+  const me = useMe()
+  const { message } = App.useApp()
+  const queryClient = useQueryClient()
+  const canMake = me.permissions.PRC === 'write'
+  const canRead = me.permissions.PRC !== undefined
+  const [shipDate, setShipDate] = useState<Dayjs | null>(null)
+  const orders = useQuery({
+    queryKey: [...SITE_KEY, site.id, 'work-orders'],
+    queryFn: () => apiFetch<{ items: SiteWorkOrder[] }>(`/prc/sites/${site.id}/work-orders`),
+    enabled: canRead,
+  })
+  const make = useMutation({
+    mutationFn: () =>
+      apiFetch<{ items: SiteWorkOrder[] }>(`/prc/site-quotes/${finalQuote?.id}/work-orders`, {
+        method: 'POST',
+        body: { order_confirmed_at: dayjs().toISOString(), planned_ship_date: shipDate ? shipDate.format('YYYY-MM-DD') : null },
+      }),
+    onSuccess: (made) => {
+      message.success(`작업지시 ${made.items.length}건을 만들었습니다.`)
+      void queryClient.invalidateQueries({ queryKey: SITE_KEY })
+    },
+  })
+  if (!canRead) return null
+  const items = orders.data?.items ?? []
+  const columns: TableColumnsType<SiteWorkOrder> = [
+    { title: '수주번호 - 순번', key: 'no', render: (_, o) => `${o.order_no} - ${o.work_order_seq}` },
+    { title: '구역', dataIndex: 'zone', render: (v: string | null) => v ?? '구역 없음' },
+    { title: '규격', dataIndex: 'spec_code', render: (v: string | null) => v ?? '-' },
+    { title: '줄', key: 'lines', render: (_, o) => `${o.lines.length}줄` },
+    { title: '계획 수량', dataIndex: 'planned_quantity', render: num },
+    { title: '출고 예정일', dataIndex: 'planned_ship_date', render: (v: string | null) => v ?? '-' },
+  ]
+  const lineColumns: TableColumnsType<SiteWorkOrder['lines'][number]> = [
+    { title: '줄', dataIndex: 'line_no', width: 50 },
+    { title: '이름(기호)', dataIndex: 'name' },
+    { title: '길이(mm)', dataIndex: 'length_mm', render: num },
+    { title: '수량', dataIndex: 'quantity', render: num },
+    { title: '다발 번호', dataIndex: 'bundle_no', render: (v: string | null) => v ?? '-' },
+    { title: '생산', dataIndex: 'is_produced', render: (v: boolean) => (v ? <Tag color="green">만듦</Tag> : <Tag>전</Tag>) },
+  ]
+  return (
+    <Card size="small" title={`작업지시 (${site.site_no})`}>
+      <Flex vertical gap={8}>
+        <Typography.Text type="secondary">
+          최종으로 표시한 견적의 부재 목록을 구역 × 규격으로 묶어 작업지시 건을 만듭니다. 한 건 안의 줄이 부재(이름·길이·수량)입니다.
+        </Typography.Text>
+        {items.length === 0 && canMake && (
+          <Flex gap={8} wrap align="center">
+            <DatePicker placeholder="출고 예정일(선택)" value={shipDate} onChange={setShipDate} />
+            <Button type="primary" disabled={!finalQuote} loading={make.isPending} onClick={() => make.mutate()}>
+              최종 견적으로 작업지시 만들기
+            </Button>
+            {!finalQuote && <Typography.Text type="secondary">먼저 견적 한 판을 최종으로 표시해 주세요.</Typography.Text>}
+          </Flex>
+        )}
+        {make.isError && <Alert type="error" showIcon title={errorMessage(make.error)} />}
+        {orders.isError && <Alert type="error" showIcon title={errorMessage(orders.error)} />}
+        <Table<SiteWorkOrder>
+          rowKey="id"
+          size="small"
+          columns={columns}
+          dataSource={items}
+          loading={orders.isLoading}
+          pagination={false}
+          locale={{ emptyText: '만든 작업지시가 없습니다.' }}
+          expandable={{
+            expandedRowRender: (o) => <Table rowKey="id" size="small" columns={lineColumns} dataSource={o.lines} pagination={false} />,
+          }}
+        />
+      </Flex>
+    </Card>
+  )
+}
+
 export function SiteQuotePage() {
   const me = useMe()
   const canWrite = me.permissions.QTE === 'write'
@@ -1159,6 +1236,7 @@ export function SiteQuotePage() {
           </Card>
         )}
         {site && quoteId !== null && <QuoteDetail key={quoteId} quoteId={quoteId} canWrite={canWrite} />}
+        {site && <SiteWorkOrdersCard site={site} finalQuote={items.find((q) => q.is_final)} />}
         {site && canWrite && (
           <NewQuoteCard
             site={site}

@@ -62,6 +62,7 @@ from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
 from app.shp_lot_trace import router as shp_lot_trace_router
 from app.shp_shipments import router as shp_shipments_router
+from app.site_order_api import router as site_order_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_site_quote_router)
     application.include_router(qte_site_drawing_router)
     application.include_router(qte_rate_import_router)
+    application.include_router(site_order_router)
     application.include_router(qte_history_router)
     application.include_router(agt_agent_router)
     application.include_router(dsh_equipment_router)

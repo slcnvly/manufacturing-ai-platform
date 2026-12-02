@@ -75,6 +75,7 @@ EXPECTED_TABLES = [
     "rule_quotes",
     "sales_orders",
     "sessions",
+    "shipment_lines",
     "shipments",
     "site_drawings",
     "site_quote_lines",
@@ -88,6 +89,7 @@ EXPECTED_TABLES = [
     "users",
     "weight_rates",
     "work_conditions",
+    "work_order_lines",
     "work_standards",
 ]
 
