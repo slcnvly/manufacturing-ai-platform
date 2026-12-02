@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app import cad_vision, qte_site_draft
 from app.cad_extract import EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
 from app.cad_pdf import EXIT_TOO_MANY_PAGES
-from app.company import drawing_spec, drawing_table_labels
+from app.company import drawing_spec, drawing_table_labels, with_cad_limits
 from app.config import Settings
 from app.models import (
     CadExtraction,
@@ -420,6 +420,7 @@ def process_job(
 
     vision_client를 주지 않으면 설정에 따라 만든다(꺼져 있으면 None → 규칙 결과만).
     """
+    settings = with_cad_limits(settings)
     if vision_client is None:
         vision_client = cad_vision.default_client(settings)
     with Session(engine) as db:

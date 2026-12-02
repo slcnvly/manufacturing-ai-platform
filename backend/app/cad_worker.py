@@ -21,6 +21,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app.cad_processing import process_job
+from app.company import with_cad_limits
 from app.config import Settings, get_settings
 from app.data_environment import DataEnvironmentMismatch, check_or_claim
 from app.db import get_engine
@@ -56,7 +57,8 @@ def claim_next_job(engine: Engine, worker_id: str) -> int | None:
 
 def recover_stale_jobs(engine: Engine, settings: Settings) -> int:
     """멈춘 작업 정리. 정리한 작업 수를 돌려준다."""
-    stale_before = func.now() - timedelta(seconds=settings.cad_job_stale_seconds)
+    stale_seconds = with_cad_limits(settings).cad_job_stale_seconds
+    stale_before = func.now() - timedelta(seconds=stale_seconds)
     with Session(engine) as db:
         stale = list(
             db.scalars(

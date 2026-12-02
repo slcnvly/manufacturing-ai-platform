@@ -21,7 +21,7 @@ from app import business_settings
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.business_settings import SPEC_BY_KEY, SPECS, InvalidSetting, SettingSpec
-from app.company import profile_for
+from app.company import profile_for, with_cad_limits
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import SystemSetting, User
@@ -137,6 +137,8 @@ def _editable(db: Session, settings: Settings, spec: SettingSpec) -> EditableOut
 @router.get("/system-settings")
 def get_system_settings(_: Reader, db: Db, settings: AppSettings) -> SystemSettingsOut:
     revision = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+    # 도면 상한은 회사 기본값을 입힌 값(실제로 적용되는 값)을 보여 준다
+    settings = with_cad_limits(settings)
     return SystemSettingsOut(
         company_name=profile_for(settings).display_name,
         data_kind=settings.data_kind,
