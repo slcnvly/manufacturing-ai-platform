@@ -390,6 +390,18 @@ def upload_cad_file(
     data_source: Annotated[DataKind, Form()],
 ) -> CadFileOut:
     """도면 업로드 → 원본 저장 → 처리 작업 대기. 처리 결과는 상세 조회로 확인한다."""
+    if data_source != settings.data_kind:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ENV_MISMATCH_DETAIL)
+    cad_file = store_upload(request, current, db, settings, file)
+    db.commit()
+    return _detail(db, drawing_spec(settings), cad_file.id)
+
+
+def store_upload(
+    request: Request, current: CurrentUser, db: Session, settings: Settings, file: UploadFile
+) -> CadFile:
+    """올린 파일을 검사하고 원본·처리 작업·감사 로그를 넣는다(commit은 부른 쪽이 한다)."""
+    data_source = settings.data_kind
     max_bytes = settings.cad_upload_max_file_bytes
     too_large = HTTPException(
         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -399,8 +411,6 @@ def upload_cad_file(
     if declared is not None and declared.isdecimal():
         if int(declared) > max_bytes + MULTIPART_OVERHEAD_BYTES:
             raise too_large
-    if data_source != settings.data_kind:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=ENV_MISMATCH_DETAIL)
     file_name = safe_file_name(file.filename)
     content = file.file.read(max_bytes + 1)
     if len(content) > max_bytes:
@@ -458,8 +468,7 @@ def upload_cad_file(
             "data_source": data_source,
         },
     )
-    db.commit()
-    return _detail(db, drawing_spec(settings), cad_file.id)
+    return cad_file
 
 
 @router.get("/cad-files")

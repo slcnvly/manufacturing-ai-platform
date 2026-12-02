@@ -27,6 +27,10 @@ from app.cad_extract import (
     _scan,
 )
 
+# 현장 도면의 부재 줄 규칙(추출 프로그램이 이 모듈에서 member_lines 를 찾는다)
+from app.companies.onetouch.member_rules import MEMBER_RULE_VERSION as MEMBER_RULE_VERSION
+from app.companies.onetouch.member_rules import member_lines as member_lines
+
 MATERIAL_PAT = re.compile(
     r"\b(SGCC|SGHC|SECC|SPCC|SPHC|SS\s?400|SUS\s?304L?|SUS\s?316L?|AL\s?\d{4})\b", re.I
 )

@@ -15,7 +15,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
@@ -38,12 +38,14 @@ from app.qte_site_api import (
     SPEC_NOT_FOUND,
     Adjustment,
     Code,
+    Money,
     QuoteAmountIn,
     QuoteMemberIn,
     QuoteUnitIn,
     SiteQuoteIn,
     _engine,
     compute_site_quote,
+    quote_spec_for,
 )
 
 router = APIRouter(prefix="/qte", tags=["qte"])
@@ -118,6 +120,8 @@ class MemberLineIn(BaseModel):
     length_mm: Decimal = Field(gt=0, le=100_000)
     quantity: Decimal = Field(gt=0, le=10_000_000)
     is_punched: bool | None = None
+    # 고치기 전의 줄 번호(초안에서 온 줄). 없으면 사람이 새로 넣은 줄이다
+    from_line_no: int | None = Field(default=None, ge=1)
 
     _strip = field_validator("name")(_text)
 
@@ -140,6 +144,13 @@ class MemberLineOut(BaseModel):
     quantity: Decimal
     is_punched: bool | None
     basis: str | None
+    # 출처: table 표 / text 글자 / dimension 치수 / manual 사람
+    origin: str
+    is_edited: bool
+    cad_file_id: int | None
+    # 대응표를 거친 견적 규격(대응표에 없으면 도면 규격 그대로)
+    quote_spec_code: str
+    mapping_applied: bool
 
 
 class MemberListOut(BaseModel):
@@ -151,6 +162,9 @@ class MemberListOut(BaseModel):
     confirmed_at: datetime | None
     created_at: datetime
     line_count: int
+    edited_count: int
+    notes: list[str]
+    edited_at: datetime | None
     data_source: str
     lines: list[MemberLineOut] | None = None
 
@@ -167,6 +181,33 @@ def _lines(db: Session, list_id: int) -> list[tuple[MemberListLine, MemberSpec]]
 
 def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOut:
     lines = _lines(db, row.id)
+    out: list[MemberLineOut] | None = None
+    if with_lines:
+        site = db.get(Site, row.site_id)
+        assert site is not None
+        mapped: dict[int, tuple[str, bool]] = {}
+        out = []
+        for line, spec in lines:
+            if spec.id not in mapped:
+                target, mapping = quote_spec_for(db, row.data_source, spec, site.customer_id)
+                mapped[spec.id] = (target.spec_code, mapping is not None)
+            out.append(
+                MemberLineOut(
+                    line_no=line.line_no,
+                    zone=line.zone,
+                    name=line.name,
+                    spec_code=spec.spec_code,
+                    length_mm=line.length_mm,
+                    quantity=line.quantity,
+                    is_punched=line.is_punched,
+                    basis=line.basis,
+                    origin=line.origin,
+                    is_edited=line.is_edited,
+                    cad_file_id=line.cad_file_id,
+                    quote_spec_code=mapped[spec.id][0],
+                    mapping_applied=mapped[spec.id][1],
+                )
+            )
     return MemberListOut(
         id=row.id,
         site_id=row.site_id,
@@ -176,26 +217,27 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
         confirmed_at=row.confirmed_at,
         created_at=row.created_at,
         line_count=len(lines),
+        edited_count=sum(1 for line, _ in lines if line.is_edited or line.origin == "manual"),
+        notes=[str(note) for note in row.notes or []],
+        edited_at=row.edited_at,
         data_source=row.data_source,
-        lines=[
-            MemberLineOut(
-                line_no=line.line_no,
-                zone=line.zone,
-                name=line.name,
-                spec_code=spec.spec_code,
-                length_mm=line.length_mm,
-                quantity=line.quantity,
-                is_punched=line.is_punched,
-                basis=line.basis,
-            )
-            for line, spec in lines
-        ]
-        if with_lines
-        else None,
+        lines=out,
     )
 
 
-def _put_lines(db: Session, kind: str, list_id: int, lines: list[MemberLineIn]) -> None:
+def _put_lines(
+    db: Session,
+    kind: str,
+    list_id: int,
+    lines: list[MemberLineIn],
+    before: dict[int, MemberListLine] | None = None,
+) -> None:
+    """줄을 넣는다. before(고치기 전의 줄)가 있으면 from_line_no 로 이어 출처를 남긴다.
+
+    값이 그대로면 출처·근거를 그대로 두고, 달라졌으면 "고침"으로 표시한다.
+    이어지지 않는 줄은 사람이 넣은 줄이다.
+    """
+    before = before or {}
     specs: dict[str, int] = {}
     for code in {line.spec_code for line in lines}:
         spec_id = db.scalar(
@@ -206,19 +248,37 @@ def _put_lines(db: Session, kind: str, list_id: int, lines: list[MemberLineIn]) 
         if spec_id is None:
             raise HTTPException(status_code=422, detail=f"{SPEC_NOT_FOUND} ({code})")
         specs[code] = spec_id
+    used: set[int] = set()
     for number, line in enumerate(lines, start=1):
-        db.add(
-            MemberListLine(
-                list_id=list_id,
-                line_no=number,
-                zone=line.zone,
-                name=line.name,
-                spec_id=specs[line.spec_code],
-                length_mm=line.length_mm,
-                quantity=line.quantity,
-                is_punched=line.is_punched,
-            )
+        new = MemberListLine(
+            list_id=list_id,
+            line_no=number,
+            zone=line.zone,
+            name=line.name,
+            spec_id=specs[line.spec_code],
+            length_mm=line.length_mm,
+            quantity=line.quantity,
+            is_punched=line.is_punched,
         )
+        old = None
+        if line.from_line_no is not None and line.from_line_no not in used:
+            old = before.get(line.from_line_no)
+        if line.from_line_no is not None and old is None:
+            raise HTTPException(status_code=422, detail=f"{UNKNOWN_LINE} ({line.from_line_no})")
+        if old is not None:
+            assert line.from_line_no is not None
+            used.add(line.from_line_no)
+            same = (old.zone, old.name, old.spec_id, old.is_punched) == (
+                new.zone,
+                new.name,
+                new.spec_id,
+                new.is_punched,
+            ) and (old.length_mm, old.quantity) == (new.length_mm, new.quantity)
+            new.origin = old.origin
+            new.basis = old.basis
+            new.cad_file_id = old.cad_file_id
+            new.is_edited = old.is_edited or (not same and old.origin != "manual")
+        db.add(new)
 
 
 @router.get("/sites/{site_id}/member-lists")
@@ -285,10 +345,13 @@ def replace_member_list_lines(
     row = _member_list(db, settings, list_id, lock=True)
     if row.status != "draft":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LIST_CONFIRMED)
+    before: dict[int, MemberListLine] = {}
     for line, _ in _lines(db, row.id):
-        db.delete(line)
-    db.flush()
-    _put_lines(db, settings.data_kind, row.id, body.lines)
+        before[line.line_no] = line
+        db.expunge(line)
+    db.execute(delete(MemberListLine).where(MemberListLine.list_id == row.id))
+    _put_lines(db, settings.data_kind, row.id, body.lines, before)
+    row.edited_at = db.execute(select(func.now())).scalar_one()
     db.flush()
     _audit(
         db,
@@ -333,7 +396,9 @@ def confirm_member_list(
 
 class LineAdjustmentIn(BaseModel):
     line_no: int = Field(ge=1)
-    adjustment_per_kg: Adjustment
+    adjustment_per_kg: Adjustment = Decimal(0)
+    # 직접 넣은 kg당 판매 단가(있으면 단가표 대신 쓴다)
+    direct_price_per_kg: Money | None = None
 
 
 class SiteQuoteCreateIn(BaseModel):
@@ -461,6 +526,7 @@ def create_site_quote(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=LIST_NOT_CONFIRMED)
     lines = _lines(db, member_list.id)
     adjustments = {a.line_no: a.adjustment_per_kg for a in body.adjustments}
+    direct = {a.line_no: a.direct_price_per_kg for a in body.adjustments}
     if set(adjustments) - {line.line_no for line, _ in lines}:
         raise HTTPException(status_code=422, detail=UNKNOWN_LINE)
     customer = db.get(Customer, site.customer_id)
@@ -478,6 +544,7 @@ def create_site_quote(
                     length_mm=line.length_mm,
                     quantity=line.quantity,
                     adjustment_per_kg=adjustments.get(line.line_no, Decimal(0)),
+                    direct_price_per_kg=direct.get(line.line_no),
                 )
                 for line, spec in lines
             ],

@@ -1,8 +1,10 @@
 // 이 회사(양산형: 수주 1건 → 작업지시 여러 건 → 제품 LOT 여러 개)의 가상 시나리오로 등록·수정까지 하는
 // 화면 테스트. 테스트 전용 스택(DB는 실행할 때마다 새로 만든다)에서만 돈다: scripts/dev.sh e2e
 // 테스트 이름 맨 앞의 번호가 캡처 파일 이름이고 결과표의 번호다. 값은 모두 가상 데이터다.
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
+  FIXTURES,
   choose,
   dialog,
   expect,
@@ -25,6 +27,14 @@ const YEAR = kst(0, false).slice(2, 4)
 const FLOW_DRAWING = `VPD-${YEAR}-0001`
 // 이 회사가 "만드는 일의 단위"를 부르는 말(회사 프로필)
 const UNIT = '작업지시 건'
+
+// scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름(simulator.site_flow)의 현장 이름
+const SEED_SITE = '가상 현장 A동'
+
+async function pickSite(page: Page, name: string): Promise<void> {
+  await page.getByLabel('현장', { exact: true }).click()
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: name }).click()
+}
 
 async function search(page: Page, text: string): Promise<void> {
   const input = page.locator('.ant-input-search input').first()
@@ -152,5 +162,116 @@ test.describe('관리자', () => {
     await expect(page.getByText('가상 데이터 학습').first()).toBeVisible()
     await expect(page.getByText('홀 수량·절단 길이').first()).toBeVisible()
     await expect(row(page, FLOW_DRAWING)).toBeVisible()
+  })
+
+  // 09~11은 이어진 흐름이다(scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름의 현장: 도면 2장, 초안 6줄).
+  test('09 현장 · 현장 도면 — 처리된 도면의 부재 줄, 현장 등록, 도면 올리기', async ({ page }) => {
+    await open(page, '/qte-01', '현장 · 현장 도면', false)
+    await pickSite(page, SEED_SITE)
+    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+    const table = row(page, '가상현장_부재표.dxf')
+    await expect(table).toContainText('고객 원본')
+    await expect(table).toContainText('완료')
+    await expect(table).toContainText('4줄 (규칙 r5)')
+    await expect(row(page, '가상현장_단품도.dxf')).toContainText('2줄 (규칙 r5)')
+    // 새 현장을 등록하면 번호가 만들어지고 그 현장이 골라진다
+    await fill(page, '거래처 코드', 'C-0002')
+    await fill(page, '현장 이름', `E2E ${ctx.runId} 현장`)
+    await page.getByRole('button', { name: /등\s?록/ }).click()
+    await expect(toast(page, /현장을 등록했습니다\(C-0002-\d{4}-\d{3}\)/)).toBeVisible()
+    await expect(page.getByText('올린 도면이 없습니다.')).toBeVisible()
+    // 도면을 올리면 처리 대기로 들어간다(테스트 스택에는 도면 처리기가 떠 있지 않다)
+    await page.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상현장_부재표.dxf'))
+    await page.getByRole('button', { name: '올리기' }).click()
+    await expect(toast(page, '도면을 올렸습니다')).toBeVisible()
+    await expect(row(page, '가상현장_부재표.dxf')).toContainText('대기')
+  })
+
+  test('10 부재 목록 검토 — 초안의 출처·대응표, 고친 줄·넣은 줄 표시, 확정', async ({ page }) => {
+    await open(page, '/qte-02', '부재 목록 검토', false)
+    await pickSite(page, SEED_SITE)
+    await expect(page.getByText('고객 원본 도면 2개로 만들었습니다.')).toBeVisible()
+    const lines = page.locator('tr.ant-table-row')
+    await expect(lines).toHaveCount(6)
+    await expect(lines.filter({ hasText: '초안' })).toHaveCount(6)
+    await expect(lines.filter({ hasText: '표 · 가상현장_부재표.dxf' })).toHaveCount(4)
+    await expect(lines.filter({ hasText: '치수 · 가상현장_단품도.dxf' })).toHaveCount(2)
+    // 대응표: 도면 규격 3.0t 세 줄은 견적 규격 2.8t로 보인다(가상 값)
+    await expect(lines.filter({ hasText: '가상-C-120x60x2.8' })).toHaveCount(3)
+    // 수량을 고치면 "고침", 줄을 넣으면 "넣은 줄"
+    const g1 = lines.filter({ has: page.locator('input[value="G1"]') })
+    const quantity = g1.locator('.ant-input-number input').nth(1)
+    await quantity.fill('30')
+    await quantity.press('Tab')
+    await expect(g1).toContainText('고침(저장 전)')
+    await page.getByRole('button', { name: '줄 더하기' }).click()
+    const added = lines.last()
+    await added.locator('input').nth(1).fill('E2E 추가')
+    await added.locator('.ant-select').click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: '가상-SQ-80x80x3.0' }).click()
+    await added.locator('.ant-input-number input').nth(0).fill('1000')
+    await added.locator('.ant-input-number input').nth(1).fill('2')
+    await added.locator('.ant-input-number input').nth(1).press('Tab')
+    await page.getByRole('button', { name: /^저\s?장$/ }).click()
+    await expect(toast(page, '부재 목록을 저장했습니다.')).toBeVisible()
+    await expect(lines).toHaveCount(7)
+    await expect(lines.filter({ hasText: '고침' })).toHaveCount(1)
+    await expect(lines.filter({ hasText: '넣은 줄' })).toHaveCount(1)
+    await expect(page.getByText('7줄 · 고치거나 넣은 줄 2')).toBeVisible()
+    // 확정하면 고칠 수 없다
+    await page.getByRole('button', { name: /^확\s?정$/ }).click()
+    await page.locator('.ant-popconfirm button', { hasText: /확\s?정/ }).click()
+    await expect(toast(page, '부재 목록을 확정했습니다')).toBeVisible()
+    await expect(page.getByRole('button', { name: '줄 더하기' })).toHaveCount(0)
+    await expect(lines.locator('input')).toHaveCount(0)
+  })
+
+  test('11 현장 견적 — 단가 출처(협의·일반·직접 입력), 차감 줄, 판·최종 표시', async ({ page }) => {
+    await open(page, '/qte-03', '현장 견적', false)
+    await pickSite(page, SEED_SITE)
+    await expect(page.getByText('저장한 견적이 없습니다.')).toBeVisible()
+    const card = page.locator('.ant-card').filter({ hasText: '새 견적 만들기' })
+    // P1 줄은 kg당 단가를 직접 넣는다
+    await card.locator('tr.ant-table-row').filter({ hasText: 'P1' }).locator('.ant-input-number input').fill('1500')
+    await card.getByRole('button', { name: '운반비 줄 더하기' }).click()
+    await card.getByLabel('운반비 내용').fill('가상 운반 1대')
+    await card.getByLabel('운반비 금액').fill('300000')
+    await card.getByRole('button', { name: '차감 줄 더하기' }).click()
+    await card.getByLabel('차감 내용').fill('가상 차감')
+    await card.getByLabel('차감 금액').fill('50000')
+    await card.getByLabel('차감 금액').press('Tab')
+    await card.getByRole('button', { name: '견적 저장' }).click()
+    await expect(toast(page, '견적 1판을 저장했습니다.')).toBeVisible()
+    const detail = page.locator('.ant-card').filter({ hasText: /견적 C-0001-\d{4}-\d{3} · 1판/ }).last()
+    const rows = detail.locator('tr.ant-table-row')
+    await expect(rows.filter({ hasText: '협의 단가' })).toHaveCount(3)
+    await expect(rows.filter({ hasText: '직접 입력' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '일반 단가' })).toHaveCount(3)
+    await expect(rows.filter({ hasText: '가상-C-120x60x3.0 → 가상-C-120x60x2.8' })).toHaveCount(3)
+    await expect(rows.filter({ hasText: '차감' }).filter({ hasText: '가상 차감' })).toContainText('-50,000')
+    await expect(detail.getByText('직접 입력한 단가(단가표를 쓰지 않음)')).toBeVisible()
+    await expect(detail.getByText(/합계 [\d,]+ 원/)).toBeVisible()
+    await expect(detail.getByText('빠진 입력값 있음')).toHaveCount(0)
+    // 최종 표시
+    await detail.getByRole('button', { name: '최종으로 표시' }).click()
+    await page.locator('.ant-popconfirm button', { hasText: /표\s?시/ }).click()
+    await expect(toast(page, '1판을 최종 견적으로 표시했습니다.')).toBeVisible()
+    await expect(detail.getByText('최종', { exact: true }).first()).toBeVisible()
+  })
+})
+
+test.describe('조회 역할', () => {
+  test.use({ storageState: stateOf('viewer') })
+
+  test('12 현장 견적 — 금액 권한이 없으면 중량까지만 보인다', async ({ page }) => {
+    await open(page, '/qte-03', '현장 견적', false)
+    await pickSite(page, SEED_SITE)
+    await expect(page.getByText('금액은 금액 권한이 있는 역할에만 보입니다.')).toBeVisible()
+    await expect(row(page, '1판')).toContainText('권한 없음')
+    await expect(page.getByText(/총중량 [\d,]+ kg/)).toBeVisible()
+    await expect(page.getByText(/합계 [\d,]+ 원/)).toHaveCount(0)
+    await expect(page.getByText('단가 출처')).toHaveCount(0)
+    await expect(page.getByText('협의 단가')).toHaveCount(0)
+    await expect(page.getByText('새 견적 만들기')).toHaveCount(0)
   })
 })

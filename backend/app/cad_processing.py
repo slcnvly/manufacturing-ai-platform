@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from app import cad_vision
+from app import cad_vision, qte_site_draft
 from app.cad_extract import EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
 from app.cad_pdf import EXIT_TOO_MANY_PAGES
 from app.company import drawing_spec, drawing_table_labels
@@ -298,6 +298,8 @@ def save_result(
     extraction.preview_bytes = result.get("preview_bytes")
     extraction.preview_note = result.get("preview_note")
     extraction.preview_png = preview_png
+    extraction.member_lines = result.get("member_lines")
+    extraction.member_rule_version = result.get("member_rule_version")
     extraction.created_at = func.now()
 
     extracted: dict[str, dict[str, Any]] = dict(result.get("features", {}))
@@ -475,6 +477,9 @@ def process_job(
             save_result(db, settings, cad_file, result, preview, preview_png)
             db.flush()
             apply_vision(db, settings, vision_client, file_id, vision_requested, images)
+            # 현장에 붙은 도면이면 그 현장의 부재 목록 초안을 다시 만든다(부재 줄 규칙이 있는 회사)
+            if result.get("member_lines") is not None:
+                qte_site_draft.refresh_for_file(db, settings, file_id)
             # 도면당 1회: Vision을 시도했으면(성공·실패·건너뜀 모두) 표시를 내린다.
             # 다시 부르려면 "다시 처리"를 눌러야 한다.
             finished_job = db.get(CadJob, job_id, populate_existing=True)

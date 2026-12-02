@@ -237,6 +237,40 @@ def test_qte03_saved_quote_hides_amounts_from_roles_without_price_permission(
     assert viewer.get(f"/qte/member-lists/{list_id}").status_code == 200
 
 
+def test_qte03_direct_price_replaces_rate_table_and_is_marked(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-03: 줄에 kg당 단가를 직접 넣으면 단가표 대신 그 값을 쓰고 출처가 "직접 입력"으로 남는다.
+
+    금액 권한이 없는 역할에는 출처와 알림이 나가지 않는다. 음수 단가는 거부한다(422).
+    """
+    admin = admin_client(make_client, test_engine)
+    first, _ = _customers(admin, test_engine)
+    _masters(admin, first)
+    site = _site(admin, first)
+    list_id = _confirmed_list(admin, site["id"])
+    path = f"/qte/sites/{site['id']}/quotes"
+    body = {
+        "quote_date": "2026-04-07",
+        "member_list_id": list_id,
+        "adjustments": [{"line_no": 2, "direct_price_per_kg": "2000"}],
+    }
+    quote = _post(admin, path, body)
+    first_line, second = quote["lines"]
+    assert first_line["rate_source"] == "customer"
+    # 둘째 줄: 단중 4.0 × 2m × 5개 = 40kg, 직접 넣은 2,000원/kg
+    assert (second["rate_source"], D(second["weight_kg"])) == ("direct", D(40))
+    assert (D(second["unit_price"]), D(second["amount"])) == (D(2000), D(80000))
+    assert "직접 입력한 단가(단가표를 쓰지 않음)" in quote["notes"]
+    viewer = role_client(make_client, test_engine, "quote.viewer", "viewer")
+    hidden = viewer.get(f"/qte/site-quotes/{quote['id']}").json()
+    assert all(line["rate_source"] is None for line in hidden["lines"])
+    assert not [n for n in hidden["notes"] if "단가" in n]
+    bad = {**body, "adjustments": [{"line_no": 2, "direct_price_per_kg": "-1"}]}
+    assert admin.post(path, json=bad, headers=CSRF).status_code == 422
+    assert len(admin.get(path).json()["items"]) == 1
+
+
 def test_qte03_site_quote_api_is_404_for_company_with_another_structure(
     make_client: MakeClient, test_engine: Engine
 ) -> None:

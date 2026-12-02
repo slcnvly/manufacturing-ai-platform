@@ -860,6 +860,9 @@ class CadExtraction(Base):
     preview_png: Mapped[bytes | None] = mapped_column(LargeBinary)
     # Vision이 고른 도면 종류 코드(설정 cad_drawing_kinds). Vision을 부르지 못했으면 NULL
     drawing_kind: Mapped[str | None] = mapped_column(String(24))
+    # 규칙이 뽑은 부재 줄(도면에 적힌 규격 그대로)과 규칙 버전. 부재 줄 규칙이 없는 회사는 NULL
+    member_lines: Mapped[list[Any] | None] = mapped_column(JSONB)
+    member_rule_version: Mapped[str | None] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -2033,6 +2036,10 @@ class MemberList(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="draft")
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 초안을 만들 때의 알림(쓴 도면, 뺀 줄 수 등)
+    notes: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    # 사람이 줄을 마지막으로 고친 때. NULL이면 만든 그대로다(규칙 초안은 다시 만들 때 덮어쓴다)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     data_source: Mapped[str] = mapped_column(String(16))
     created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -2045,6 +2052,7 @@ class MemberListLine(Base):
     __table_args__ = (
         UniqueConstraint("list_id", "line_no"),
         CheckConstraint("length_mm > 0 AND quantity > 0", name="positive"),
+        CheckConstraint("origin IN ('table', 'text', 'dimension', 'manual')", name="origin"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -2059,6 +2067,11 @@ class MemberListLine(Base):
     is_punched: Mapped[bool | None] = mapped_column(Boolean)
     # 근거(도면 파일·규칙·위치). 사람이 넣은 줄은 NULL
     basis: Mapped[str | None] = mapped_column(String(200))
+    # 출처: table = 도면의 표, text = 글자, dimension = 치수, manual = 사람이 넣음
+    origin: Mapped[str] = mapped_column(String(16), server_default="manual")
+    # 초안에서 나온 줄을 사람이 고쳤는가(사람이 넣은 줄은 false)
+    is_edited: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    cad_file_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
 
 
 class SiteQuote(Base):
