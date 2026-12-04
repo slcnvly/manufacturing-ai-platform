@@ -18,9 +18,14 @@ export function AppLayout() {
   const { message } = App.useApp()
 
   // 권한 없는 상위 메뉴는 숨긴다(편의 기능, 실제 권한 검사는 백엔드).
+  // 이 회사에서 닫아 둔 기능(서버의 회사 프로필)은 메뉴에 내지 않는다.
   const visibleGroups = useMemo(
-    () => MENU_GROUPS.filter((group) => me.permissions[group.code] !== undefined),
-    [me.permissions],
+    () =>
+      MENU_GROUPS.filter((group) => me.permissions[group.code] !== undefined).map((group) => ({
+        ...group,
+        features: group.features.filter((f) => me.closed_features[f.id] === undefined),
+      })),
+    [me.permissions, me.closed_features],
   )
   const items: MenuProps['items'] = visibleGroups.map((group) => ({
     key: group.code,

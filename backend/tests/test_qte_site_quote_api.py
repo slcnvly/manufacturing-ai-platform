@@ -269,6 +269,19 @@ def test_qte03_direct_price_replaces_rate_table_and_is_marked(
     bad = {**body, "adjustments": [{"line_no": 2, "direct_price_per_kg": "-1"}]}
     assert admin.post(path, json=bad, headers=CSRF).status_code == 422
     assert len(admin.get(path).json()["items"]) == 1
+    # 자재원가와 가공비로 나눠 넣을 수도 있다(둘 다 넣어야 하고, 한 값과 함께 넣을 수 없다)
+    split = {"line_no": 2, "direct_material_per_kg": "1500", "direct_processing_per_kg": "400"}
+    quote = _post(admin, path, {**body, "adjustments": [split]})
+    second = quote["lines"][1]
+    assert (second["rate_source"], D(second["unit_price"])) == ("direct", D(1900))
+    assert D(second["amount"]) == D(76000)
+    for wrong in (
+        {"line_no": 2, "direct_material_per_kg": "1500"},
+        {**split, "direct_price_per_kg": "2000"},
+    ):
+        refused = admin.post(path, json={**body, "adjustments": [wrong]}, headers=CSRF)
+        assert refused.status_code == 422, refused.text
+    assert len(admin.get(path).json()["items"]) == 2
 
 
 def test_qte03_site_quote_api_is_404_for_company_with_another_structure(

@@ -27,6 +27,8 @@ export interface Me {
   many_lots: boolean
   // 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
   site_quotes: boolean
+  // 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
+  closed_features: Partial<Record<string, string>>
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
@@ -54,7 +56,7 @@ export interface SiteDrawing {
   created_at: string
 }
 
-export type MemberOrigin = 'table' | 'text' | 'dimension' | 'manual'
+export type MemberOrigin = 'table' | 'text' | 'dimension' | 'manual' | 'paste'
 
 export interface MemberLine {
   line_no: number
@@ -82,6 +84,9 @@ export interface MemberList {
   created_at: string
   line_count: number
   edited_count: number
+  // 자동으로 나온 줄 수와 그 가운데 사람이 고치지 않은 줄 수
+  auto_count: number
+  auto_kept_count: number
   notes: string[]
   edited_at: string | null
   data_source: DataKind
@@ -97,6 +102,45 @@ export interface MemberSpec {
   thickness: string
   unit_weight_kg_per_m: string | null
   is_active: boolean
+}
+
+export interface SpecMapping {
+  id: number
+  customer_code: string | null
+  drawing_spec_code: string
+  quote_spec_code: string
+  is_assumed: boolean
+  note: string | null
+}
+
+export interface WeightRate {
+  id: number
+  spec_code: string
+  customer_code: string | null
+  valid_from: string
+  valid_to: string | null
+  material_cost_per_kg: string
+  processing_cost_per_kg: string
+  adjustment_per_kg: string
+}
+
+export interface UnitPrice {
+  id: number
+  item_code: string
+  item_name: string
+  valid_from: string
+  material_cost_each: string
+  processing_cost_each: string
+  adjustment_each: string
+}
+
+// POST /qte/weight-rates/import (미리보기·확정)
+export interface RateImportResult {
+  mode: 'preview' | 'confirm'
+  row_count: number
+  error_row_count: number
+  saved_count: number
+  rows: { row_no: number; values: Record<string, string>; errors: string[] }[]
 }
 
 export interface SiteQuoteLine {

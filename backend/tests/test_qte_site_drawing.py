@@ -172,7 +172,7 @@ def test_qte01_site_drawing_makes_member_list_draft(
     _post(client, "/qte/member-specs", {**spec, "spec_code": "가상-도면", "thickness": "3.0"})
     _post(client, "/qte/member-specs", {**spec, "spec_code": "가상-견적", "thickness": "2.8"})
     mapping = {"drawing_spec_code": "가상-도면", "quote_spec_code": "가상-견적"}
-    _post(client, "/qte/spec-mappings", mapping)
+    _post(client, "/qte/spec-mappings", {**mapping, "customer_code": first})
 
     made = _add(client, site["id"], site_cad.table_dxf_bytes(), "가상_부재표.dxf")
     assert made["job_status"] == "queued" and made["member_line_count"] is None
@@ -257,6 +257,54 @@ def test_qte02_edited_lines_are_marked_and_edited_draft_is_kept(
     assert new.status_code == 201 and new.json()["id"] != list_id
     assert [x["line_count"] for x in _lists(client, site["id"])] == [6, 6]
     assert _short(_list(client, list_id)["lines"][0])[2] == 99
+
+
+def test_qte02_pasted_lines_and_auto_kept_counts(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-02: 붙여 넣은 줄은 출처가 "붙여넣기"로 남고, 자동 줄 가운데 그대로 남은 수를 센다.
+
+    도면이 없어도 붙여넣기만으로 목록을 만들 수 있다. 모르는 넣는 방법은 거부한다(422).
+    """
+    client = admin_client(make_client, test_engine)
+    first, _ = _customers(client, test_engine)
+    site = _site(client, first)
+    _add(client, site["id"], site_cad.table_dxf_bytes(), "a.dxf")
+    _work(test_engine)
+    (summary,) = _lists(client, site["id"])
+    assert (summary["auto_count"], summary["auto_kept_count"]) == (6, 6)
+    lines = _list(client, summary["id"])["lines"]
+    code = lines[0]["spec_code"]
+    pasted = {"name": "가상 붙임", "spec_code": code, "length_mm": "900", "quantity": "4"}
+    body = {
+        "lines": [
+            _as_input(lines[0], length_mm="5300"),
+            *map(_as_input, lines[1:5]),  # 여섯째 줄은 뺀다
+            {**pasted, "entered_by": "paste"},
+            {**pasted, "name": "가상 손입력", "length_mm": "800"},
+        ]
+    }
+    saved = client.put(f"/qte/member-lists/{summary['id']}", json=body, headers=CSRF)
+    assert saved.status_code == 200, saved.text
+    out = saved.json()
+    assert [x["origin"] for x in out["lines"]] == [*["table"] * 5, "paste", "manual"]
+    # 자동 줄 5개가 남았고 그 가운데 4개가 그대로다(하나는 고쳤고 하나는 뺐다)
+    assert (out["auto_count"], out["auto_kept_count"], out["edited_count"]) == (5, 4, 3)
+    # 다시 저장해도 붙여 넣은 줄의 출처는 그대로다
+    again = {"lines": [_as_input(x) for x in out["lines"]]}
+    kept = client.put(f"/qte/member-lists/{summary['id']}", json=again, headers=CSRF).json()
+    assert [x["origin"] for x in kept["lines"]] == [*["table"] * 5, "paste", "manual"]
+    wrong = {"lines": [{**pasted, "entered_by": "scan"}]}
+    refused = client.put(f"/qte/member-lists/{summary['id']}", json=wrong, headers=CSRF)
+    assert refused.status_code == 422
+    # 도면 없는 현장: 붙여넣기만으로 만든다
+    other = _site(client, first, "가상 현장 둘")
+    made = _post(
+        client,
+        f"/qte/sites/{other['id']}/member-lists",
+        {"lines": [{**pasted, "entered_by": "paste"}]},
+    )
+    assert made["lines"][0]["origin"] == "paste" and made["auto_count"] == 0
 
 
 def test_qte01_original_drawings_win_and_later_file_replaces(

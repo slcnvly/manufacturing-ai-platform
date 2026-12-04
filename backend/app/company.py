@@ -257,6 +257,9 @@ class CompanyProfile:
     # 도면 처리 상한의 회사 기본값(Settings 필드 이름 → 값). 큰 도면을 받는 회사만 둔다.
     # 설정값(환경변수)으로 코드 기본값과 다른 값을 주면 그 설정값이 이긴다.
     cad_limits: Mapping[str, int] = field(default_factory=dict)
+    # 이 회사에서 닫아 둔 기능(요구사항 ID → 화면에 보이는 안내). 메뉴에서 숨기고, 주소로 직접 열면
+    # 안내만 보인다. 기능의 코드는 그대로 있다(다른 회사가 쓴다).
+    closed_features: Mapping[str, str] = field(default_factory=dict)
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

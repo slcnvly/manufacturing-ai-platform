@@ -1954,10 +1954,11 @@ class MemberSpec(Base):
 
 
 class SpecMapping(Base):
-    """도면 규격 → 견적 규격 대응표. customer_id가 NULL이면 모든 거래처에 쓰는 줄이다.
+    """도면 규격 → 견적 규격 대응표(거래처별).
 
     도면에 적힌 규격과 견적에 쓰는 규격이 다른 회사가 있다(두께를 바꿔 견적한다).
-    거래처 줄을 먼저 찾고 없으면 공통 줄을 쓴다. is_assumed = 샘플에서 뽑은 가정 값.
+    그 거래처의 줄만 쓴다(거래처마다 규칙이 다르다). customer_id가 NULL인 옛 줄은 쓰지 않고
+    새로 만들 수도 없다. is_assumed = 샘플에서 뽑은 가정 값.
     """
 
     __tablename__ = "spec_mappings"
@@ -2052,7 +2053,9 @@ class MemberListLine(Base):
     __table_args__ = (
         UniqueConstraint("list_id", "line_no"),
         CheckConstraint("length_mm > 0 AND quantity > 0", name="positive"),
-        CheckConstraint("origin IN ('table', 'text', 'dimension', 'manual')", name="origin"),
+        CheckConstraint(
+            "origin IN ('table', 'text', 'dimension', 'manual', 'paste')", name="origin"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -2067,7 +2070,8 @@ class MemberListLine(Base):
     is_punched: Mapped[bool | None] = mapped_column(Boolean)
     # 근거(도면 파일·규칙·위치). 사람이 넣은 줄은 NULL
     basis: Mapped[str | None] = mapped_column(String(200))
-    # 출처: table = 도면의 표, text = 글자, dimension = 치수, manual = 사람이 넣음
+    # 출처: table = 도면의 표, text = 글자, dimension = 치수(이 셋이 자동), manual = 사람이 넣음,
+    # paste = 사람이 표에서 복사해 붙여 넣음
     origin: Mapped[str] = mapped_column(String(16), server_default="manual")
     # 초안에서 나온 줄을 사람이 고쳤는가(사람이 넣은 줄은 false)
     is_edited: Mapped[bool] = mapped_column(Boolean, server_default="false")
