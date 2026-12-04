@@ -12,6 +12,7 @@
   종류를 모르는 규격은 빼고 알림.
 """
 
+import importlib
 import io
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -132,6 +133,23 @@ def test_qte01_member_rules_read_both_drawing_styles(style: str, origin: str) ->
     found = rules.member_lines(getattr(site_cad, style)())
     assert sorted(map(_key, found)) == sorted(map(_key, site_cad.expected_members()))
     assert {line["origin"] for line in found} == {origin}
+
+
+@pytest.mark.parametrize(
+    ("text", "shape"),
+    [
+        ("SQ100*50*2.3T(POSMAC)", "square_tube"),
+        ("sq 100x100x3.2t", "square_tube"),
+        ("ㅁ-100x100x2.3T", "square_tube"),
+        ("C100*50*20*2.3T", "c_channel"),
+        ("90x90x4.0t", ""),
+    ],
+)
+def test_qte01_member_rules_read_square_tube_marks(text: str, shape: str) -> None:
+    """QTE-01 (r6): "SQ" 표기도 각관으로 읽는다. 머리글이 없는 규격은 종류를 모르는 그대로다."""
+    package = rules.__name__.rsplit(".", 1)[0]
+    parsed = importlib.import_module(f"{package}.member_rules").parse_spec(text)
+    assert parsed is not None and parsed.shape == shape
 
 
 def test_qte01_member_rules_inline_text_total_and_unknown_shape() -> None:

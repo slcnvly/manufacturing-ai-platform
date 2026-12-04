@@ -25,6 +25,8 @@ EXIT_READ_FAILED = 2
 EXIT_OTHER = 3
 EXIT_MEMORY = 4
 EXIT_START = 5
+# 모형 공간에 도형이 하나도 없다(DWG 변환이 빈 DXF를 낸 경우가 있었다: 2026-12-02 진단)
+EXIT_EMPTY_DRAWING = 7
 
 MAX_TEXTS = 200_000
 EVIDENCE_LIMIT = 5
@@ -546,6 +548,8 @@ def run(
         return EXIT_READ_FAILED
     try:
         stats = summarize(doc)
+        if not stats["entity_counts"]:
+            return EXIT_EMPTY_DRAWING
         if stats["extents"] is None:
             warnings.append(EXTENTS_UNKNOWN_WARNING)
         texts, dims = collect_texts(doc)

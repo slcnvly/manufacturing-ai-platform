@@ -25,7 +25,7 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from app import cad_vision, qte_site_draft
-from app.cad_extract import EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
+from app.cad_extract import EXIT_EMPTY_DRAWING, EXIT_MEMORY, EXIT_READ_FAILED, EXIT_START
 from app.cad_pdf import EXIT_TOO_MANY_PAGES
 from app.company import drawing_spec, drawing_table_labels, with_cad_limits
 from app.config import Settings
@@ -247,6 +247,15 @@ def _extract_error(
         )
     if result.returncode == EXIT_READ_FAILED:
         return JobFailed("read_failed", "DXF를 읽지 못했습니다.")
+    if result.returncode == EXIT_EMPTY_DRAWING:
+        if file_format == "dwg":
+            # 변환기는 성공으로 끝났지만 DXF가 비어 있다 → 변환 실패로 본다
+            return JobFailed(
+                "convert_empty",
+                "DWG를 DXF로 바꾼 결과에 도형이 하나도 없어 변환 실패로 처리했습니다. "
+                "CAD에서 다른 DWG 버전으로 다시 저장하거나 DXF로 내보내 올려 주세요.",
+            )
+        return JobFailed("drawing_empty", "도면에 도형이 하나도 없습니다.")
     if result.returncode != 0:
         return JobFailed("extract_failed", "도면 추출에 실패했습니다.")
     return None

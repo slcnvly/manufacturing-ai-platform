@@ -40,6 +40,7 @@ import type {
   SiteQuote,
   SiteQuoteLine,
   SiteWorkOrder,
+  SiteWorkOrders,
 } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
@@ -313,6 +314,8 @@ interface EditLine {
   is_punched: boolean | null
   // 새로 넣는 줄을 어떻게 넣었는가(이미 있던 줄에는 쓰지 않는다)
   entered_by: 'manual' | 'paste'
+  // 사람이 고른 견적 규격. null이면 기본값(거래처 대응표 → 도면 규격)
+  quote_spec_code: string | null
 }
 
 interface PastedRow {
@@ -395,6 +398,7 @@ function toEdit(line: MemberLine): EditLine {
     length_mm: Number(line.length_mm),
     quantity: Number(line.quantity),
     is_punched: line.is_punched,
+    quote_spec_code: line.quote_spec_saved ? line.quote_spec_code : null,
   }
 }
 
@@ -405,7 +409,8 @@ function changed(edit: EditLine, original: MemberLine | undefined): boolean {
     edit.name !== original.name ||
     edit.spec_code !== original.spec_code ||
     edit.length_mm !== Number(original.length_mm) ||
-    edit.quantity !== Number(original.quantity)
+    edit.quantity !== Number(original.quantity) ||
+    edit.quote_spec_code !== (original.quote_spec_saved ? original.quote_spec_code : null)
   )
 }
 
@@ -445,6 +450,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
             quantity: String(r.quantity ?? ''),
             is_punched: r.is_punched,
             entered_by: r.entered_by,
+            quote_spec_code: r.quote_spec_code,
           })),
         },
       }),
@@ -480,6 +486,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     quantity: null,
     is_punched: null,
     entered_by: 'manual',
+    quote_spec_code: null,
   }
   const addPasted = (pasted: PastedRow[]) => {
     const codes = new Map((specs.data?.items ?? []).map((s) => [specKey(s.spec_code), s.spec_code]))
@@ -550,12 +557,37 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
         ),
     },
     {
-      title: '견적 규격(대응표)',
+      title: '견적 규격',
       key: 'quote_spec',
+      width: 240,
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
-        if (!source || source.spec_code !== r.spec_code) return <Typography.Text type="secondary">저장하면 표시</Typography.Text>
-        return source.mapping_applied ? <Tag color="blue">{source.quote_spec_code}</Tag> : '그대로'
+        // 기본값: 이 거래처의 대응표 값(대응표에 없으면 도면 규격). 도면 규격을 바꾼 줄은 저장해야 기본값이 다시 정해진다
+        const fallback = source && source.spec_code === r.spec_code ? source.quote_spec_default : r.spec_code
+        const shown = r.quote_spec_code ?? fallback
+        const hint = r.quote_spec_code === null ? (source?.mapping_applied && source.spec_code === r.spec_code ? '대응표' : '기본') : '고름'
+        if (!editable) {
+          return (
+            <Flex gap={4} align="center">
+              {shown}
+              {source?.mapping_applied && <Tag color="blue">대응표</Tag>}
+            </Flex>
+          )
+        }
+        return (
+          <Flex gap={4} align="center">
+            <Select
+              size="small"
+              style={{ width: 170 }}
+              showSearch
+              aria-label="견적 규격"
+              value={shown}
+              options={specOptions}
+              onChange={(v: string) => set(r.key, { quote_spec_code: v === fallback ? null : v })}
+            />
+            <Tag color={hint === '고름' ? 'gold' : hint === '대응표' ? 'blue' : 'default'}>{hint}</Tag>
+          </Flex>
+        )
       },
     },
     {
@@ -1111,12 +1143,12 @@ function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: Site
   const [shipDate, setShipDate] = useState<Dayjs | null>(null)
   const orders = useQuery({
     queryKey: [...SITE_KEY, site.id, 'work-orders'],
-    queryFn: () => apiFetch<{ items: SiteWorkOrder[] }>(`/prc/sites/${site.id}/work-orders`),
+    queryFn: () => apiFetch<SiteWorkOrders>(`/prc/sites/${site.id}/work-orders`),
     enabled: canRead,
   })
   const make = useMutation({
     mutationFn: () =>
-      apiFetch<{ items: SiteWorkOrder[] }>(`/prc/site-quotes/${finalQuote?.id}/work-orders`, {
+      apiFetch<SiteWorkOrders>(`/prc/site-quotes/${finalQuote?.id}/work-orders`, {
         method: 'POST',
         body: { order_confirmed_at: dayjs().toISOString(), planned_ship_date: shipDate ? shipDate.format('YYYY-MM-DD') : null },
       }),
@@ -1157,6 +1189,14 @@ function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: Site
             </Button>
             {!finalQuote && <Typography.Text type="secondary">먼저 견적 한 판을 최종으로 표시해 주세요.</Typography.Text>}
           </Flex>
+        )}
+        {orders.data?.quote_revised && (
+          <Alert
+            type="warning"
+            showIcon
+            title="견적이 개정됨, 작업지시 다시 만들기 필요"
+            description={`이 작업지시는 견적 ${orders.data.made_from_revision}판으로 만들었고, 지금 최종 견적은 ${orders.data.final_revision}판입니다. 작업지시는 자동으로 바뀌지 않습니다.`}
+          />
         )}
         {make.isError && <Alert type="error" showIcon title={errorMessage(make.error)} />}
         {orders.isError && <Alert type="error" showIcon title={errorMessage(orders.error)} />}

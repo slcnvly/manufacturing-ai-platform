@@ -10,6 +10,7 @@
 - 금액이 없는 자료다. 감사 로그에는 건수만 남긴다. 지우는 기능은 없다.
 """
 
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -138,11 +139,42 @@ def _site(db: Session, settings: Settings, site_id: int) -> Site:
     return row
 
 
+class SiteWorkOrdersOut(BaseModel):
+    items: list[SiteWorkOrderOut]
+    # 작업지시를 만든 견적의 판과 지금 최종인 판. 다르면 견적이 개정된 것이다
+    # (자동으로 다시 만들지 않는다)
+    made_from_revision: int | None
+    final_revision: int | None
+    quote_revised: bool
+
+
+QUOTE_REVISION = re.compile(r"-(\d+)판$")
+
+
+def _site_work_orders(db: Session, site: Site) -> SiteWorkOrdersOut:
+    items = _work_orders(db, site)
+    made = None
+    if items:
+        order = db.get(ProductionOrder, items[0].id)
+        assert order is not None
+        found = QUOTE_REVISION.search(order.quote_no or "")
+        made = int(found.group(1)) if found else None
+    final = db.scalar(
+        select(SiteQuote.revision).where(SiteQuote.site_id == site.id, SiteQuote.is_final.is_(True))
+    )
+    return SiteWorkOrdersOut(
+        items=items,
+        made_from_revision=made,
+        final_revision=final,
+        quote_revised=bool(items) and made is not None and final is not None and made != final,
+    )
+
+
 @router.get("/prc/sites/{site_id}/work-orders")
 def list_site_work_orders(
     site_id: int, current: PrcRead, db: Db, settings: AppSettings
-) -> dict[str, list[SiteWorkOrderOut]]:
-    return {"items": _work_orders(db, _site(db, settings, site_id))}
+) -> SiteWorkOrdersOut:
+    return _site_work_orders(db, _site(db, settings, site_id))
 
 
 @router.post("/prc/site-quotes/{quote_id}/work-orders", status_code=status.HTTP_201_CREATED)
@@ -153,7 +185,7 @@ def create_site_work_orders(
     current: PrcWrite,
     db: Db,
     settings: AppSettings,
-) -> dict[str, list[SiteWorkOrderOut]]:
+) -> SiteWorkOrdersOut:
     """최종 견적의 부재 목록으로 작업지시 건(구역 × 규격)과 줄을 만든다."""
     _engine(settings)
     quote = db.get(SiteQuote, quote_id)
@@ -182,7 +214,9 @@ def create_site_work_orders(
     groups: dict[tuple[str | None, int], list[MemberListLine]] = {}
     specs: dict[int, MemberSpec] = {}
     for line, drawing in rows:
-        target, _ = quote_spec_for(db, settings.data_kind, drawing, site.customer_id)
+        # 줄에 저장한 견적 규격(확정할 때 채운다)을 쓰고, 없으면 거래처 대응표로 찾는다
+        stored = db.get(MemberSpec, line.quote_spec_id) if line.quote_spec_id else None
+        target = stored or quote_spec_for(db, settings.data_kind, drawing, site.customer_id)[0]
         specs[target.id] = target
         groups.setdefault((line.zone, target.id), []).append(line)
     for seq, ((zone, spec_id), lines) in enumerate(groups.items(), start=1):
@@ -229,7 +263,7 @@ def create_site_work_orders(
         },
     )
     db.commit()
-    return {"items": _work_orders(db, site)}
+    return _site_work_orders(db, site)
 
 
 class WorkOrderLinePatch(BaseModel):

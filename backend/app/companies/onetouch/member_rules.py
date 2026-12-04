@@ -1,4 +1,4 @@
-"""현장 도면(DXF) → 부재 줄. 규칙 r5 (이 회사 전용, QTE-01).
+"""현장 도면(DXF) → 부재 줄. 규칙 r6 (이 회사 전용, QTE-01).
 
 추출 자식 프로세스(app.cad_extract)가 회사 규칙 모듈을 거쳐 부른다(DB·설정을 읽지 않는다).
 레이어 이름을 쓰지 않는다. 규칙은 저장소 밖에서 실제 도면으로 다듬은 것을 그대로 옮긴 것이고,
@@ -21,7 +21,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-MEMBER_RULE_VERSION = "r5"
+# r5 = 저장소 밖에서 다듬어 확인 측정까지 한 규칙. r6 = r5 + "SQ" 표기를 각관으로 읽기(2026-12-03).
+# r6의 실제 도면 숫자는 "참고(확인용 사용 후)"다(docs/onetouch/measurement-protocol.md 9.7절).
+MEMBER_RULE_VERSION = "r6"
 LEN_MIN, LEN_MAX = 300, 13000
 BLOCK_DEPTH = 3
 
@@ -116,7 +118,8 @@ def parse_spec(text: str) -> Spec | None:
         return None
     prefix, h, b, lip, t = m.groups()
     before = compact[: m.start(2)]
-    if prefix in ("ㅁ", "□", "각관") or "각관" in before or "ㅁ" in before or "□" in before:
+    square = ("각관", "ㅁ", "□", "SQ")  # r6: "SQ100*50*2.3T"도 각관으로 읽는다
+    if prefix in ("ㅁ", "□", "각관") or any(mark in before.upper() for mark in square):
         shape = "square_tube"
     elif prefix in ("C", "c") or "C형강" in before or "C-" in before:
         shape = "c_channel"
