@@ -104,6 +104,29 @@ export interface MemberSpec {
   is_active: boolean
 }
 
+// 현장의 작업지시 건(구역 × 규격)과 줄 — GET /prc/sites/{id}/work-orders
+export interface SiteWorkOrder {
+  id: number
+  order_no: string
+  work_order_seq: number
+  zone: string | null
+  spec_code: string | null
+  product_name: string
+  planned_quantity: string | null
+  due_date: string | null
+  planned_ship_date: string | null
+  work_order_no: string | null
+  lines: {
+    id: number
+    line_no: number
+    name: string
+    length_mm: string
+    quantity: string
+    bundle_no: string | null
+    is_produced: boolean
+  }[]
+}
+
 export interface SpecMapping {
   id: number
   customer_code: string | null

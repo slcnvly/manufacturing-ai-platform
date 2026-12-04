@@ -312,6 +312,8 @@ class SalesOrder(Base):
     remarks: Mapped[str | None] = mapped_column(String(500))
     batch_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("order_import_batches.id"))
     source_row_number: Mapped[int] = mapped_column(Integer)
+    # 이 수주가 어느 현장의 것인지(현장 단위 구조를 쓰는 회사만. 다른 회사는 NULL)
+    site_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sites.id"))
     data_source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -1432,7 +1434,14 @@ class ProductionOrder(Base):
         ),
         UniqueConstraint("order_no", "work_order_seq"),
         Index("ix_production_orders_customer_id", "customer_id"),
+        Index("ix_production_orders_site_id", "site_id"),
     )
+
+    # 현장 단위 구조를 쓰는 회사: 작업지시 한 건 = 현장의 구역 × 규격(다른 회사는 모두 NULL)
+    site_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sites.id"))
+    zone: Mapped[str | None] = mapped_column(String(50))
+    spec_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    planned_ship_date: Mapped[date | None] = mapped_column(Date)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
     order_no: Mapped[str] = mapped_column(String(50))
@@ -1885,6 +1894,48 @@ class WorkCondition(Base):
 # 현장 한 곳의 도면에서 부재를 세어 중량 × kg당 단가로 견적하는 회사가 쓴다(회사 프로필의
 # weight_quote_module). 쓰지 않는 회사의 DB에는 빈 표로만 있다. 금액·단가 열은
 # permissions.can_view_prices 역할에만 보인다.
+
+
+class WorkOrderLine(Base):
+    """작업지시의 부재 줄: 이름(기호), 길이, 수량, 다발 번호, 만들었는지.
+
+    작업지시 한 건(production_orders)은 현장의 구역 × 규격이고, 그 안의 줄이 여기에 있다.
+    확정한 부재 목록의 줄에서 만들어진다.
+    """
+
+    __tablename__ = "work_order_lines"
+    __table_args__ = (
+        UniqueConstraint("production_order_id", "line_no"),
+        CheckConstraint("length_mm > 0 AND quantity > 0", name="positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    length_mm: Mapped[Decimal] = mapped_column(Numeric)
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    bundle_no: Mapped[str | None] = mapped_column(String(50))
+    is_produced: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class ShipmentLine(Base):
+    """출하(송장)의 줄: 이름, 규격, 길이, 수량, 다발 번호."""
+
+    __tablename__ = "shipment_lines"
+    __table_args__ = (
+        UniqueConstraint("shipment_id", "line_no"),
+        CheckConstraint("length_mm > 0 AND quantity > 0", name="positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    shipment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shipments.id"))
+    line_no: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    spec_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("member_specs.id"))
+    length_mm: Mapped[Decimal] = mapped_column(Numeric)
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    bundle_no: Mapped[str | None] = mapped_column(String(50))
 
 
 class Site(Base):
