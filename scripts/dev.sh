@@ -178,8 +178,15 @@ test_stack_up() {
   docker compose exec -T backend-e2e python -m simulator.eto >/dev/null
   docker compose exec -T backend-e2e python -m simulator.orders seed-master >/dev/null
   ensure_test_accounts "$password" backend-e2e
-  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
-    python -m simulator.quote_flow | sed 's/^/  [가상 견적 흐름] /'
+  # 가상 도면 → 견적 흐름. 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
+  local flow_out flow_code=0
+  flow_out="$(docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
+    python -m simulator.quote_flow 2>/dev/null)" || flow_code=$?
+  if [ "$flow_code" -ne 0 ] && [ "$flow_code" -ne 3 ]; then
+    echo "가상 견적 흐름을 만들지 못했습니다(종료 코드 ${flow_code})." >&2
+    return 1
+  fi
+  [ -z "$flow_out" ] || printf '%s\n' "$flow_out" | sed 's/^/  [가상 견적 흐름] /'
   # 가상 현장 → 현장 도면 → 부재 목록 초안. 현장 단위 견적 구조가 없는 회사(종료 코드 3)는 건너뛴다.
   local site_code=0
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend-e2e \
@@ -188,8 +195,14 @@ test_stack_up() {
     echo "가상 현장 흐름을 만들지 못했습니다(종료 코드 ${site_code})." >&2
     return 1
   fi
-  # 견적 ML분석 화면용 모델(가상 데이터로 학습, 고정 시드. 모델 파일은 커밋하지 않는다)
-  docker compose exec -T backend-e2e python -m simulator.qte_ml train >/dev/null
+  # 견적 ML분석 화면용 모델(가상 데이터로 학습, 고정 시드. 모델 파일은 커밋하지 않는다).
+  # 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
+  local ml_code=0
+  docker compose exec -T backend-e2e python -m simulator.qte_ml train >/dev/null 2>&1 || ml_code=$?
+  if [ "$ml_code" -ne 0 ] && [ "$ml_code" -ne 3 ]; then
+    echo "견적 ML분석용 모델을 만들지 못했습니다(종료 코드 ${ml_code})." >&2
+    return 1
+  fi
   for _ in $(seq 1 60); do
     if docker compose exec -T frontend-e2e node -e \
       "fetch('http://127.0.0.1:5173/').then(()=>process.exit(0)).catch(()=>process.exit(1))" \
@@ -222,9 +235,14 @@ e2e() {
     --out ".synthetic/e2e/${run_id}/a" --key-prefix "EA${run_id}-" >/dev/null
   docker compose exec -T backend-e2e python -m simulator.orders write-files \
     --out ".synthetic/e2e/${run_id}/b" --key-prefix "EB${run_id}-" >/dev/null
-  # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다
+  # 가상 도면 파일(DXF·PDF): PDF 업로드 화면 확인에 쓴다. 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
+  local cad_code=0
   docker compose exec -T backend-e2e python -m simulator.cad write \
-    --out ".synthetic/e2e/${run_id}/cad" >/dev/null
+    --out ".synthetic/e2e/${run_id}/cad" >/dev/null 2>&1 || cad_code=$?
+  if [ "$cad_code" -ne 0 ] && [ "$cad_code" -ne 3 ]; then
+    echo "가상 도면 파일을 만들지 못했습니다(종료 코드 ${cad_code})." >&2
+    return 1
+  fi
   # 가상 현장 도면(현장 도면 올리기 화면 확인용). 이 생성기가 없는 회사(종료 코드 3)는 건너뛴다.
   local site_cad_code=0
   docker compose exec -T backend-e2e python -m simulator.site_cad write \
