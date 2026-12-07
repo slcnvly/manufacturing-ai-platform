@@ -77,21 +77,24 @@ export function SalesOrdersPage() {
           />
           <Input
             allowClear
+            prefix="거래처"
             placeholder="거래처코드"
-            style={{ width: 160 }}
+            style={{ width: 200 }}
             value={filters.customerCode}
             onChange={(e) => update({ customerCode: e.target.value })}
           />
           <Input
             allowClear
+            prefix="품목"
             placeholder="품목코드"
-            style={{ width: 160 }}
+            style={{ width: 200 }}
             value={filters.itemCode}
             onChange={(e) => update({ itemCode: e.target.value })}
           />
           <InputNumber<number>
+            prefix="올린 묶음"
             placeholder="업로드 배치 번호"
-            style={{ width: 170 }}
+            style={{ width: 230 }}
             min={1}
             precision={0}
             value={filters.batchId}

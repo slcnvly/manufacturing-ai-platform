@@ -52,7 +52,7 @@ export function SystemSettingsPage() {
     {
       title: '바꾼 사람·시각',
       render: (_, r) =>
-        r.updated_at === null ? '-' : `${r.updated_by ?? '-'} · ${new Date(r.updated_at).toLocaleString('ko-KR', { hour12: false })}`,
+        r.updated_at === null ? '-' : `${r.updated_by ?? '-'} · ${new Date(r.updated_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}`,
     },
     ...(canWrite
       ? [

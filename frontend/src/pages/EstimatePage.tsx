@@ -14,6 +14,7 @@ import {
   Descriptions,
   Empty,
   Flex,
+  Image,
   Input,
   InputNumber,
   Popconfirm,
@@ -155,6 +156,7 @@ const ACTION: Record<string, string> = {
 }
 // 인쇄(PDF로 저장)할 때는 견적서 본문만 남긴다
 const PRINT_STYLE = `
+.estimate-number input { text-align: right; }
 @media print {
   .ant-layout-sider, .ant-layout-header, .estimate-no-print { display: none !important; }
   .estimate-print { width: 100% !important; max-width: 100% !important; flex: 0 0 100% !important; }
@@ -317,7 +319,9 @@ function DrawingPreview({ file }: { file: SourceOption }) {
   return (
     <Flex vertical gap={4}>
       <Typography.Text type="secondary">{file.label}</Typography.Text>
-      {url && <img src={url} alt={`도면 미리보기 ${file.label}`} style={{ width: '100%', border: '1px solid #f0f0f0' }} />}
+      {/* 작은 그림은 선이 가늘어 잘 안 보인다. 누르면 크게 본다 */}
+      {url && <Image src={url} alt={`도면 미리보기 ${file.label}`} width="100%" style={{ border: '1px solid #f0f0f0', background: '#fff' }} />}
+      {url && <Typography.Text type="secondary">그림을 누르면 크게 봅니다.</Typography.Text>}
       {failed && <Typography.Text type="secondary">미리보기를 만들 수 없는 도면입니다.</Typography.Text>}
     </Flex>
   )
@@ -475,7 +479,8 @@ export function EstimatePage() {
         title: column.unit ? `${column.label}(${column.unit})` : column.label,
         key: column.field,
         align: numeric ? 'right' : 'left',
-        width: column.field === 'name' ? 150 : undefined,
+        // 이름 칸은 넓게(품명이 잘리지 않게), 단위 칸은 좁게. 나머지는 남는 폭을 나눠 쓴다
+        width: column.field === 'name' ? '28%' : column.field === 'unit' ? 70 : undefined,
         render: (_, line) => {
           if (column.derived) {
             const value = column.field === 'amount' ? line.amount : line.derived[column.field]
@@ -515,7 +520,7 @@ export function EstimatePage() {
         }
       >
         {layout.hint && <Typography.Paragraph type="secondary">{layout.hint}</Typography.Paragraph>}
-        <Table<Line> size="small" rowKey="line_key" pagination={false} columns={columns} dataSource={section.lines} locale={{ emptyText: '줄이 없습니다.' }} scroll={{ x: 'max-content' }} />
+        <Table<Line> size="small" rowKey="line_key" pagination={false} columns={columns} dataSource={section.lines} locale={{ emptyText: '줄이 없습니다.' }} tableLayout="fixed" />
       </Card>
     )
   })

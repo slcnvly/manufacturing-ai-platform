@@ -102,7 +102,7 @@ export function ClaimsPage() {
   })
 
   const columns: TableColumnsType<ClaimRecord> = [
-    { title: '클레임 번호', dataIndex: 'claim_no' },
+    { title: '클레임 번호', dataIndex: 'claim_no', fixed: 'left' },
     { title: '접수일', dataIndex: 'received_on' },
     { title: '고객사', dataIndex: 'customer_name' },
     { title: '제품 LOT', dataIndex: 'product_lot_no' },
@@ -117,6 +117,7 @@ export function ClaimsPage() {
       ? [
           {
             title: '',
+            fixed: 'right' as const,
             render: (_: unknown, r: ClaimRecord) => (
               <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
                 수정

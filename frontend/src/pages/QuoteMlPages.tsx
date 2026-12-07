@@ -46,7 +46,7 @@ function ModelCard({ model }: { model: MlModelInfo }) {
         <Statistic title="±5% 안에 든 비율(검증)" value={model.within_5_percent === null ? '값 없음' : `${model.within_5_percent}%`} />
         <Statistic title="학습 건수" value={model.rows_train ?? 0} suffix="건" />
         <Statistic title="검증 건수" value={model.rows_valid ?? 0} suffix="건" />
-        <Statistic title="학습 시각" value={model.trained_at ? new Date(model.trained_at).toLocaleString('ko-KR', { hour12: false }) : '-'} />
+        <Statistic title="학습 시각" value={model.trained_at ? new Date(model.trained_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) : '-'} />
       </Flex>
       <Typography.Paragraph type="secondary" style={{ margin: '8px 0 0' }}>
         학습 데이터: {model.source ?? '-'}. 학습·검증은 고정 시드로 8:2로 나눕니다. 평균 오차율 = 검증 건의 |예측 − 정답| ÷ 정답의 평균.

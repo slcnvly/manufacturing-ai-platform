@@ -66,7 +66,7 @@ const OUTLIER_COLUMNS: TableColumnsType<WorkConditionOutlier> = [
   { title: '수주번호 / 설비 작업 번호', dataIndex: 'reference' },
   { title: '실제 값', dataIndex: 'actual', align: 'right' },
   { title: '표준 대비', align: 'right', render: (_, r) => signed(r.deviation_percent) },
-  { title: '끝난 시각', render: (_, r) => (r.ended_at === null ? '-' : new Date(r.ended_at).toLocaleString('ko-KR', { hour12: false })) },
+  { title: '끝난 시각', render: (_, r) => (r.ended_at === null ? '-' : new Date(r.ended_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })) },
 ]
 
 export function WorkConditionsPage() {

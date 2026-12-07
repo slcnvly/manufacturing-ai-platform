@@ -167,7 +167,7 @@ export function QualityStatusPage() {
               dataSource={data.recent_fails}
               locale={{ emptyText: '불합격 기록이 없습니다.' }}
               columns={[
-                { title: '검사 시각', render: (_, r) => new Date(r.inspected_at).toLocaleString('ko-KR', { hour12: false }) },
+                { title: '검사 시각', render: (_, r) => new Date(r.inspected_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) },
                 { title: '검사', dataIndex: 'inspection_name' },
                 { title: '대상 번호', dataIndex: 'target_no' },
                 { title: '내용', render: (_, r) => r.details ?? '-' },

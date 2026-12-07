@@ -95,7 +95,7 @@ export function ReceiptsPage() {
   })
 
   const columns: TableColumnsType<MaterialLot> = [
-    { title: '원자재 LOT', dataIndex: 'lot_no' },
+    { title: '원자재 LOT', dataIndex: 'lot_no', fixed: 'left' },
     { title: '입고일', dataIndex: 'received_on' },
     { title: '공급처', dataIndex: 'supplier_name' },
     { title: '재질', dataIndex: 'material_grade' },
@@ -119,6 +119,7 @@ export function ReceiptsPage() {
       ? [
           {
             title: '',
+            fixed: 'right' as const,
             render: (_: unknown, r: MaterialLot) => (
               <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
                 수정

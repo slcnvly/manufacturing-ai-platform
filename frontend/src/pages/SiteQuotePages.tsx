@@ -117,6 +117,24 @@ function SitePicker({ state, extra }: { state: ReturnType<typeof useSite>; extra
         {extra}
       </Flex>
       {sites.isError && <Alert type="error" showIcon title={errorMessage(sites.error)} />}
+      {/* 현장을 고르기 전에는 현장 목록을 보여 준다(줄을 누르면 그 현장으로) */}
+      {!site && (sites.data?.items.length ?? 0) > 0 && (
+        <Table<Site>
+          style={{ marginTop: 12 }}
+          size="small"
+          rowKey="id"
+          aria-label="현장 목록"
+          dataSource={sites.data?.items}
+          pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
+          onRow={(row) => ({ onClick: () => select(row.id), style: { cursor: 'pointer' } })}
+          columns={[
+            { title: '현장번호', dataIndex: 'site_no', width: 140 },
+            { title: '거래처', dataIndex: 'customer_name' },
+            { title: '현장', dataIndex: 'name' },
+            { title: '처음 받은 날', dataIndex: 'first_seen_on', width: 130 },
+          ]}
+        />
+      )}
     </Card>
   )
 }

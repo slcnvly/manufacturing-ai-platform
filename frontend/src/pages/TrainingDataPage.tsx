@@ -17,7 +17,7 @@ function saveFile(blob: Blob, name: string): void {
 }
 
 function when(value: string | null): string {
-  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 const HISTORY_COLUMNS: TableColumnsType<TrainingExportRecord> = [

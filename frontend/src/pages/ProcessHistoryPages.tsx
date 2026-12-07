@@ -22,7 +22,7 @@ const MATCHED: Record<ProcessHistory['matched_by'], () => string> = {
 const STATE = { not_started: '시작 전', in_progress: '진행 중', completed: '완료' } as const
 
 function dateTime(value: string | null): string {
-  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function span(seconds: number | null): string {
