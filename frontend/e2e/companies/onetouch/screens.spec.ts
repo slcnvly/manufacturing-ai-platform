@@ -7,6 +7,7 @@ import {
   FIXTURES,
   choose,
   dialog,
+  estimateFlow,
   expect,
   field,
   fill,
@@ -255,7 +256,7 @@ test.describe('관리자', () => {
   })
 
   test('11 현장 견적 — 단가 출처(협의·일반·직접 입력), 차감 줄, 판·최종 표시', async ({ page }) => {
-    await open(page, '/qte-03', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '현장 견적', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('저장한 견적이 없습니다.')).toBeVisible()
     const card = page.locator('.ant-card').filter({ hasText: '새 견적 만들기' })
@@ -307,12 +308,30 @@ test.describe('관리자', () => {
   })
 })
 
+test.describe('관리자 — 견적 작성', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('11b 견적 작성 — 추정·없음 표시, 값 넣기, 추정 한꺼번에 확인, 확정, 새 판', async ({ page }) => {
+    // 가상 현장의 부재 목록에서 시작한다
+    await estimateFlow(page, SEED_SITE, '11b')
+    // 이 회사 견적서의 순서: 부재 줄 → 볼트 → 운반비 → 합계
+    for (const title of ['부재', '볼트', '운반비']) {
+      await expect(page.locator('.ant-card-head-title').filter({ hasText: new RegExp(`^${title}$`) })).toBeVisible()
+    }
+    const summary = page.getByLabel('합계 표')
+    for (const label of ['부재 계', '볼트', '운반비', '합계(부가세 별도)']) {
+      await expect(summary.getByRole('cell', { name: label, exact: true })).toBeVisible()
+    }
+    await expect(page.getByRole('columnheader', { name: 'kg 단가(원)' })).toBeVisible()
+  })
+})
+
 test.describe('관리자 — 기준정보', () => {
   test.use({ storageState: stateOf('admin') })
 
   test('13 기준정보 — 규격·단중, kg 단가 엑셀 올리기(미리보기 → 확정), 거래처별 대응표', async ({ page, watch }) => {
     watch.allow(409)
-    await open(page, '/qte-03', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '현장 견적', false)
     const card = page.locator('.ant-card').filter({ hasText: '기준정보 (규격 · 단가 · 거래처별 대응표)' })
     // 규격: 단중 없이 등록하면 "단중 없음", 단중을 넣어 저장하면 사라진다
     const code = `E2E-${ctx.runId}`
@@ -367,7 +386,7 @@ test.describe('조회 역할', () => {
   test.use({ storageState: stateOf('viewer') })
 
   test('12 현장 견적 — 금액 권한이 없으면 중량까지만 보인다', async ({ page }) => {
-    await open(page, '/qte-03', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '현장 견적', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('금액은 금액 권한이 있는 역할에만 보입니다.')).toBeVisible()
     await expect(row(page, '1판')).toContainText('권한 없음')

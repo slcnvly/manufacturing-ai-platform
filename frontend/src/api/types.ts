@@ -27,6 +27,9 @@ export interface Me {
   many_lots: boolean
   // 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
   site_quotes: boolean
+  // 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
+  estimates: boolean
+  can_view_prices: boolean
   // 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
   closed_features: Partial<Record<string, string>>
 }

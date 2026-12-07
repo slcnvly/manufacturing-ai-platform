@@ -7,6 +7,7 @@ import {
   choose,
   clearDate,
   dialog,
+  estimateFlow,
   expect,
   field,
   fill,
@@ -540,7 +541,7 @@ test.describe('관리자', () => {
     await expect(row(accuracy, 'VQ-R-02').first()).toContainText('비교함')
 
     // 작업량 기준 탭: 건별 작업량이 "쓰지 않음" 후보 줄로 들어와 있다
-    await page.goto('/qte-03')
+    await page.goto('/qte-03?view=rule')
     await page.getByRole('tab', { name: '작업량 기준' }).click()
     await expect(row(page, '연마').first()).toContainText('쓰지 않음')
   })
@@ -665,7 +666,7 @@ test.describe('관리자', () => {
     await expect(page.getByText('검토할 도면을 고르세요').first()).toBeVisible()
     await page.goto('/qte-04')
     await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
-    await page.goto('/qte-03')
+    await page.goto('/qte-03?view=rule')
     await expect(page.getByText('도면을 고르세요').first()).toBeVisible()
   })
 
@@ -752,6 +753,18 @@ test.describe('관리자', () => {
     for (const label of ['본체', '원재료비', '제작비', '제어반', '운반·설치', '일반관리비 10%', '기업이윤 5%', '합계(1대)']) {
       await expect(quote.getByRole('cell', { name: label, exact: true }).first()).toBeVisible()
     }
+  })
+
+  test('29b 견적 작성 — 추정·없음 표시, 값 넣기, 추정 한꺼번에 확인, 확정, 새 판', async ({ page }) => {
+    // 가상 견적 흐름의 첫 도면 BOM에서 시작한다
+    await estimateFlow(page, `${FLOW.drawingNo}_vessel.dxf`, '29b')
+    // 이 회사 견적서의 순서: 합계 표(본체 → 운반·설치 → 관리비 → 이윤 → 합계)가 앞, 명세가 뒤
+    const summary = page.getByLabel('합계 표')
+    for (const label of ['원재료비', '제작비', '제어반', '본체 계', '운반·설치', '일반관리비', '기업이윤', '합계(부가세 별도)']) {
+      await expect(summary.getByRole('cell', { name: label, exact: true })).toBeVisible()
+    }
+    await expect(page.locator('.ant-card-head-title').filter({ hasText: /^제작비$/ })).toBeVisible()
+    await expect(page.getByAltText(/도면 미리보기/).first()).toBeVisible()
   })
 
   test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {

@@ -25,7 +25,7 @@ from app.company import terms as company_terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import User, UserSession
-from app.permissions import Level, actions_for, permissions_for, role_names
+from app.permissions import Level, actions_for, can_view_prices, permissions_for, role_names
 from app.security import (
     RAW_PASSWORD_INPUT_MAX,
     PasswordPolicyError,
@@ -80,6 +80,9 @@ class MeResponse(BaseModel):
     import_forms: list[str]
     # 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
     site_quotes: bool
+    # 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
+    estimates: bool
+    can_view_prices: bool
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
     closed_features: dict[str, str]
 
@@ -105,6 +108,8 @@ def _me(user: User, settings: Settings) -> MeResponse:
         many_lots=profile.lots_per_work_order == "many",
         import_forms=sorted(profile.import_forms),
         site_quotes=bool(profile.weight_quote_module),
+        estimates=bool(profile.estimate_module),
+        can_view_prices=can_view_prices(user.role),
         closed_features=dict(profile.closed_features),
     )
 

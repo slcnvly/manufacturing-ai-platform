@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.estimate import ValueDraft
 from app.models import Estimate, EstimateValue
 
 if TYPE_CHECKING:
@@ -74,6 +75,21 @@ class Recommendation:
     def reason(self) -> str:
         text = f"지난 견적 {self.count}건으로 추천한 값입니다({METHOD_LABELS[self.method]})."
         return text + (" 근거 건수가 적습니다." if self.weak else "")
+
+
+NO_HISTORY = "추천할 지난 견적이 없습니다."
+
+
+def fill(
+    draft: ValueDraft, found: Recommendation | None, none_reason: str = NO_HISTORY
+) -> ValueDraft:
+    """추천이 있으면 추정(노랑)으로, 없으면 없음(빨강)으로 값을 채운다."""
+    if found is None:
+        draft.value, draft.state, draft.origin, draft.reason = None, "missing", "none", none_reason
+    else:
+        draft.value, draft.state, draft.origin = found.value, "estimated", "recommended"
+        draft.reason, draft.basis = found.reason(), found.basis()
+    return draft
 
 
 def median(values: Sequence[Decimal]) -> Decimal:

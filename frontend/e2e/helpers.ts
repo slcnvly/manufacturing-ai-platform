@@ -114,6 +114,64 @@ export const test = base.extend<{ watch: Watch }>({
 
 export { expect }
 
+// 견적 작성 화면(QTE-03)의 한 흐름: 자료 고르기 → 견적 만들기(추정·없음 표시) → 없는 값 넣기 →
+// 추정 한꺼번에 확인 → 확정 → 새 판. 단계마다 화면 그림을 E2E_OUT에 남긴다(파일 이름 = shot-단계).
+// 묶음과 칸은 회사마다 다르므로 값의 상태 표시(data-state)와 공통 단추만 본다.
+export async function estimateFlow(page: Page, sourceText: string, shot: string): Promise<void> {
+  await page.goto('/qte-03')
+  await expect(page.getByRole('tab', { name: '견적 작성' })).toHaveAttribute('aria-selected', 'true')
+  const source = page.getByLabel('견적을 시작할 자료')
+  await source.click()
+  await page.keyboard.type(sourceText)
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: sourceText }).first().click()
+  await page.getByRole('button', { name: '견적 작성 시작' }).click()
+  await expect(toast(page, /견적 ES-\d{6}-\d+을 만들었습니다\. 추정 \d+건, 없음 \d+건 포함/)).toBeVisible()
+  await expect(page).toHaveURL(/estimate=\d+/)
+  // 값이 없어도 합계가 나오고 합계 옆에 건수가 보인다. 색과 글자를 함께 쓴다
+  const summary = page.getByTestId('estimate-summary-text')
+  await expect(summary).toHaveText(/추정 \d+건, 없음 [1-9]\d*건 포함/)
+  await expect(page.getByLabel('합계 표')).toContainText('합계')
+  const missing = page.locator('.estimate-cell[data-state="missing"]')
+  const estimated = page.locator('.estimate-cell[data-state="estimated"]')
+  await expect(missing.first()).toContainText('없음')
+  await expect(estimated.first()).toContainText('추정')
+  await expect(page.getByText('가상 데이터: 가상 단가와 가상 견적 이력으로 만든 견적입니다.')).toBeVisible()
+  await expect(page.locator('button').filter({ hasText: /^확\s?정$/ })).toBeDisabled()
+  await page.screenshot({ path: join(OUT, `${shot}-1-made.png`), fullPage: true })
+  // 확인 필요 사항의 줄을 누르면 그 칸으로 가고 오른쪽에 근거가 보인다
+  await page.locator('.ant-card').filter({ hasText: /확인 필요 사항 \d+건/ }).locator('tr.ant-table-row').first().click()
+  await expect(page.locator('.ant-card').filter({ hasText: '근거' }).first()).not.toContainText('칸을 누르면 그 값의 근거가 보입니다.')
+  // 없음(빨강): 첫 칸은 "0이 맞음"으로, 나머지는 값을 넣는다. 넣을 때마다 알림이 사라진다
+  let left = await missing.count()
+  await missing.first().getByRole('button', { name: '0이 맞음' }).click()
+  await expect(missing).toHaveCount(left - 1)
+  left -= 1
+  while (left > 0) {
+    const input = missing.first().locator('input')
+    await input.fill('120000')
+    await input.press('Enter')
+    await expect(missing).toHaveCount(left - 1)
+    left -= 1
+  }
+  await expect(summary).toHaveText(/추정 \d+건, 없음 0건 포함/)
+  await page.screenshot({ path: join(OUT, `${shot}-2-filled.png`), fullPage: true })
+  // 추정(노랑)은 한꺼번에 확인한다
+  await page.getByRole('button', { name: '추천값 그대로 씀(추정 한꺼번에 확인)' }).click()
+  await expect(estimated.first()).toContainText('추정·확인')
+  // antd는 두 글자 단추에 빈칸을 넣는다("확 정"). 저장 중 표시 그림이 이름에 섞일 수 있어 글자로 찾는다
+  const confirm = page.locator('button').filter({ hasText: /^확\s?정$/ })
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ }).first()).toBeVisible()
+  await expect(page.locator('.ant-steps').first()).toContainText('확정(최종)')
+  await expect(page.getByText(/고침 · /).first()).toBeVisible()
+  await page.screenshot({ path: join(OUT, `${shot}-3-confirmed.png`), fullPage: true })
+  // 확정한 판은 고치지 않고 새 판을 만든다
+  await page.getByRole('button', { name: '새 판 만들기' }).click()
+  await expect(toast(page, '판 2을 만들었습니다.')).toBeVisible()
+  await expect(page.getByText(/ES-\d{6}-\d+ · 판 2/)).toBeVisible()
+}
+
 export function dialog(page: Page): Locator {
   // 서랍(Drawer)·달력도 dialog 역할이라, 모달 창만 고른다
   // 닫힌 모달이 DOM에 남아 있을 수 있어, 보이는 버튼이 든 모달만 고른다
