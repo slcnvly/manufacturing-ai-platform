@@ -10,6 +10,7 @@
 
 import importlib
 from collections.abc import Callable, Iterator
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -19,6 +20,8 @@ from sqlalchemy import Engine
 
 from app.company import installed_companies, load_profile
 from app.estimate import EstimateKit
+from simulator import estimate_history
+from simulator.company_modules import company_module
 from tests.conftest import company_drawing_attached
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client, override_settings
@@ -27,6 +30,7 @@ from tests.test_qte_bom import make_bom, ready_drawing
 from tests.test_qte_cost_structure import STRUCTURED, setup_structured
 from tests.test_qte_site_api import _company, _customers, _masters, _post
 from tests.test_qte_site_quote_api import _confirmed_list, _site
+from tests.test_quote_flow import ClientCaller
 
 MakeClient = Callable[[], TestClient]
 D = Decimal
@@ -294,3 +298,71 @@ def test_qte03_weight_failures(
     made = _make(client, "member_list", _confirmed_list(client, site["id"]))
     blocked = client.post(f"/qte/estimates/{made['id']}/confirm", headers=CSRF)
     assert blocked.status_code == 409
+
+
+def _history_values(code: str) -> Any:
+    module = company_module(code, "estimate_history")
+    assert module is not None
+    return module.VALUES
+
+
+def test_qte03_synthetic_history_makes_recommendations_appear(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-03: 가상 견적 이력을 만들면 다음 견적의 운반비가 없음이 아니라 추정으로 나온다.
+
+    한 번만 만들어진다(다시 돌리면 아무것도 하지 않는다).
+    """
+    client = admin_client(make_client, test_engine)
+    first, _ = _customers(client, test_engine)
+    _masters(client, first)
+    site = _site(client, first)
+    list_id = _confirmed_list(client, site["id"])
+    api = ClientCaller(client)
+    values = _history_values(_company(True))
+    today = date(2026, 10, 1)
+    assert estimate_history.run(api, values, today) == [
+        f"확정한 가상 견적 {estimate_history.DEFAULT_COUNT}건"
+    ]
+    assert "이미 있습니다" in estimate_history.run(api, values, today)[0]
+    done = client.get("/qte/estimates", params={"status": "confirmed"}).json()["items"]
+    assert len(done) == estimate_history.DEFAULT_COUNT
+    assert {row["missing_count"] for row in done} == {0}
+
+    made = _make(client, "member_list", list_id, quote_date=today.isoformat())
+    (truck,) = _lines(made, "transport")
+    price = _cell(made, truck["line_key"], "price")
+    assert (price["state"], price["origin"]) == ("estimated", "recommended")
+    assert made["missing_count"] == 0
+
+
+def test_qte03_synthetic_history_without_sources_makes_nothing(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-03 실패 경로: 견적을 시작할 자료가 없으면 가상 견적 이력을 만들지 않고 안내만 낸다."""
+    client = admin_client(make_client, test_engine)
+    api = ClientCaller(client)
+    out = estimate_history.run(api, _history_values(_company(True)), date(2026, 10, 1))
+    assert "견적을 시작할 자료가 없습니다" in out[0]
+    assert client.get("/qte/estimates").json()["items"] == []
+
+
+def test_qte03_synthetic_history_structured(
+    make_client: MakeClient, test_engine: Engine, structured: None
+) -> None:
+    """QTE-03: 견적 구조 회사의 가상 견적 이력 뒤에는 제어반·운반이 추정으로 나온다."""
+    client = admin_client(make_client, test_engine)
+    setup_structured(client, test_engine)
+    bom = make_bom(client, ready_drawing(client, test_engine))
+    code = next(
+        c
+        for c in installed_companies()
+        if load_profile(c).cost_structure == "quote_structure" and load_profile(c).estimate_module
+    )
+    today = date(2026, 10, 1)
+    out = estimate_history.run(ClientCaller(client), _history_values(code), today)
+    assert out == [f"확정한 가상 견적 {estimate_history.DEFAULT_COUNT}건"]
+    made = _make(client, "bom", bom["id"], quote_date=today.isoformat())
+    for section in ("control", "transport"):
+        states = {_cell(made, line["line_key"], "price")["state"] for line in _lines(made, section)}
+        assert states == {"estimated"}, section
