@@ -1,0 +1,265 @@
+"""견적 작성의 공통 틀 (QTE-03): 값의 상태, 줄·칸, 합계, 확인 필요 사항, 확정 조건.
+
+방침(PM 미팅 2026-12-05, 사용자 전달 2026-12-08): 값이 없어도 합계를 낸다.
+  확실(sure)      자료에서 그대로 읽었거나 사람이 넣거나 확인한 값. 표시 없음.
+  추정(estimated) 지난 자료로 추천한 값, 근거가 약하게 읽힌 값. 계산에 넣는다(노란 알림).
+  없음(missing)   추천할 근거도 없는 값. 0으로 계산에 넣는다(빨간 알림).
+합계 옆에는 늘 "추정 n건, 없음 n건 포함"을 보여 준다.
+
+회사마다 다른 것(줄과 칸, 계산식, 문구, 출처)은 회사 폴더의 견적 도구(EstimateKit)가 정한다.
+이 파일에는 회사 이름·회사별 값이 없다. 금액은 모두 원 단위 정수이고 반올림은 5 이상 올림이다.
+"""
+
+import importlib
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from dataclasses import field as default
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import TYPE_CHECKING, Any, Literal
+
+from sqlalchemy.orm import Session
+
+from app.company import profile_for
+
+if TYPE_CHECKING:
+    from app.config import Settings
+    from app.estimate_recommend import Recommender
+
+State = Literal["sure", "estimated", "missing"]
+Origin = Literal["read", "weak_read", "recommended", "default", "human", "none"]
+ValueKind = Literal["number", "money", "text", "choice"]
+
+STATE_LABELS: dict[str, str] = {"sure": "확실", "estimated": "추정", "missing": "없음"}
+ORIGIN_LABELS: dict[str, str] = {
+    "read": "자료에서 읽음",
+    "weak_read": "근거가 약하게 읽힘",
+    "recommended": "지난 견적으로 추천",
+    "default": "기본값",
+    "human": "사람이 넣음",
+    "none": "근거 없음",
+}
+
+WON = Decimal(1)
+
+
+def won(amount: Decimal) -> Decimal:
+    """원 단위 정수로 반올림(5 이상 올림)."""
+    return amount.quantize(WON, rounding=ROUND_HALF_UP)
+
+
+def money_text(amount: Decimal) -> str:
+    """세 자리 쉼표를 넣은 원 단위 글자."""
+    return f"{won(amount):,}"
+
+
+@dataclass(frozen=True)
+class Column:
+    """줄의 칸 하나. derived = 계산해서 보여 주는 칸(고칠 수 없다)."""
+
+    field: str
+    label: str
+    kind: ValueKind = "number"
+    unit: str = ""
+    derived: bool = False
+    # 고를 수 있는 값(kind == "choice"): 값 → 화면에 보이는 말
+    choices: Mapping[str, str] = default(default_factory=dict)
+    allow_negative: bool = False
+
+
+@dataclass(frozen=True)
+class Section:
+    """견적서의 한 묶음(그 회사 견적서 양식의 순서와 말). addable = 줄을 더하고 뺄 수 있다."""
+
+    key: str
+    label: str
+    columns: tuple[Column, ...]
+    addable: bool = False
+    hint: str = ""
+
+    def column(self, name: str) -> Column | None:
+        return next((c for c in self.columns if c.field == name), None)
+
+
+@dataclass
+class ValueDraft:
+    """회사 견적 도구가 만든 값 하나(저장 전)."""
+
+    section: str
+    line_key: str
+    line_sort: int
+    field: str
+    kind: ValueKind = "number"
+    value: Decimal | None = None
+    text_value: str | None = None
+    state: State = "sure"
+    origin: Origin = "read"
+    reason: str | None = None
+    basis: dict[str, Any] | None = None
+    rec_key: str | None = None
+    rec_feature: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class Cell:
+    section: str
+    line_key: str
+    line_sort: int
+    field: str
+    value: Decimal | None
+    text_value: str | None
+    state: str
+
+
+class Cells:
+    """한 견적의 값 묶음. 없는 숫자는 0으로 읽는다(없음 = 0으로 계산)."""
+
+    def __init__(self, cells: Iterable[Cell]) -> None:
+        self._cells = {(c.line_key, c.field): c for c in cells}
+        lines: dict[str, list[tuple[int, str]]] = {}
+        for c in self._cells.values():
+            rows = lines.setdefault(c.section, [])
+            if (c.line_sort, c.line_key) not in rows:
+                rows.append((c.line_sort, c.line_key))
+        self._lines = {key: [k for _, k in sorted(rows)] for key, rows in lines.items()}
+
+    def number(self, line_key: str, name: str) -> Decimal:
+        cell = self._cells.get((line_key, name))
+        return Decimal(0) if cell is None or cell.value is None else cell.value
+
+    def text(self, line_key: str, name: str) -> str | None:
+        cell = self._cells.get((line_key, name))
+        return None if cell is None else cell.text_value
+
+    def lines(self, section: str) -> list[str]:
+        return list(self._lines.get(section, []))
+
+
+@dataclass(frozen=True)
+class SummaryRow:
+    """합계 표의 한 줄(본체, 운반·설치, 합계 등). strong = 굵게."""
+
+    key: str
+    label: str
+    amount: Decimal
+    strong: bool = False
+
+
+@dataclass(frozen=True)
+class Computed:
+    """계산 결과. amounts = 줄 금액(원), derived = 줄의 계산 칸(중량 등), total = 합계(원)."""
+
+    amounts: Mapping[str, Decimal]
+    summary: tuple[SummaryRow, ...]
+    total: Decimal
+    derived: Mapping[str, Mapping[str, Decimal]] = default(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class BuildContext:
+    db: Session
+    settings: "Settings"
+    source_type: str
+    source_id: int | None
+    quote_date: date
+    recommender: "Recommender"
+
+
+@dataclass
+class Built:
+    """출처 자료에서 만든 견적의 첫 모습."""
+
+    title: str
+    values: list[ValueDraft]
+    customer_name: str | None = None
+    source_label: str | None = None
+    notes: list[str] = default(default_factory=list)
+
+
+class BuildError(ValueError):
+    """출처 자료로 견적을 만들 수 없다(고정 문구만 담는다)."""
+
+
+@dataclass(frozen=True)
+class SourceOption:
+    """견적을 시작할 수 있는 출처 한 건(도면 파일, 현장 등)."""
+
+    source_id: int
+    label: str
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class EstimateKit:
+    """회사 견적 도구. 회사 폴더의 모듈이 KIT 이름으로 내놓는다."""
+
+    # 출처 종류 → 화면에 보이는 말(예: 도면 파일). "manual"은 출처 없이 빈 견적.
+    source_types: Mapping[str, str]
+    sections: tuple[Section, ...]
+    build: Callable[[BuildContext], Built]
+    compute: Callable[[Cells], Computed]
+    # 더할 수 있는 묶음에 새 줄을 만든다(묶음 key, 줄 번호) → 값 목록
+    new_line: Callable[[str, int], list[ValueDraft]] | None = None
+    # 시작할 수 있는 출처 목록(출처 종류) → 최근 것부터
+    sources: Callable[[Session, "Settings", str], Sequence[SourceOption]] | None = None
+    # 항목 → 추천 방법 이름(문서·화면 안내용)
+    methods: Mapping[str, str] = default(default_factory=dict)
+    # 견적서 내려받기의 머리글(회사 서류의 말)
+    document_title: str = "견적서"
+
+    def section(self, key: str) -> Section | None:
+        return next((s for s in self.sections if s.key == key), None)
+
+
+def kit_for(settings: "Settings") -> EstimateKit | None:
+    """이 실행 환경(회사)의 견적 도구. 회사 프로필에 없으면 None(그 API는 404)."""
+    path = profile_for(settings).estimate_module
+    if not path:
+        return None
+    kit = importlib.import_module(path).KIT
+    assert isinstance(kit, EstimateKit)
+    return kit
+
+
+@dataclass(frozen=True)
+class Counts:
+    estimated: int
+    missing: int
+    # 확정을 막는 것: 값을 넣거나 "0이 맞음"을 확인하지 않은 없음, 확인하지 않은 추정
+    open_missing: int
+    open_estimated: int
+
+    @property
+    def open_total(self) -> int:
+        return self.open_missing + self.open_estimated
+
+
+def count_states(states: Iterable[tuple[str, bool]]) -> Counts:
+    """(상태, 확인함) 목록 → 건수."""
+    estimated = missing = open_estimated = 0
+    for state, accepted in states:
+        if state == "missing":
+            missing += 1
+        elif state == "estimated":
+            estimated += 1
+            if not accepted:
+                open_estimated += 1
+    return Counts(estimated, missing, missing, open_estimated)
+
+
+def summary_text(counts: Counts) -> str:
+    """합계 옆에 늘 보이는 문구."""
+    return f"추정 {counts.estimated}건, 없음 {counts.missing}건 포함"
+
+
+CONFIRM_BLOCKED_MISSING = '없음(빨강) 항목은 값을 넣거나 "0이 맞음"을 하나씩 확인해야 확정됩니다.'
+CONFIRM_BLOCKED_ESTIMATED = '추정(노랑) 항목은 "추천값 그대로 씀"을 확인해야 확정됩니다.'
+
+
+def confirm_blockers(counts: Counts) -> list[str]:
+    blockers: list[str] = []
+    if counts.open_missing:
+        blockers.append(f"{CONFIRM_BLOCKED_MISSING} (남은 것 {counts.open_missing}건)")
+    if counts.open_estimated:
+        blockers.append(f"{CONFIRM_BLOCKED_ESTIMATED} (남은 것 {counts.open_estimated}건)")
+    return blockers

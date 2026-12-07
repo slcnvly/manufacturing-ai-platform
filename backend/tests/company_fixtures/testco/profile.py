@@ -24,6 +24,8 @@ PROFILE = CompanyProfile(
     ),
     terms={"production_order": "시험 건", "product_model": "시험 제품"},
     drawing=DRAWING,
+    # 견적 작성 공통 틀을 시험하는 견적 도구(실제 회사의 견적 구조가 아니다)
+    estimate_module="tests.company_fixtures.testco.estimate",
     notification_rules=(
         "delivery_risk",
         "inspection_fail",
