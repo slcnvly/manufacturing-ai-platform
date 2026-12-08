@@ -2250,6 +2250,10 @@ class Estimate(Base):
     title: Mapped[str] = mapped_column(String(200))
     customer_name: Mapped[str | None] = mapped_column(String(200))
     quote_date: Mapped[date] = mapped_column(Date)
+    # 견적서 머리 칸(회사 견적서 첫 쪽의 말 그대로 적는 글자)
+    validity: Mapped[str | None] = mapped_column(String(100))
+    delivery: Mapped[str | None] = mapped_column(String(100))
+    delivery_place: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(16), server_default="draft")
     is_final: Mapped[bool] = mapped_column(Boolean, server_default="false")
     total_amount: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
@@ -2281,7 +2285,7 @@ class EstimateValue(Base):
         UniqueConstraint("estimate_id", "line_key", "field"),
         CheckConstraint("state IN ('sure', 'estimated', 'missing')", name="state"),
         CheckConstraint(
-            "origin IN ('read', 'weak_read', 'recommended', 'default', 'human', 'none')",
+            "origin IN ('read', 'weak_read', 'recommended', 'default', 'human', 'zero_ok', 'none')",
             name="origin",
         ),
         CheckConstraint("kind IN ('number', 'money', 'text', 'choice')", name="kind"),

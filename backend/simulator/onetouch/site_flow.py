@@ -139,6 +139,42 @@ def run(api: Caller, process: Any) -> list[str]:
     ]
 
 
+LARGE_SITE_NAME = "가상 대형 현장"
+LARGE_ZONES = ("가동", "나동", "다동", "라동")
+LARGE_LINES = 100
+
+
+def run_large(api: Caller) -> list[str]:
+    """부재 100줄(구역 4곳)짜리 가상 현장: 긴 견적 화면을 확인하는 자료다(지은 값).
+
+    협의 단가가 없는 두 번째 거래처의 현장이라 kg 단가가 일반 단가(추정)로 나온다.
+    부재 목록은 확정해 둔다. 이미 있으면 아무것도 하지 않는다.
+    """
+    _, sites = api.call("GET", "/qte/sites")
+    if any(site["name"] == LARGE_SITE_NAME for site in sites["items"]):
+        return ["가상 대형 현장이 이미 있습니다. 아무것도 하지 않았습니다."]
+    body = {
+        "customer_code": CUSTOMERS[1][0],
+        "name": LARGE_SITE_NAME,
+        "first_seen_on": FIRST_SEEN.isoformat(),
+    }
+    _, site = api.call("POST", "/qte/sites", body)
+    marks = ("G", "P", "B")
+    lines = [
+        {
+            "zone": LARGE_ZONES[index * len(LARGE_ZONES) // LARGE_LINES],
+            "name": f"{marks[index % 3]}{index + 1}",
+            "spec_code": SPECS[index % 3][0],
+            "length_mm": str(1500 + 37 * index),
+            "quantity": str(4 + index % 9),
+        }
+        for index in range(LARGE_LINES)
+    ]
+    _, made = api.call("POST", f"/qte/sites/{site['id']}/member-lists", {"lines": lines})
+    api.call("POST", f"/qte/member-lists/{made['id']}/confirm")
+    return [f"현장 {site['site_no']} · 부재 목록 {LARGE_LINES}줄(구역 {len(LARGE_ZONES)}곳, 확정)"]
+
+
 def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
     from app.db import get_engine
@@ -156,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         api.call("POST", "/auth/login", {"login_id": login_id, "password": password})
         for line in run(api, lambda: process_queued_jobs(get_engine(), settings)):
+            print(line)
+        for line in run_large(api):
             print(line)
     except FlowError as exc:
         print(f"오류: {exc}", file=sys.stderr)

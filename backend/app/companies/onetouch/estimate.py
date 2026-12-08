@@ -68,17 +68,20 @@ SECTIONS = (
         "members",
         "부재",
         (
+            Column("zone", "구역(동)", "text", width=56),
             Column("name", "품목", "text"),
-            Column("spec", "규격", "text", readonly=True),
-            Column("length", "길이", unit="mm"),
-            Column("quantity", "수량", unit="개"),
-            Column("unit_weight", "단중", unit="kg/m"),
+            Column("spec", "규격", "text", readonly=True, width=176),
+            Column("length", "길이", unit="mm", width=92),
+            Column("quantity", "수량", unit="개", width=76),
+            Column("unit_weight", "단중", unit="kg/m", width=64),
             Column("weight", "중량", unit="kg", derived=True),
-            Column("unit_price", "kg 단가", "money", "원"),
+            Column("unit_price", "kg 단가", "money", "원", width=100),
             Column("amount", "금액", "money", "원", derived=True),
         ),
         addable=True,
         hint="중량 = 단중 × 길이 × 수량(kg 반올림), 금액 = 중량 × kg 단가",
+        group_by="zone",
+        group_label="spec",
     ),
     Section(
         "bolts",
@@ -129,8 +132,9 @@ def _member_values(
     count, weight = Decimal(0), Decimal(0)
     for line, drawing in rows:
         key, sort = f"member:{line.line_no}", _SORT["members"] + line.line_no
-        name = line.name if line.zone is None else f"{line.zone} - {line.name}"
-        out.append(_text("members", key, sort, "name", name))
+        # 구역(동)은 따로 둔다: 같은 구역끼리 묶어 소계를 낸다
+        out.append(ValueDraft("members", key, sort, "zone", "text", text_value=line.zone))
+        out.append(_text("members", key, sort, "name", line.name))
         # 견적 규격: 줄에 사람이 고른 값 → 거래처 대응표 → 도면 규격.
         # 목록을 확정하면 빈 줄에 대응표의 값이 채워지므로, 줄의 값이 대응표와 같으면 대응표로 본다
         spec = _text("members", key, sort, "spec", drawing.spec_code)
@@ -351,6 +355,7 @@ def new_line(section: str, number: int) -> list[ValueDraft]:
     out = [ValueDraft(section, key, sort, "name", "text", text_value=f"{label} {number}")]
     out[0].origin = "human"
     if section == "members":
+        out.append(ValueDraft(section, key, sort, "zone", "text", origin="human"))
         out.append(ValueDraft(section, key, sort, "spec", "text", text_value="-", origin="human"))
     for name, kind in columns:
         out.append(

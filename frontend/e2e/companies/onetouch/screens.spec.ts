@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
   FIXTURES,
+  OUT,
   choose,
   dialog,
   estimateFlow,
@@ -28,6 +29,8 @@ const UNIT = '작업지시 건'
 
 // scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름(simulator.site_flow)의 현장 이름
 const SEED_SITE = '가상 현장 A동'
+// 같은 흐름이 만드는 부재 100줄짜리 현장(긴 견적 화면 확인용)
+const LARGE_SITE = '가상 대형 현장'
 
 async function pickSite(page: Page, name: string): Promise<void> {
   await page.getByLabel('현장', { exact: true }).click()
@@ -323,6 +326,47 @@ test.describe('관리자 — 견적 작성', () => {
       await expect(summary.getByRole('cell', { name: label, exact: true })).toBeVisible()
     }
     await expect(page.getByRole('columnheader', { name: 'kg 단가(원)' })).toBeVisible()
+  })
+
+  test('11c 견적 작성 — 부재 100줄: 줄 높이 일정, 구역 소계, 같은 이유의 추정은 묶음으로 확인 (QTE-03)', async ({ page }) => {
+    await page.goto('/qte-03')
+    const source = page.getByLabel('견적을 시작할 자료')
+    await source.click()
+    await page.keyboard.type(LARGE_SITE)
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: LARGE_SITE }).first().click()
+    await page.getByRole('button', { name: '견적 작성 시작' }).click()
+    await expect(page).toHaveURL(/estimate=\d+/)
+    const members = page.locator('[data-section="members"]')
+    const lines = members.locator('tr.ant-table-row:not(.estimate-subtotal)')
+    await expect(lines).toHaveCount(100)
+    // 칸이 글자 단위로 쪼개지지 않는다: 100줄의 높이가 모두 같다
+    const heights = await lines.evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)))
+    expect(new Set(heights).size, `줄 높이 ${[...new Set(heights)].join(', ')}`).toBe(1)
+    expect(heights[0]).toBeLessThan(48)
+    // 표가 옆으로 넘치지 않는다(1440 폭 화면에서 모든 칸이 보인다)
+    const overflow = await members.locator('.ant-table-content, .ant-table-body').first().evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+    // 구역(동)별로 묶이고 묶음마다 소계가 있다
+    await expect(members.locator('tr.estimate-subtotal')).toHaveCount(4)
+    await expect(members.locator('tr.estimate-subtotal').first()).toContainText('가동 소계 (25줄)')
+    // 확인할 것은 줄 수가 아니라 묶음 수다
+    const side = page.getByLabel('확인 필요')
+    const groups = side.locator('.estimate-group')
+    const groupCount = await groups.count()
+    expect(groupCount).toBeLessThanOrEqual(10)
+    test.info().annotations.push({ type: '100줄 견적의 확인 묶음 수', description: String(groupCount) })
+    await page.screenshot({ path: join(OUT, '11c-1-hundred-lines.png'), fullPage: true })
+    // 규격별 kg 단가를 한 번에 바꾼다: 묶음을 펼쳐 값을 넣으면 그 묶음의 줄이 모두 바뀐다
+    const priceGroup = groups.filter({ hasText: 'kg 단가' }).first()
+    await priceGroup.click()
+    const countText = (await priceGroup.textContent()) ?? ''
+    const many = Number(/· (\d+)줄/.exec(countText)?.[1] ?? '0')
+    expect(many).toBeGreaterThan(10)
+    await priceGroup.getByLabel('묶음에 넣을 값').fill('1234')
+    await priceGroup.getByRole('button', { name: `${many}줄에 한 번에 넣기` }).click()
+    await expect(members.locator('input[aria-label="kg 단가"][value="1,234"]')).toHaveCount(many)
+    await expect(groups).toHaveCount(groupCount - 1)
+    await page.screenshot({ path: join(OUT, '11c-2-bulk-price.png'), fullPage: true })
   })
 })
 

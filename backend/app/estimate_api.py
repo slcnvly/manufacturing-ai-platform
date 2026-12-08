@@ -48,7 +48,7 @@ from app.estimate import (
     won,
 )
 from app.estimate_recommend import Recommender
-from app.models import Estimate, EstimateValue, EstimateValueEdit, User
+from app.models import Customer, Estimate, EstimateValue, EstimateValueEdit, User
 from app.numbering import next_day_number
 from app.permissions import can_view_prices, require_permission
 from app.trace import local_date
@@ -69,6 +69,7 @@ NEED_VALUE = "값을 넣어 주세요."
 NOT_MISSING = '"0이 맞음"은 없음(빨강) 항목에서만 확인할 수 있습니다.'
 NOT_ADDABLE = "줄을 더하거나 뺄 수 없는 묶음입니다."
 LINE_NOT_FOUND = "줄을 찾을 수 없습니다."
+NUMBER_TAKEN = "다른 견적이 쓰고 있는 견적 번호입니다."
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_LINES = 500
 
@@ -161,6 +162,7 @@ class ColumnOut(BaseModel):
     derived: bool
     readonly: bool
     choices: dict[str, str]
+    width: int = 0
 
 
 class SectionOut(BaseModel):
@@ -168,10 +170,17 @@ class SectionOut(BaseModel):
     label: str
     hint: str
     addable: bool
+    group_by: str
     columns: list[ColumnOut]
 
 
+class HeadFieldOut(BaseModel):
+    key: str
+    label: str
+
+
 class KitOut(BaseModel):
+    head: list[HeadFieldOut]
     source_types: dict[str, str]
     sections: list[SectionOut]
     state_labels: dict[str, str]
@@ -235,7 +244,42 @@ class CheckItemOut(BaseModel):
     accepted: bool
 
 
+class CheckGroupOut(BaseModel):
+    """같은 종류·같은 이유의 확인 항목 묶음. 묶음 단위로 확인하거나 값을 한 번에 바꾼다."""
+
+    no: int
+    key: str
+    what: str
+    state: str
+    why: str
+    count: int
+    value_ids: list[int]
+    # 묶음의 값이 모두 같으면 그 값(다르면 "여러 값")
+    current: str
+    same_value: bool
+    basis: str
+    accepted: bool
+    # 이 화면에서 값을 바꿀 수 있는 칸인가, 숫자·금액인가
+    editable: bool
+    kind: str
+    items: list[CheckItemOut]
+
+
+class HeadIn(BaseModel):
+    customer_name: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    quote_date: date | None = None
+    validity: str | None = Field(default=None, max_length=100)
+    delivery: str | None = Field(default=None, max_length=100)
+    delivery_place: str | None = Field(default=None, max_length=100)
+    estimate_no: str | None = Field(default=None, min_length=1, max_length=40)
+
+
 class EstimateOut(BaseModel):
+    validity: str | None = None
+    delivery: str | None = None
+    delivery_place: str | None = None
+    groups: list[CheckGroupOut] | None = None
     id: int
     estimate_no: str
     revision: int
@@ -277,6 +321,8 @@ class EditOut(BaseModel):
     old_state: str | None
     user_name: str
     created_at: datetime
+    # 무엇을 어떻게 고쳤는지 한 줄(예: "운반 · 금액: 없음 → 120,000 원")
+    text: str = ""
 
 
 def _number_text(value: Decimal | None, column: Column | None) -> str:
@@ -349,6 +395,58 @@ def _checklist(kit: EstimateKit, values: list[EstimateValue]) -> list[CheckItemO
     return items
 
 
+def _groups(kit: EstimateKit, values: list[EstimateValue]) -> list[CheckGroupOut]:
+    """확인 항목을 같은 종류(묶음·칸)·같은 이유·같은 추천 자료끼리 묶는다."""
+    items = {item.value_id: item for item in _checklist(kit, values)}
+    names = _line_names(values)
+    by_line: dict[str, dict[str, EstimateValue]] = {}
+    for value in values:
+        by_line.setdefault(value.line_key, {})[value.field] = value
+    found: dict[str, list[EstimateValue]] = {}
+    for value in values:
+        if value.id in items:
+            key = "|".join(
+                (value.section, value.field, value.state, value.origin, value.reason or "")
+            )
+            found.setdefault(f"{key}|{value.rec_key or ''}", []).append(value)
+    out: list[CheckGroupOut] = []
+    for key, members in found.items():
+        first = members[0]
+        section = kit.section(first.section)
+        column = section.column(first.field) if section else None
+        texts = sorted({_value_text(v, column) for v in members})
+        # 묶음 이름: 묶음 · (규격 같은 이름 칸의 값, 한 줄이면 줄 이름) · 칸
+        label_field = section.group_label if section else ""
+        named = by_line[first.line_key].get(label_field) if label_field else None
+        name = named.text_value if named is not None else None
+        if name is None and len(members) == 1:
+            name = names.get(first.line_key)
+        parts = (
+            section.label if section else "",
+            name or "",
+            column.label if column else first.field,
+        )
+        out.append(
+            CheckGroupOut(
+                no=len(out) + 1,
+                key=key,
+                what=" · ".join(p for p in parts if p),
+                state=first.state,
+                why=items[first.id].why,
+                count=len(members),
+                value_ids=[v.id for v in members],
+                current=texts[0] if len(texts) == 1 else "여러 값",
+                same_value=len(texts) == 1,
+                basis=items[first.id].basis,
+                accepted=all(v.accepted for v in members),
+                editable=column is not None and not column.derived and not column.readonly,
+                kind=first.kind,
+                items=[items[v.id] for v in members],
+            )
+        )
+    return out
+
+
 def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed) -> list[Any]:
     out: list[SectionLinesOut] = []
     for section in kit.sections:
@@ -400,6 +498,9 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         title=row.title,
         customer_name=row.customer_name,
         quote_date=row.quote_date,
+        validity=row.validity,
+        delivery=row.delivery,
+        delivery_place=row.delivery_place,
         status=row.status,
         is_final=row.is_final,
         total_amount=row.total_amount,
@@ -421,6 +522,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
             for s in computed.summary
         ]
         out.checklist = _checklist(kit, values)
+        out.groups = _groups(kit, values)
         out.blockers = confirm_blockers(counts) if row.status == "draft" else []
         files = kit.drawings(db, row.source_type, row.source_id) if kit.drawings else []
         out.drawings = [
@@ -435,6 +537,7 @@ def _section_out(section: Section) -> SectionOut:
         label=section.label,
         hint=section.hint,
         addable=section.addable,
+        group_by=section.group_by,
         columns=[
             ColumnOut(
                 field=c.field,
@@ -444,6 +547,7 @@ def _section_out(section: Section) -> SectionOut:
                 derived=c.derived,
                 readonly=c.readonly,
                 choices=dict(c.choices),
+                width=c.width,
             )
             for c in section.columns
         ],
@@ -457,6 +561,7 @@ def _section_out(section: Section) -> SectionOut:
 def get_kit(current: ReadUser, settings: AppSettings) -> KitOut:
     kit = _kit(settings, current)
     return KitOut(
+        head=[HeadFieldOut(key=key, label=label) for key, label in kit.head],
         source_types=dict(kit.source_types),
         sections=[_section_out(s) for s in kit.sections],
         state_labels=STATE_LABELS,
@@ -551,6 +656,9 @@ def create_estimate(
             title=built.title[:200],
             customer_name=None if built.customer_name is None else built.customer_name[:200],
             quote_date=on,
+            validity=built.validity,
+            delivery=built.delivery,
+            delivery_place=built.delivery_place,
             notes=built.notes,
             data_source=settings.data_kind,
             created_by=current.user.id,
@@ -608,13 +716,106 @@ def get_estimate(estimate_id: int, current: ReadUser, db: Db, settings: AppSetti
     return _out(db, kit, _estimate(db, settings, estimate_id), detail=True)
 
 
+@router.get("/estimate-customers")
+def list_customer_names(current: ReadUser, db: Db, settings: AppSettings) -> dict[str, list[str]]:
+    """받는 곳으로 고를 수 있는 거래처 이름(쓰는 것만, 이 데이터 종류)."""
+    _kit(settings, current)
+    names = db.scalars(
+        select(Customer.customer_name)
+        .where(Customer.is_active.is_(True), Customer.data_source == settings.data_kind)
+        .order_by(Customer.customer_name)
+        .limit(2000)
+    )
+    return {"items": list(dict.fromkeys(names))}
+
+
+@router.patch("/estimates/{estimate_id}")
+def edit_head(
+    estimate_id: int,
+    body: HeadIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> EstimateOut:
+    """견적서 머리 칸(받는 곳, 건명, 견적일, 유효기간, 납기, 인도 장소, 견적 번호)을 고친다.
+
+    보낸 칸만 바뀐다. 빈 글자를 보내면 그 칸을 비운다(건명·견적 번호는 비울 수 없다).
+    견적 번호는 이 견적의 모든 판에 함께 바뀌고, 다른 견적이 쓰는 번호면 409다.
+    """
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    sent = body.model_fields_set
+    changed: list[str] = []
+    for name in ("customer_name", "validity", "delivery", "delivery_place"):
+        if name in sent:
+            text = (getattr(body, name) or "").strip() or None
+            if getattr(row, name) != text:
+                setattr(row, name, text)
+                changed.append(name)
+    if "title" in sent and body.title is not None and body.title.strip():
+        if row.title != body.title.strip():
+            row.title = body.title.strip()
+            changed.append("title")
+    if "quote_date" in sent and body.quote_date is not None and row.quote_date != body.quote_date:
+        row.quote_date = body.quote_date
+        changed.append("quote_date")
+    number = (body.estimate_no or "").strip() if "estimate_no" in sent else ""
+    if number and number != row.estimate_no:
+        taken = db.scalar(select(Estimate.id).where(Estimate.estimate_no == number).limit(1))
+        if taken is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NUMBER_TAKEN)
+        db.execute(
+            update(Estimate)
+            .where(Estimate.estimate_no == row.estimate_no)
+            .values(estimate_no=number)
+        )
+        db.refresh(row)
+        changed.append("estimate_no")
+    if changed:
+        row.updated_by = current.user.id
+        row.updated_at = func.now()
+        _audit(db, request, current, "estimate.head_edited", row, fields=changed)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
 @router.get("/estimates/{estimate_id}/edits")
 def list_edits(
     estimate_id: int, current: ReadUser, db: Db, settings: AppSettings
 ) -> dict[str, list[EditOut]]:
     """고친 기록(누가 언제 무엇을 얼마에서 얼마로). 최근 것부터."""
-    _kit(settings, current)
+    kit = _kit(settings, current)
     row = _estimate(db, settings, estimate_id)
+    values = _values(db, row.id)
+    names = _line_names(values)
+    sections = {v.line_key: v.section for v in values}
+
+    def text_of(edit: EstimateValueEdit) -> str:
+        section = kit.section(sections.get(edit.line_key, ""))
+        column = section.column(edit.field) if section else None
+        what = " ".join(
+            p for p in (names.get(edit.line_key, ""), column.label if column else "") if p
+        )
+        if edit.action in ("add_line", "remove_line"):
+            return (section.label if section else "") or what
+
+        def shown(number: Decimal | None, text: str | None, state: str | None) -> str:
+            if state == "missing":
+                return "없음"
+            if text is not None:
+                return column.choices.get(text, text) if column else text
+            body = _number_text(number, column)
+            return f"{body} {column.unit}".strip() if column and number is not None else body
+
+        if edit.action == "zero_ok":
+            return f"{what}: 없음 → 해당 없음"
+        if edit.action == "accept":
+            return f"{what}: {shown(edit.new_value, edit.new_text, None)} 그대로"
+        before = shown(edit.old_value, edit.old_text, edit.old_state)
+        return f"{what}: {before} → {shown(edit.new_value, edit.new_text, None)}"
+
     rows = db.execute(
         select(EstimateValueEdit, User.display_name)
         .join(User, User.id == EstimateValueEdit.user_id)
@@ -636,6 +837,7 @@ def list_edits(
                 old_state=edit.old_state,
                 user_name=name,
                 created_at=edit.created_at,
+                text=text_of(edit),
             )
             for edit, name in rows
         ]
@@ -707,22 +909,8 @@ def edit_value(
     kit = _kit(settings, current)
     row = _draft(db, settings, estimate_id)
     value = _value(db, row, value_id)
-    column = _column(kit, value)
     old = (value.value, value.text_value, value.state)
-    if value.kind in ("text", "choice"):
-        text = (body.text_value or "").strip()
-        if not text:
-            raise HTTPException(status_code=422, detail=NEED_VALUE)
-        if value.kind == "choice" and text not in column.choices:
-            raise HTTPException(status_code=422, detail=BAD_CHOICE)
-        value.text_value = text
-    else:
-        if body.value is None:
-            raise HTTPException(status_code=422, detail=NEED_VALUE)
-        if body.value < 0 and not column.allow_negative:
-            raise HTTPException(status_code=422, detail=NEGATIVE)
-        value.value = won(body.value) if value.kind == "money" else body.value
-    _set_human(value, current.user.id)
+    _apply(kit, value, body, current.user.id)
     _log(db, value, "edit", current.user.id, old=old)
     _refresh(db, kit, row, current.user.id)
     _audit(
@@ -759,6 +947,7 @@ def confirm_zero(
     old = (value.value, value.text_value, value.state)
     value.value = Decimal(0)
     _set_human(value, current.user.id)
+    value.origin = "zero_ok"
     _log(db, value, "zero_ok", current.user.id, old=old)
     _refresh(db, kit, row, current.user.id)
     _audit(
@@ -775,15 +964,93 @@ def confirm_zero(
     return _out(db, kit, row, detail=True)
 
 
-@router.post("/estimates/{estimate_id}/accept-estimated")
-def accept_estimated(
-    estimate_id: int, request: Request, current: WriteUser, db: Db, settings: AppSettings
+class AcceptIn(BaseModel):
+    # 비우면 추정 전부, 주면 그 값들(확인 묶음 하나)만
+    value_ids: list[int] | None = Field(default=None, max_length=5000)
+
+
+class BulkIn(BaseModel):
+    """확인 묶음 하나의 값을 한 번에 바꾼다(예: 같은 규격의 kg 단가)."""
+
+    value_ids: list[int] = Field(min_length=1, max_length=5000)
+    value: Decimal | None = Field(default=None, max_digits=18, decimal_places=4)
+    text_value: str | None = Field(default=None, max_length=300)
+    # 없음(빨강) 묶음을 "0이 맞음"으로 한 번에 확인한다
+    zero_ok: bool = False
+
+
+def _apply(kit: EstimateKit, value: EstimateValue, body: ValueIn, user_id: int) -> None:
+    """칸 하나에 사람이 넣은 값을 적는다(고칠 수 없는 칸·틀린 값은 422)."""
+    column = _column(kit, value)
+    if value.kind in ("text", "choice"):
+        text = (body.text_value or "").strip()
+        if not text:
+            raise HTTPException(status_code=422, detail=NEED_VALUE)
+        if value.kind == "choice" and text not in column.choices:
+            raise HTTPException(status_code=422, detail=BAD_CHOICE)
+        value.text_value = text
+    else:
+        if body.value is None:
+            raise HTTPException(status_code=422, detail=NEED_VALUE)
+        if body.value < 0 and not column.allow_negative:
+            raise HTTPException(status_code=422, detail=NEGATIVE)
+        value.value = won(body.value) if value.kind == "money" else body.value
+    _set_human(value, user_id)
+
+
+@router.post("/estimates/{estimate_id}/values/bulk")
+def edit_values(
+    estimate_id: int,
+    body: BulkIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
 ) -> EstimateOut:
-    """추정(노랑) 항목을 한꺼번에 "추천값 그대로 씀"으로 확인한다. 값과 상태는 그대로다."""
+    """여러 칸에 같은 값을 한 번에 넣는다. 칸마다 기록이 남고, 하나라도 틀리면 모두 그대로다."""
     kit = _kit(settings, current)
     row = _draft(db, settings, estimate_id)
+    for value_id in dict.fromkeys(body.value_ids):
+        value = _value(db, row, value_id)
+        old = (value.value, value.text_value, value.state)
+        if body.zero_ok:
+            _column(kit, value)
+            if value.state != "missing" or value.kind not in ("number", "money"):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_MISSING)
+            value.value = Decimal(0)
+            _set_human(value, current.user.id)
+            value.origin = "zero_ok"
+        else:
+            _apply(
+                kit, value, ValueIn(value=body.value, text_value=body.text_value), current.user.id
+            )
+        _log(db, value, "zero_ok" if body.zero_ok else "edit", current.user.id, old=old)
+    _refresh(db, kit, row, current.user.id)
+    _audit(
+        db, request, current, "estimate.values_edited", row, value_count=len(set(body.value_ids))
+    )
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.post("/estimates/{estimate_id}/accept-estimated")
+def accept_estimated(
+    estimate_id: int,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+    body: AcceptIn | None = None,
+) -> EstimateOut:
+    """추정(노랑) 항목을 "추천값 그대로 씀"으로 확인한다(전부 또는 묶음 하나). 값은 그대로다."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    only = None if body is None or body.value_ids is None else set(body.value_ids)
     accepted = 0
     for value in _values(db, row.id):
+        if only is not None and value.id not in only:
+            continue
         if value.state == "estimated" and not value.accepted:
             value.accepted = True
             value.updated_by = current.user.id
@@ -955,6 +1222,9 @@ def revise_estimate(
         title=base.title,
         customer_name=base.customer_name,
         quote_date=base.quote_date,
+        validity=base.validity,
+        delivery=base.delivery,
+        delivery_place=base.delivery_place,
         notes=list(base.notes),
         data_source=base.data_source,
         created_by=current.user.id,
@@ -1051,18 +1321,35 @@ def download_document(
     sheet.append([kit.document_title])
     sheet["A1"].font = Font(bold=True, size=14)
     final = "최종" if row.is_final else ("확정" if row.status == "confirmed" else "작성 중")
-    sheet.append(["견적번호", f"{row.estimate_no} (판 {row.revision}, {final})"])
-    sheet.append(["견적일", row.quote_date.isoformat()])
-    sheet.append(["받는 곳", row.customer_name or ""])
-    sheet.append(["건명", row.title])
+    for name, label in kit.head:
+        if name == "estimate_no":
+            sheet.append([label, f"{row.estimate_no} (판 {row.revision}, {final})"])
+        elif name == "quote_date":
+            sheet.append([label, row.quote_date.isoformat()])
+        else:
+            sheet.append([label, getattr(row, name) or ""])
     sheet.append([])
     by_line: dict[str, dict[str, EstimateValue]] = {}
     for value in values:
         by_line.setdefault(value.line_key, {})[value.field] = value
     for section in kit.sections:
-        keys = [k for k in dict.fromkeys(v.line_key for v in values if v.section == section.key)]
+        # "해당 없음(확인함)"인 줄은 견적서에 넣지 않는다(화면과 기록에는 남는다)
+        keys = [
+            k
+            for k in dict.fromkeys(v.line_key for v in values if v.section == section.key)
+            if not any(v.origin == "zero_ok" for v in by_line[k].values())
+        ]
         if not keys:
             continue
+        # 묶는 칸(구역 등)이 있으면 같은 값끼리 모으고 묶음마다 소계를 낸다
+        zone_of = {
+            k: (by_line[k][section.group_by].text_value or "")
+            if section.group_by and section.group_by in by_line[k]
+            else ""
+            for k in keys
+        }
+        zones = list(dict.fromkeys(zone_of.values()))
+        keys = [k for zone in zones for k in keys if zone_of[k] == zone]
         sheet.append([section.label])
         sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
         sheet.append([c.label + (f"({c.unit})" if c.unit else "") for c in section.columns])
@@ -1092,6 +1379,23 @@ def download_document(
                 if column.kind in ("money", "number"):
                     cell.alignment = Alignment(horizontal="right")
                     cell.number_format = "#,##0" if column.kind == "money" else "#,##0.###"
+            last = key == keys[-1] or zone_of[keys[keys.index(key) + 1]] != zone_of[key]
+            if len(zones) > 1 and last:
+                subtotal = sum(
+                    (
+                        computed.amounts.get(k, Decimal(0))
+                        for k in keys
+                        if zone_of[k] == zone_of[key]
+                    ),
+                    Decimal(0),
+                )
+                tail: list[Any] = [f"{zone_of[key] or '구역 없음'} 소계"]
+                tail += [None] * (len(section.columns) - 2) + [won(subtotal)]
+                sheet.append(tail)
+                sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
+                amount_cell = sheet.cell(row=sheet.max_row, column=len(section.columns))
+                amount_cell.number_format = "#,##0"
+                amount_cell.font = Font(bold=True)
         sheet.append([])
     for item in computed.summary:
         sheet.append([item.label, won(item.amount)])

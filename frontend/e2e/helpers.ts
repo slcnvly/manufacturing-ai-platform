@@ -128,24 +128,37 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await expect(toast(page, /견적 ES-\d{6}-\d+을 만들었습니다\. 추정 \d+건, 없음 \d+건 포함/)).toBeVisible()
   await expect(page).toHaveURL(/estimate=\d+/)
   // 값이 없어도 합계가 나오고 합계 옆에 건수가 보인다. 색과 글자를 함께 쓴다
+  // 상태 띠 한 줄: 가상 표시, "없음 n · 추정 n", 다음 확인. 색과 글자를 함께 쓴다
+  const band = page.getByLabel('견적 상태')
   const summary = page.getByTestId('estimate-summary-text')
-  await expect(summary).toHaveText(/추정 \d+건, 없음 [1-9]\d*건 포함/)
+  await expect(summary).toHaveText(/없음 [1-9]\d* · 추정 \d+/)
+  await expect(band.locator('.ant-tag').filter({ hasText: '가상 데이터' })).toBeVisible()
   await expect(page.getByLabel('합계 표')).toContainText('합계')
+  // 합계와 확인 필요 묶음은 오른쪽 칸에 늘 보인다. 아래의 긴 목록 표는 없다
+  await expect(page.getByLabel('합계 요약')).toContainText('합계')
+  await expect(page.getByText(/확인 필요 사항 \d+건/)).toHaveCount(0)
   const missing = page.locator('.estimate-cell[data-state="missing"]')
   const estimated = page.locator('.estimate-cell[data-state="estimated"]')
   await expect(missing.first()).toContainText('없음')
   await expect(estimated.first()).toContainText('추정')
-  await expect(page.getByText('가상 데이터: 가상 단가와 가상 견적 이력으로 만든 견적입니다.')).toBeVisible()
+  // 머리 칸(받는 곳 … 견적 번호)을 고칠 수 있다
+  const head = page.getByLabel('견적서 머리 칸')
+  await head.getByLabel('납기').fill('협의 후 4주')
+  await head.getByLabel('납기').press('Enter')
+  await expect(head.getByLabel('납기')).toHaveValue('협의 후 4주')
   await expect(page.locator('button').filter({ hasText: /^확\s?정$/ })).toBeDisabled()
   await page.screenshot({ path: join(OUT, `${shot}-1-made.png`), fullPage: true })
-  // 확인 필요 사항의 줄을 누르면 그 칸으로 가고 오른쪽에 근거가 보인다
-  await page.locator('.ant-card').filter({ hasText: /확인 필요 사항 \d+건/ }).locator('tr.ant-table-row').first().click()
-  await expect(page.locator('.ant-card').filter({ hasText: '근거' }).first()).not.toContainText('칸을 누르면 그 값의 근거가 보입니다.')
-  // 없음(빨강): 첫 칸은 "0이 맞음"으로, 나머지는 값을 넣는다. 넣을 때마다 알림이 사라진다
+  // "다음 확인"을 누르면 첫 묶음이 펼쳐지고(이유·근거) 그 칸으로 간다
+  const side = page.getByLabel('확인 필요')
+  await band.getByRole('button', { name: '다음 확인' }).click()
+  await expect(side.locator('.estimate-group[data-open="true"]')).toHaveCount(1)
+  // 없음(빨강): 첫 묶음은 "해당 없음(0이 맞음)"으로, 나머지는 값을 넣는다. 넣을 때마다 줄어든다
+  const before = await missing.count()
+  await side.locator('.estimate-group[data-state="missing"]').first().click()
+  await side.getByRole('button', { name: '해당 없음(0이 맞음)' }).click()
+  await expect(page.locator('.estimate-cell[data-origin="zero_ok"]').first()).toContainText('해당 없음(확인함)')
   let left = await missing.count()
-  await missing.first().getByRole('button', { name: '0이 맞음' }).click()
-  await expect(missing).toHaveCount(left - 1)
-  left -= 1
+  expect(left).toBeLessThan(before)
   while (left > 0) {
     const input = missing.first().locator('input')
     await input.fill('120000')
@@ -153,10 +166,10 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
     await expect(missing).toHaveCount(left - 1)
     left -= 1
   }
-  await expect(summary).toHaveText(/추정 \d+건, 없음 0건 포함/)
+  await expect(summary).toHaveText(/없음 0 · 추정 \d+/)
   await page.screenshot({ path: join(OUT, `${shot}-2-filled.png`), fullPage: true })
   // 추정(노랑)은 한꺼번에 확인한다
-  await page.getByRole('button', { name: '추천값 그대로 씀(추정 한꺼번에 확인)' }).click()
+  await band.getByRole('button', { name: '추천값 모두 그대로 씀' }).click()
   await expect(estimated.first()).toContainText('추정·확인')
   // antd는 두 글자 단추에 빈칸을 넣는다("확 정"). 저장 중 표시 그림이 이름에 섞일 수 있어 글자로 찾는다
   const confirm = page.locator('button').filter({ hasText: /^확\s?정$/ })
@@ -164,7 +177,9 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await confirm.click()
   await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ }).first()).toBeVisible()
   await expect(page.locator('.ant-steps').first()).toContainText('확정(최종)')
-  await expect(page.getByText(/고침 · /).first()).toBeVisible()
+  // 확정한 뒤: 확인한 추정은 작은 "추천값" 표시만, 고친 기록은 무엇을 고쳤는지 보인다
+  await expect(estimated.first().locator('.ant-tag')).toHaveText('추천값')
+  await expect(page.getByText(/: 없음 → /).first()).toBeVisible()
   await page.screenshot({ path: join(OUT, `${shot}-3-confirmed.png`), fullPage: true })
   // 확정한 판은 고치지 않고 새 판을 만든다
   await page.getByRole('button', { name: '새 판 만들기' }).click()

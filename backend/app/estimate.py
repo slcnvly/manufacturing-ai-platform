@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from app.estimate_recommend import Recommender
 
 State = Literal["sure", "estimated", "missing"]
-Origin = Literal["read", "weak_read", "recommended", "default", "human", "none"]
+Origin = Literal["read", "weak_read", "recommended", "default", "human", "zero_ok", "none"]
 ValueKind = Literal["number", "money", "text", "choice"]
 
 STATE_LABELS: dict[str, str] = {"sure": "확실", "estimated": "추정", "missing": "없음"}
@@ -37,8 +37,20 @@ ORIGIN_LABELS: dict[str, str] = {
     "recommended": "지난 견적으로 추천",
     "default": "기본값",
     "human": "사람이 넣음",
+    "zero_ok": "해당 없음(확인함)",
     "none": "근거 없음",
 }
+
+# 견적서 머리 칸: (칸 이름, 화면에 보이는 말). 회사 견적 도구가 순서와 말을 바꿀 수 있다.
+HEAD_FIELDS: tuple[tuple[str, str], ...] = (
+    ("customer_name", "받는 곳"),
+    ("title", "건명"),
+    ("quote_date", "견적일"),
+    ("validity", "유효기간"),
+    ("delivery", "납기"),
+    ("delivery_place", "인도 장소"),
+    ("estimate_no", "견적 번호"),
+)
 
 WON = Decimal(1)
 
@@ -67,6 +79,8 @@ class Column:
     allow_negative: bool = False
     # 이 화면에서는 고칠 수 없는 값(출처 화면에서 고친다). 추정이면 확인만 할 수 있다.
     readonly: bool = False
+    # 화면 칸 너비(픽셀). 0이면 값의 종류에 따른 기본 너비를 쓴다
+    width: int = 0
 
 
 @dataclass(frozen=True)
@@ -78,6 +92,10 @@ class Section:
     columns: tuple[Column, ...]
     addable: bool = False
     hint: str = ""
+    # 이 칸의 값이 같은 줄끼리 묶어 소계를 낸다(예: 구역). 빈 값이면 묶지 않는다
+    group_by: str = ""
+    # 확인 묶음의 이름에 쓸 칸(예: 규격). 같은 이유의 추정을 묶을 때 무엇의 묶음인지 알려 준다
+    group_label: str = ""
 
     def column(self, name: str) -> Column | None:
         return next((c for c in self.columns if c.field == name), None)
@@ -176,6 +194,10 @@ class Built:
     customer_name: str | None = None
     source_label: str | None = None
     notes: list[str] = default(default_factory=list)
+    # 머리 칸의 처음 값(없으면 빈칸)
+    validity: str | None = None
+    delivery: str | None = None
+    delivery_place: str | None = None
 
 
 class BuildError(ValueError):
@@ -212,6 +234,8 @@ class EstimateKit:
     document_title: str = "견적서"
     # 합계 표를 명세(묶음) 앞에 보여 주는가(회사 견적서 양식의 순서)
     summary_first: bool = False
+    # 견적서 머리 칸의 순서와 말(회사 견적서 첫 쪽)
+    head: tuple[tuple[str, str], ...] = HEAD_FIELDS
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
