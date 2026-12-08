@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 
 from tests.companies.kyungdong.company_generators import FlowError, wait_for_job
 from tests.companies.kyungdong.company_generators import run_quote_flow as run
+from tests.companies.kyungdong.scenario import scenario_company
 from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, count, override_settings, role_client, seed_master
-from tests.test_eto_simulator import scenario_company
 from tests.trace_helpers import make_order, scalar
 
 MakeClient = Callable[[], TestClient]

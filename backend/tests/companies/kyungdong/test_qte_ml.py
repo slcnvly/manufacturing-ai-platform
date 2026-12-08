@@ -28,10 +28,10 @@ from tests.companies.kyungdong.company_generators import (
     train_command,
 )
 from tests.companies.kyungdong.drawing_helpers import company_drawing_spec
+from tests.companies.kyungdong.scenario import scenario_company
 from tests.companies.kyungdong.test_quote_flow import generate
 from tests.conftest import TEST_BASE_URL, company_drawing_attached, truncate_all
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_eto_simulator import scenario_company
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]

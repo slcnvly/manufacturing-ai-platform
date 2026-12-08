@@ -17,11 +17,11 @@ from app import permissions
 from app.agent_numbers import Evidence, unverified_numbers
 from app.agent_tools import FORBIDDEN_OUTPUT, TOOL_DEFINITIONS, ToolContext, run_tool
 from app.config import get_settings
+from tests.companies.kyungdong.scenario import scenario_company, seed_generated
 from tests.companies.kyungdong.test_quote_flow import NOW, generate
 from tests.helpers import create_user, execute
 from tests.order_helpers import admin_client, override_settings
-from tests.test_eto_simulator import scenario_company
-from tests.trace_helpers import scalar, seed_generated
+from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
 NEW_TOOLS = {

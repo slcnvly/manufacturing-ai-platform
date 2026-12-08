@@ -28,11 +28,11 @@ from simulator.agent_eval_trace import (
     user_ids,
     write_counts,
 )
+from tests.companies.kyungdong.scenario import scenario_company, seed_generated
 from tests.companies.kyungdong.test_quote_flow import generate
 from tests.helpers import create_user, execute
 from tests.order_helpers import admin_client
-from tests.test_eto_simulator import scenario_company
-from tests.trace_helpers import scalar, seed_generated
+from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
 
