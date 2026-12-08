@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { join } from 'node:path'
 import {
   FIXTURES,
+  OUT,
   choose,
   clearDate,
   confirmEstimate,
@@ -12,6 +13,7 @@ import {
   expect,
   field,
   fill,
+  homeScreen,
   kst,
   makeWorkOrdersFromTodo,
   open,
@@ -566,7 +568,16 @@ test.describe('관리자', () => {
     await page.locator('.ant-popconfirm:visible, .ant-popover:visible').getByRole('button').last().click()
     await expect(toast(page, /확정했습니다/)).toBeVisible()
     await page.goto('/hub-02')
-    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    // 기본 화면은 "지금 처리할 것"이다(끝난 것은 접혀 있다). 한 줄을 누르면 그 건의 서류가 옆에 열린다
+    const board = page.getByLabel('지금 처리할 것', { exact: true })
+    await expect(board.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(board.getByText(/끝난 것 \d+건\(접어 둠\)/)).toBeVisible()
+    await board.locator('tr.ant-table-row').first().click()
+    await expect(page.locator('.ant-drawer').getByLabel('이 건의 서류')).toContainText('다음 할 일')
+    await page.locator('.ant-drawer-close').click()
+    await page.screenshot({ path: join(OUT, '22-board.png'), fullPage: true })
+    // 수주 줄 전체와 검색은 한 번 더 들어가면 나온다
+    await page.getByText('전체 목록·검색(수주 줄 전체)').click()
     // 수주가 많으면 첫 쪽에 없을 수 있으므로 방금 올린 배치 번호로 거른다
     const batchFilter = page.getByPlaceholder('업로드 배치 번호')
     await batchFilter.fill(batchId)
@@ -794,6 +805,14 @@ test.describe('관리자', () => {
     await expect(card).toContainText(/견적 QT-\d{8}-\d{5} \(시스템에 있음\)/)
   })
 
+  test('46 첫 화면(관리자) — 역할의 할 일 묶음과 지금 처리할 것', async ({ page }) => {
+    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    // 확인 필요한 견적의 줄에서 바로 그 견적으로 간다
+    await page.getByLabel('확인 필요한 견적', { exact: true }).getByRole('button', { name: '확인하기' }).first().click()
+    await expect(page).toHaveURL(/\/qte-03\?estimate=\d+/)
+    await expect(page.getByLabel('견적 상태')).toBeVisible()
+  })
+
   test('27 없는 주소', async ({ page }) => {
     // 45개 기능 모두 화면이 생겨 "준비 중" 화면은 더 없다. 없는 주소만 확인한다.
     await page.goto('/no-such-page')
@@ -876,6 +895,13 @@ test.describe('생산·품질 역할', () => {
     await expect(drawer.getByRole('button', { name: '작업지시 확정 시각 고치기' })).toBeVisible()
   })
 
+  test('47 첫 화면(생산) — 만들 작업지시의 줄에서 그 건의 서류로 간다', async ({ page }) => {
+    await homeScreen(page, 'home-production', ['만들 작업지시', '진행 중'])
+    await page.getByLabel('만들 작업지시', { exact: true }).getByRole('button', { name: '작업지시 만들기' }).first().click()
+    await expect(page).toHaveURL(/\/prc-01\?todo=\d+/)
+    await expect(page.locator('.ant-drawer').getByLabel('이어진 서류')).toBeVisible()
+  })
+
   test('29d 끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
     await makeWorkOrdersFromTodo(page, CASE_TITLE, '29d')
     // 만든 작업지시는 공정실적관리 목록에서 견적번호로 찾을 수 있다
@@ -917,6 +943,16 @@ test.describe('생산·품질 역할', () => {
 
 test.describe('입고·출하 역할', () => {
   test.use({ storageState: stateOf('logistics') })
+
+  test('48 첫 화면(입고·출하) — 오늘 입고에서 입고 등록 창까지, 출하는 오늘 나갈 것이 먼저', async ({ page }) => {
+    await homeScreen(page, 'home-logistics', ['오늘 입고', '오늘 나갈 것'])
+    await page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' }).click()
+    await expect(page).toHaveURL(/\/inb-01\?new=1/)
+    await expect(dialog(page)).toBeVisible()
+    await page.goto('/shp-01')
+    await expect(page.getByLabel('오늘 나갈 것', { exact: true })).toBeVisible()
+    await page.screenshot({ path: join(OUT, 'home-logistics-shipments.png'), fullPage: true })
+  })
 
   test('09 클레임분석 — 등록·수정과 집계, 출하 전 LOT 거부', async ({ page, watch }) => {
     watch.allow(409, 422)
@@ -988,6 +1024,12 @@ test.describe('입고·출하 역할', () => {
 
 test.describe('조회 역할', () => {
   test.use({ storageState: stateOf('viewer') })
+
+  test('49 첫 화면(조회) — 진행 중과 오늘 나갈 것만, 처리 단추는 "보기"', async ({ page }) => {
+    await homeScreen(page, 'home-viewer', ['진행 중', '오늘 나갈 것'])
+    await expect(page.getByLabel('확인 필요한 견적', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('만들 작업지시', { exact: true })).toHaveCount(0)
+  })
 
   test('21b 역할 확인(조회) — 등록·수정·설정 버튼이 없다', async ({ page }) => {
     const checks: [string, string, string[]][] = [

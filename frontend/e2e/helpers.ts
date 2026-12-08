@@ -245,6 +245,17 @@ export async function makeWorkOrdersFromTodo(page: Page, title: string, shot: st
   await expect(row(todo, title)).toHaveCount(0)
 }
 
+// 역할별 첫 화면: 그 역할의 할 일 묶음과 "지금 처리할 것"이 보인다. 화면 그림은 home-<역할>.png.
+export async function homeScreen(page: Page, shot: string, sections: string[]): Promise<void> {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: /님이 지금 할 일/ })).toBeVisible()
+  for (const section of sections) {
+    await expect(page.getByLabel(section, { exact: true })).toBeVisible()
+  }
+  await expect(page.getByLabel('지금 처리할 것', { exact: true })).toBeVisible()
+  await page.screenshot({ path: join(OUT, `${shot}.png`), fullPage: true })
+}
+
 export function dialog(page: Page): Locator {
   // 서랍(Drawer)·달력도 dialog 역할이라, 모달 창만 고른다
   // 닫힌 모달이 DOM에 남아 있을 수 있어, 보이는 버튼이 든 모달만 고른다

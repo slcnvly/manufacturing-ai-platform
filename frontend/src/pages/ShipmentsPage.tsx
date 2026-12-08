@@ -2,7 +2,7 @@
 // 출하번호·제품 LOT은 서버가 부여한다. 필수 검사에 합격한 제작 건만 출하 완료를 넣을 수 있다(서버가 판단).
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, DatePicker, Flex, Form, Input, Modal, Segmented, Select, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Segmented, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
@@ -37,6 +37,66 @@ function OnTimeTag({ shipment }: { shipment: Shipment }) {
   if (shipment.shipped_at === null) return <Tag color="blue">출하 전</Tag>
   if (shipment.on_time === null) return <Tag>납기일 없음</Tag>
   return shipment.on_time ? <Tag color="green">납기 안</Tag> : <Tag color="red">납기 넘김</Tag>
+}
+
+// 오늘 나갈 것: 오늘까지 나갈 출하 예정을 먼저 보여 주고, 한 줄에서 수량을 확인하고 출하 완료까지 누른다.
+// 칸의 순서는 송장과 같다(받는 곳 → 품명 → 수량 → 번호). 검사가 끝나지 않은 건은 서버가 이유와 함께 막는다.
+function TodayShipments({ canWrite }: { canWrite: boolean }) {
+  const { message } = App.useApp()
+  const client = useQueryClient()
+  const today = dayjs().format('YYYY-MM-DD')
+  const planned = useQuery({
+    queryKey: ['shp', 'shipments', 'today'],
+    queryFn: () => apiFetch<ShipmentPage>('/shp/shipments', { query: { state: 'planned', page: 1, page_size: 100 } }),
+  })
+  const [blocked, setBlocked] = useState<Record<number, string>>({})
+  const complete = useMutation({
+    mutationFn: (row: Shipment) =>
+      apiFetch<Shipment>(`/shp/shipments/${row.id}`, {
+        method: 'PATCH',
+        body: { planned_ship_date: row.planned_ship_date, shipped_at: new Date().toISOString(), remarks: row.remarks },
+      }),
+    onSuccess: (saved) => {
+      message.success(`출하 완료로 저장했습니다. 출하 ${saved.shipment_no}`)
+      void client.invalidateQueries({ queryKey: ['shp'] })
+    },
+    onError: (error, row) => setBlocked((before) => ({ ...before, [row.id]: errorMessage(error) })),
+  })
+  const rows = (planned.data?.items ?? [])
+    .filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today)
+    // 오늘 예정이 맨 위, 지난 것은 가까운 날부터
+    .sort((a, b) => (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''))
+  const columns: TableColumnsType<Shipment> = [
+    { title: '받는 곳', dataIndex: 'customer_name' },
+    { title: '품명', dataIndex: 'product_name' },
+    { title: '수량', key: 'quantity', align: 'right', render: (_, r) => r.quantity ?? '-' },
+    { title: '출하번호', dataIndex: 'shipment_no' },
+    { title: '제품 LOT', dataIndex: 'product_lot_no' },
+    { title: '출하 예정일', key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="orange">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
+    {
+      title: '처리',
+      key: 'go',
+      render: (_, r) =>
+        blocked[r.id] ? (
+          <Typography.Text type="danger">{blocked[r.id]}</Typography.Text>
+        ) : canWrite ? (
+          <Button size="small" type="primary" loading={complete.isPending && complete.variables?.id === r.id} onClick={() => complete.mutate(r)}>
+            출하 완료
+          </Button>
+        ) : (
+          '출하 전'
+        ),
+    },
+  ]
+  return (
+    <Card size="small" title={`오늘 나갈 것 ${rows.length}건`} aria-label="오늘 나갈 것">
+      {rows.length === 0 ? (
+        <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
+      ) : (
+        <Table<Shipment> size="small" rowKey="id" columns={columns} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} />
+      )}
+    </Card>
+  )
 }
 
 export function ShipmentsPage() {
@@ -157,6 +217,7 @@ export function ShipmentsPage() {
           description="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다."
         />
       )}
+      <TodayShipments canWrite={canWrite} />
       <Flex gap={8} wrap align="center">
         <Input.Search
           allowClear

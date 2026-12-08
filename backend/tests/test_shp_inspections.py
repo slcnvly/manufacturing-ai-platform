@@ -161,7 +161,8 @@ def test_shp03_permissions(make_client: MakeClient, test_engine: Engine) -> None
         ship = {"production_order_id": order_id}
         assert production.post("/shp/shipments", json=ship, headers=CSRF).status_code == 403
         assert production.get("/auth/me").json()["actions"] == ["inspection.write"]
-        assert other.get("/auth/me").json()["actions"] == []
+        # 견적 담당의 동작 권한은 수주 엑셀 올리기뿐이다(검사·출하 등록은 없다)
+        assert other.get("/auth/me").json()["actions"] == ["order_import.write"]
     assert count(test_engine, "inspections") == 1 and count(test_engine, "shipments") == 0
 
 

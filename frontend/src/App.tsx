@@ -1,10 +1,11 @@
 import { Result } from 'antd'
 import type { ComponentType } from 'react'
-import { Navigate, Route, Routes } from 'react-router'
+import { Route, Routes } from 'react-router'
 import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
 import { useMe } from './auth/context'
-import { FEATURES, MENU_GROUPS, menuCodeOf, type Feature } from './features'
+import { FEATURES, menuCodeOf, type Feature } from './features'
 import { AppLayout } from './layout/AppLayout'
+import { HomePage } from './pages/HomePage'
 import { AgentHistoryPage } from './pages/AgentHistoryPage'
 import { AgentQueryPage } from './pages/AgentQueryPage'
 import { DecisionSupportPage } from './pages/DecisionSupportPage'
@@ -120,15 +121,6 @@ function FeatureRoute({ feature }: { feature: Feature }) {
   return Page ? <Page /> : <PlaceholderPage feature={feature} />
 }
 
-function HomeRedirect() {
-  const me = useMe()
-  const first = MENU_GROUPS.find((g) => me.permissions[g.code] !== undefined)?.features[0]
-  if (!first) {
-    return <Result status="403" title="사용할 수 있는 메뉴가 없습니다." />
-  }
-  return <Navigate to={first.path} replace />
-}
-
 function App() {
   return (
     <Routes>
@@ -136,7 +128,8 @@ function App() {
       <Route element={<RequireAuth />}>
         <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
         <Route element={<AppLayout />}>
-          <Route index element={<HomeRedirect />} />
+          {/* 첫 화면: 역할마다 지금 할 일(45개 기능 화면은 왼쪽 메뉴에 그대로 있다) */}
+          <Route index element={<HomePage />} />
           {FEATURES.map((feature) => (
             <Route key={feature.id} path={feature.path} element={<FeatureRoute feature={feature} />} />
           ))}

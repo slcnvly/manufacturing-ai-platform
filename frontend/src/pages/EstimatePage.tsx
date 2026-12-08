@@ -411,8 +411,11 @@ function DrawingPreview({ file }: { file: SourceOption }) {
 function NewEstimate({ kit, onCreated }: { kit: Kit; onCreated: (estimate: Estimate) => void }) {
   const { message } = App.useApp()
   const types = Object.keys(kit.source_types)
-  const [sourceType, setSourceType] = useState(types[0])
-  const [sourceId, setSourceId] = useState<number | null>(null)
+  // 첫 화면의 "견적 시작"으로 오면 주소의 start(종류:id)로 자료가 골라져 있다
+  const [start] = useState(() => (new URLSearchParams(window.location.search).get('start') ?? '').split(':'))
+  const preset = types.includes(start[0]) && Number(start[1]) > 0
+  const [sourceType, setSourceType] = useState(preset ? start[0] : types[0])
+  const [sourceId, setSourceId] = useState<number | null>(preset ? Number(start[1]) : null)
   const sources = useQuery({
     queryKey: ['qte', 'estimate-sources', sourceType],
     queryFn: () => apiFetch<{ items: SourceOption[] }>('/qte/estimate-sources', { query: { source_type: sourceType } }),

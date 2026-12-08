@@ -461,11 +461,22 @@ def test_hub01_data_source_required(admin: TestClient) -> None:
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("role", ["viewer", "estimator", "production", "logistics"])
-def test_hub01_non_admin_cannot_upload_confirm_cancel(
+def test_hub01_estimator_can_upload_and_confirm(
+    make_client: Callable[[], TestClient], test_engine: Engine, admin: TestClient
+) -> None:
+    """HUB-01: 수주 엑셀 올리기·확정은 관리자와 견적 담당이 한다(사용자 결정 2026-12-08)."""
+    client = role_client(make_client, test_engine, "est1", "estimator")
+    assert client.get("/auth/me").json()["actions"] == ["order_import.write"]
+    batch = upload_ok(client, case_normal())
+    assert confirm(client, batch["id"]).status_code == 200
+    assert count(test_engine, "sales_orders") > 0
+
+
+@pytest.mark.parametrize("role", ["viewer", "production", "logistics"])
+def test_hub01_other_roles_cannot_upload_confirm_cancel(
     make_client: Callable[[], TestClient], test_engine: Engine, admin: TestClient, role: str
 ) -> None:
-    """부정 테스트: V0.5 권한표에서 HUB 쓰기는 admin만. 읽기는 모든 역할."""
+    """부정 테스트(HUB-01): 수주 올리기는 관리자와 견적 담당만. 읽기는 모든 역할."""
     batch = upload_ok(admin, case_normal())
     client = role_client(make_client, test_engine, f"{role}1", role)
     assert upload(client, case_no_order_sheet()).status_code == 403

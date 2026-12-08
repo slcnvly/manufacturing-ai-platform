@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     estimate_min_basis_count: int = Field(default=3, gt=0)
     # 견적번호 접두어(번호 = 접두어-YYMMDD-순번) [가정]
     estimate_no_prefix: str = Field(default="ES", min_length=1, max_length=10)
+    # 첫 화면의 "납기 임박": 납기가 오늘부터 이 일수 안인 건(지난 것도 넣는다) [가정]
+    home_due_soon_days: int = Field(default=7, ge=0, le=365)
 
     # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
     # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).

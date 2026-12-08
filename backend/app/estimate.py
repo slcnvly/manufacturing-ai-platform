@@ -257,6 +257,8 @@ class EstimateKit:
     to_work: Callable[[WorkRequest], Sequence[Any]] | None = None
     # 이 견적의 일이 다른 길로 이미 작업지시가 됐는가(할 일 목록에서 빼려고 묻는다)
     work_made: Callable[[Session, Any], bool] | None = None
+    # 현장 단위 회사: 이 출처 종류의 출처 id가 현장 부재 목록의 id다(현장과 견적을 잇는 데 쓴다)
+    site_source: str = ""
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)
