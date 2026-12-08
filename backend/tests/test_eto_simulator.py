@@ -12,7 +12,7 @@ from statistics import mean
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
-from app.company import installed_companies, load_profile
+from app.company import load_profile
 from app.models import (
     Claim,
     Inspection,
@@ -27,19 +27,20 @@ from simulator.eto import EtoData, clear_generated, generate, load
 ANCHOR = date(2026, 11, 2)
 
 
+# 공정·검사·가상 생산 시나리오가 있는 테스트 전용 회사(tests/company_fixtures/testplant)
+SCENARIO_COMPANY = "testplant"
+
+
 def scenario_company() -> str:
-    """시나리오가 있는 회사(회사 이름을 테스트에 적지 않는다)."""
-    for code in installed_companies():
-        try:
-            importlib.import_module(f"app.companies.{code}.eto_scenario")
-        except ModuleNotFoundError:
-            continue
-        return code
-    raise AssertionError("시나리오가 있는 회사가 없습니다.")
+    """공통 코드 테스트가 쓰는 시나리오 회사: 공정·검사가 있는 테스트 전용 회사.
+
+    실제 회사의 시나리오는 test_company_scenarios.py와 그 회사의 테스트 폴더에서 본다.
+    """
+    return SCENARIO_COMPANY
 
 
-def make_data(count: int = 80, seed: int | None = None) -> EtoData:
-    company = scenario_company()
+def make_data(count: int = 80, seed: int | None = None, company: str | None = None) -> EtoData:
+    company = company or scenario_company()
     profile = load_profile(company)
     scenario = importlib.import_module(f"app.companies.{company}.eto_scenario").SCENARIO
     kwargs = {} if seed is None else {"seed": seed}
@@ -98,8 +99,16 @@ def test_prc01_generated_chain_is_linked_by_numbers() -> None:
 
 
 def test_kpi01_generated_lead_times_are_near_plan_baseline() -> None:
-    """제조 리드타임은 약 55일, 수주출하는 약 60일 근처이고 일부는 납기를 넘긴다 (KPI-01)."""
-    data = make_data()
+    """리드타임 평균이 프로필의 기준값 근처이고 일부는 납기를 넘긴다 (KPI-01)."""
+    check_lead_times_near_baseline(scenario_company())
+
+
+def check_lead_times_near_baseline(company: str) -> None:
+    """가상 자료의 리드타임 평균이 그 회사 프로필의 기준값 ±3% 안, 납기 준수율이 약 60%인지 본다.
+
+    실제 회사의 시나리오는 그 회사의 테스트 폴더에서 이 확인을 부른다.
+    """
+    data = make_data(company=company)
     manufacturing: list[float] = []
     order_to_ship: list[float] = []
     late = 0
@@ -119,7 +128,7 @@ def test_kpi01_generated_lead_times_are_near_plan_baseline() -> None:
         if order.shipped_at.date() > order.due_date:
             late += 1
     # 조정(2026-11-22): 평균이 회사 프로필의 기준값 ±3% 안, 납기 준수율이 약 60%
-    baselines = [k.baseline_hours for k in load_profile(scenario_company()).lead_time_kpis]
+    baselines = [k.baseline_hours for k in load_profile(company).lead_time_kpis]
     assert len(baselines) == 2
     for hours, baseline in zip(
         (mean(manufacturing) * 24, mean(order_to_ship) * 24), baselines, strict=True

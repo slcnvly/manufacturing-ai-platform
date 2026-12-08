@@ -2,7 +2,7 @@
 
 import tomllib
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -149,26 +149,6 @@ def test_adm04_broken_stored_value_falls_back_to_default(test_engine: Engine) ->
         )
     with pytest.raises(InvalidSetting):
         business_settings.parse(SPEC_BY_KEY["delivery_soon_days"], "999")
-
-
-def test_adm04_quote_validity_uses_changed_value(
-    make_client: MakeClient, test_engine: Engine
-) -> None:
-    """견적 유효 기간을 바꾸면 새로 만드는 견적서의 유효기한에 적용된다 (ADM-04, QTE-03)."""
-    from tests.test_quote_flow import generate
-
-    client = admin_client(make_client, test_engine)
-    assert (
-        client.patch(f"{URL}/qte_quote_valid_days", json={"value": "45"}, headers=CSRF).status_code
-        == 200
-    )
-    generate(client, test_engine, 1)
-    valid_until, created = scalar(
-        test_engine,
-        "SELECT valid_until::text || '|' || (created_at AT TIME ZONE 'Asia/Seoul')::date::text"
-        " FROM quote_documents",
-    ).split("|")
-    assert date.fromisoformat(valid_until) - date.fromisoformat(created) == timedelta(days=45)
 
 
 def test_adm04_permissions(make_client: MakeClient, test_engine: Engine) -> None:

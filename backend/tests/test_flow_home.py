@@ -1,27 +1,19 @@
-"""역할별 첫 화면과 "지금 처리할 것" (QTE-03, PRC-01, INB-01, SHP-01, HUB-02)."""
+"""역할별 첫 화면과 "지금 처리할 것" (QTE-03, PRC-01, INB-01, SHP-01, HUB-02).
 
-from collections.abc import Callable, Iterator
+현장 단위 회사의 "지금 처리할 것"은 그 회사의 테스트 폴더에서 본다.
+"""
+
+from collections.abc import Callable
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from tests.helpers import CSRF
-from tests.order_helpers import admin_client, override_settings, role_client
+from tests.order_helpers import admin_client, role_client
 from tests.test_estimate import _create
-from tests.test_estimate_companies import _finish, _make
 from tests.test_flow import _confirmed, _customer, _work
-from tests.test_qte_site_api import _company, _customers, _masters, _post
-from tests.test_qte_site_quote_api import _lines, _site
 
 MakeClient = Callable[[], TestClient]
-
-
-@pytest.fixture
-def site_company() -> Iterator[None]:
-    with override_settings(company=_company(True)):
-        yield
 
 
 def _sections(client: TestClient) -> dict[str, dict[str, Any]]:
@@ -90,34 +82,3 @@ def test_board_orders(make_client: MakeClient, test_engine: Engine) -> None:
     assert (item["state"], item["next_step"]) == ("start", "공정 실적 넣기")
     assert item["estimate_id"] == done["id"] and item["due_date"] == "2026-05-01"
     assert {"견적서", "작업지시·공정 실적", "출하"} <= {d["label"] for d in item["docs"]}
-
-
-def test_board_sites_move_through_steps(
-    make_client: MakeClient, test_engine: Engine, site_company: None
-) -> None:
-    """지금 처리할 것(현장 단위): 도면 → 부재 목록 → 견적 → 작업지시 → 생산·출하로 단계가 바뀐다."""
-    client = admin_client(make_client, test_engine)
-    first, _ = _customers(client, test_engine)
-    _masters(client, first)
-    site = _site(client, first)
-
-    def state() -> tuple[str, str]:
-        board = client.get("/flow/board").json()
-        assert board["kind"] == "sites"
-        (item,) = board["items"]
-        assert item["no"] == site["site_no"]
-        return item["state"], item["next_step"]
-
-    assert state() == ("drawing", "도면 올리기")
-    draft = _post(client, f"/qte/sites/{site['id']}/member-lists", _lines())
-    assert state() == ("members", "부재 목록 확인·확정")
-    confirmed = client.post(f"/qte/member-lists/{draft['id']}/confirm", headers=CSRF)
-    assert confirmed.status_code == 200
-    assert state() == ("estimate", "견적 작성·확정")
-    made = _make(client, "member_list", draft["id"], quote_date="2026-04-07")
-    bolt = next(s for s in made["sections"] if s["key"] == "bolts")["lines"][0]["line_key"]
-    done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
-    assert done.status_code == 200, done.text
-    assert state() == ("work", "작업지시 만들기")
-    assert _work(client, done.json()["id"]).status_code == 201
-    assert state() == ("produce", "공정 실적 넣기")

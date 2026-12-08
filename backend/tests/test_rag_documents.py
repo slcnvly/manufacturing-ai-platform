@@ -427,12 +427,18 @@ def test_inb05_document_numbers_are_evidence_with_source() -> None:
 # ---------------------------------------------------------------- 가상 문서 묶음·회사 분리
 
 
-def test_inb05_sample_documents_seed_is_idempotent_and_synthetic_only(test_engine: Engine) -> None:
+# 가상 문서 묶음과 평가 문항은 회사 폴더에 있다. 아래 네 가지 확인은 본문만 여기에 두고, 테스트는
+# 그 묶음이 있는 회사의 테스트 폴더(tests/companies/<회사>/test_rag_sample_documents.py)에서 부른다.
+
+
+def check_sample_documents_seed_is_idempotent_and_synthetic_only(
+    company: str, test_engine: Engine
+) -> None:
     """가상 문서 묶음을 넣고 색인한다. 다시 돌려도 늘지 않고, 실제 환경에서는 돌지 않는다.
 
     요구사항 INB-05.
     """
-    settings = _settings()
+    settings = _settings(company=company)
     samples = profile_for(settings).sample_documents
     assert 8 <= len(samples) <= 10
     for sample in samples:
@@ -454,18 +460,18 @@ def test_inb05_sample_documents_seed_is_idempotent_and_synthetic_only(test_engin
             seed(db, settings.model_copy(update={"data_kind": "real"}), FakeEmbedder())
 
 
-def test_inb05_other_company_documents_are_not_loaded_or_searched(
-    make_client: MakeClient, test_engine: Engine
+def check_other_company_documents_are_not_loaded_or_searched(
+    company: str, make_client: MakeClient, test_engine: Engine
 ) -> None:
     """회사 분리: 다른 회사 설정에서는 이 회사의 가상 문서를 넣지도, 읽지도, 찾지도 못한다.
 
     요구사항 INB-05, SHP-05.
     """
-    owner = scenario_company()
+    owner = company
     others = [c for c in installed_companies() if c != owner]
     assert others, "회사 폴더가 둘 이상 있어야 한다"
     other = others[0]
-    owner_settings = _settings()
+    owner_settings = _settings(company=company)
     other_settings = owner_settings.model_copy(update={"company": other})
     sample = profile_for(owner_settings).sample_documents[0]
     # 다른 회사 프로필에는 이 묶음이 없고, 다른 회사 폴더에서는 그 파일을 읽을 수 없다
@@ -496,14 +502,28 @@ def test_inb05_other_company_documents_are_not_loaded_or_searched(
     assert "company" not in columns
 
 
-def test_inb05_shp05_scopes_include_document_search_and_examples(
+def test_inb05_shp05_scopes_include_document_search(
     make_client: MakeClient, test_engine: Engine
+) -> None:
+    """입고·출하 Agent 화면의 도구 묶음에 문서 검색이 있다. 문서가 없으면 예시 질문도 없다."""
+    assert "search_documents" in SCOPES["INB-05"].tools
+    assert "search_documents" in SCOPES["SHP-05"].tools
+    assert "search_documents" not in SCOPES["AGT-02"].tools
+    client = admin_client(make_client, test_engine)
+    with override_settings(**_settings().model_dump()):
+        inbound = client.get("/agt/scopes/INB-05").json()
+    assert inbound["examples"] == []
+    assert "search_documents" in [t["name"] for t in inbound["tools"]]
+
+
+def check_scopes_show_document_examples(
+    company: str, make_client: MakeClient, test_engine: Engine
 ) -> None:
     """입고·출하 Agent 화면의 도구 묶음에 문서 검색이 있고, 문서가 있으면 예시 질문이 생긴다."""
     assert "search_documents" in SCOPES["INB-05"].tools
     assert "search_documents" in SCOPES["SHP-05"].tools
     assert "search_documents" not in SCOPES["AGT-02"].tools
-    settings = _settings()
+    settings = _settings(company=company)
     client = admin_client(make_client, test_engine)
     with override_settings(**settings.model_dump()):
         assert client.get("/agt/scopes/INB-05").json()["examples"] == []
@@ -518,9 +538,9 @@ def test_inb05_shp05_scopes_include_document_search_and_examples(
     assert "search_documents" in [t["name"] for t in inbound["tools"]]
 
 
-def test_inb05_document_eval_cases_and_judge() -> None:
+def check_document_eval_cases_and_judge(company: str) -> None:
     """평가 문항: 10문항 이상, 문서에 답이 없는 문항 포함. 지어낸 답은 통과하지 못한다 (INB-05)."""
-    settings = _settings()
+    settings = _settings(company=company)
     cases = load_cases(settings)
     doc_nos = {s.doc_no for s in profile_for(settings).sample_documents}
     answerable = [c for c in cases if c.expect == "answer"]
