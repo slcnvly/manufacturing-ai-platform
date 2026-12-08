@@ -1,0 +1,1099 @@
+"""견적 작성 API (QTE-03): 추정값으로 견적이 끝까지 나오고, 사람이 확인·수정한 뒤 확정한다.
+
+- 회사 견적 도구(app.estimate.kit_for)가 없는 회사에서는 404다.
+- 견적은 금액 자료다. 모든 경로가 QTE 권한 + can_view_prices를 요구한다(읽기도 같다).
+- 값이 없어도 합계를 낸다(없는 값은 0). 응답에는 늘 "추정 n건, 없음 n건 포함"이 함께 간다.
+- 값을 고치면 "사람이 넣음"(확실)이 되고 알림이 사라지며 합계를 바로 다시 계산한다.
+  누가 언제 무엇을 얼마에서 얼마로 바꿨는지는 estimate_value_edits에 남긴다
+  (감사 로그에는 금액을 남기지 않는다).
+- 확정 조건: 없음(빨강)은 값을 넣거나 "0이 맞음"을 하나씩 확인, 추정(노랑)은 "추천값 그대로 씀"을
+  한꺼번에 확인할 수 있다. 확정한 판은 고치지 않는다(새 판을 만든다).
+- 지우는 기능은 없다(고치는 중인 판에서 줄을 빼는 것만 있다).
+"""
+
+import io
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.audit import AuditContext, record_audit
+from app.auth_deps import CurrentUser
+from app.config import Settings, get_settings
+from app.db import get_db
+from app.estimate import (
+    ORIGIN_LABELS,
+    STATE_LABELS,
+    BuildContext,
+    BuildError,
+    Cell,
+    Cells,
+    Column,
+    Computed,
+    Counts,
+    EstimateKit,
+    Section,
+    ValueDraft,
+    confirm_blockers,
+    count_states,
+    kit_for,
+    summary_text,
+    won,
+)
+from app.estimate_recommend import Recommender
+from app.models import Estimate, EstimateValue, EstimateValueEdit, User
+from app.numbering import next_day_number
+from app.permissions import can_view_prices, require_permission
+from app.trace import local_date
+
+router = APIRouter(prefix="/qte", tags=["qte"])
+
+NO_KIT = "이 회사에는 견적 작성 화면이 없습니다."
+PRICE_FORBIDDEN = "견적 금액을 볼 수 있는 역할만 쓸 수 있습니다."
+NOT_FOUND = "견적을 찾을 수 없습니다."
+VALUE_NOT_FOUND = "값을 찾을 수 없습니다."
+CONFIRMED = "확정한 견적은 고칠 수 없습니다. 새 판을 만들어 주세요."
+NOT_CONFIRMED = "확정한 견적에서만 새 판을 만들 수 있습니다."
+UNKNOWN_SOURCE = "이 회사에서 쓰지 않는 출처 종류입니다."
+NOT_EDITABLE = "고칠 수 없는 칸입니다."
+BAD_CHOICE = "고를 수 없는 값입니다."
+NEGATIVE = "0 이상의 값을 넣어 주세요."
+NEED_VALUE = "값을 넣어 주세요."
+NOT_MISSING = '"0이 맞음"은 없음(빨강) 항목에서만 확인할 수 있습니다.'
+NOT_ADDABLE = "줄을 더하거나 뺄 수 없는 묶음입니다."
+LINE_NOT_FOUND = "줄을 찾을 수 없습니다."
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_LINES = 500
+
+ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
+WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
+Db = Annotated[Session, Depends(get_db)]
+AppSettings = Annotated[Settings, Depends(get_settings)]
+
+
+def _kit(settings: Settings, current: CurrentUser) -> EstimateKit:
+    kit = kit_for(settings)
+    if kit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NO_KIT)
+    if not can_view_prices(current.user.role):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=PRICE_FORBIDDEN)
+    return kit
+
+
+def _estimate(db: Session, settings: Settings, estimate_id: int, *, lock: bool = False) -> Estimate:
+    row = db.get(Estimate, estimate_id, with_for_update=lock)
+    if row is None or row.data_source != settings.data_kind:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    return row
+
+
+def _draft(db: Session, settings: Settings, estimate_id: int) -> Estimate:
+    row = _estimate(db, settings, estimate_id, lock=True)
+    if row.status != "draft":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CONFIRMED)
+    return row
+
+
+def _values(db: Session, estimate_id: int) -> list[EstimateValue]:
+    return list(
+        db.scalars(
+            select(EstimateValue)
+            .where(EstimateValue.estimate_id == estimate_id)
+            .order_by(EstimateValue.line_sort, EstimateValue.line_key, EstimateValue.id)
+        )
+    )
+
+
+def _cells(values: list[EstimateValue]) -> Cells:
+    return Cells(
+        Cell(v.section, v.line_key, v.line_sort, v.field, v.value, v.text_value, v.state)
+        for v in values
+    )
+
+
+def _counts(values: list[EstimateValue]) -> Counts:
+    return count_states((v.state, v.accepted) for v in values)
+
+
+def _refresh(db: Session, kit: EstimateKit, row: Estimate, user_id: int) -> None:
+    """값이 바뀐 뒤 합계와 건수를 다시 계산해 견적 행에 둔다."""
+    db.flush()
+    values = _values(db, row.id)
+    computed = kit.compute(_cells(values))
+    counts = _counts(values)
+    row.total_amount = won(computed.total)
+    row.estimated_count = counts.estimated
+    row.missing_count = counts.missing
+    row.updated_by = user_id
+    row.updated_at = func.now()
+
+
+def _audit(
+    db: Session, request: Request, current: CurrentUser, action: str, row: Estimate, **more: Any
+) -> None:
+    # 감사 로그에는 금액을 남기지 않는다(금액은 estimate_value_edits에 있다)
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action=action,
+        target_type="estimate",
+        target_id=row.id,
+        actor_user_id=current.user.id,
+        after={"estimate_no": row.estimate_no, "revision": row.revision, **more},
+    )
+
+
+# ---------------------------------------------------------------- 응답 모양
+
+
+class ColumnOut(BaseModel):
+    field: str
+    label: str
+    kind: str
+    unit: str
+    derived: bool
+    choices: dict[str, str]
+
+
+class SectionOut(BaseModel):
+    key: str
+    label: str
+    hint: str
+    addable: bool
+    columns: list[ColumnOut]
+
+
+class KitOut(BaseModel):
+    source_types: dict[str, str]
+    sections: list[SectionOut]
+    state_labels: dict[str, str]
+    origin_labels: dict[str, str]
+    methods: dict[str, str]
+    document_title: str
+    history_days: int
+    min_basis_count: int
+
+
+class SourceOut(BaseModel):
+    source_id: int
+    label: str
+    detail: str
+
+
+class CellOut(BaseModel):
+    id: int
+    field: str
+    kind: str
+    value: Decimal | None
+    text_value: str | None
+    state: str
+    origin: str
+    reason: str | None
+    basis: dict[str, Any] | None
+    accepted: bool
+
+
+class LineOut(BaseModel):
+    line_key: str
+    cells: list[CellOut]
+    derived: dict[str, Decimal]
+    amount: Decimal | None
+
+
+class SectionLinesOut(BaseModel):
+    key: str
+    lines: list[LineOut]
+
+
+class SummaryRowOut(BaseModel):
+    key: str
+    label: str
+    amount: Decimal
+    strong: bool
+
+
+class CheckItemOut(BaseModel):
+    no: int
+    value_id: int
+    section: str
+    line_key: str
+    field: str
+    what: str
+    state: str
+    why: str
+    current: str
+    basis: str
+    accepted: bool
+
+
+class EstimateOut(BaseModel):
+    id: int
+    estimate_no: str
+    revision: int
+    source_type: str
+    source_id: int | None
+    source_label: str | None
+    title: str
+    customer_name: str | None
+    quote_date: date
+    status: str
+    is_final: bool
+    total_amount: Decimal
+    estimated_count: int
+    missing_count: int
+    open_count: int
+    summary_text: str
+    notes: list[str]
+    data_source: str
+    created_at: datetime
+    updated_at: datetime
+    confirmed_at: datetime | None
+    sections: list[SectionLinesOut] | None = None
+    summary: list[SummaryRowOut] | None = None
+    checklist: list[CheckItemOut] | None = None
+    blockers: list[str] | None = None
+
+
+class EditOut(BaseModel):
+    id: int
+    line_key: str
+    field: str
+    action: str
+    old_value: Decimal | None
+    new_value: Decimal | None
+    old_text: str | None
+    new_text: str | None
+    old_state: str | None
+    user_name: str
+    created_at: datetime
+
+
+def _number_text(value: Decimal | None, column: Column | None) -> str:
+    if value is None:
+        return "-"
+    if column is not None and column.kind == "money":
+        return f"{won(value):,}"
+    return f"{value.normalize():f}"
+
+
+def _value_text(value: EstimateValue, column: Column | None) -> str:
+    if value.kind in ("text", "choice"):
+        text = value.text_value or "-"
+        return column.choices.get(text, text) if column is not None else text
+    text = _number_text(value.value, column)
+    if column is None or value.value is None:
+        return text
+    return f"{text} {column.unit}".strip()
+
+
+def _basis_text(basis: dict[str, Any] | None) -> str:
+    if not basis:
+        return ""
+    parts = [str(basis.get("method_label") or basis.get("method") or "")]
+    if basis.get("count") is not None:
+        parts.append(f"지난 견적 {basis['count']}건")
+    if basis.get("min") is not None and basis.get("max") is not None:
+        parts.append(f"범위 {basis['min']} ~ {basis['max']}")
+    if basis.get("sources"):
+        parts.append("견적 " + ", ".join(str(s) for s in basis["sources"]))
+    if basis.get("note"):
+        parts.append(str(basis["note"]))
+    return " · ".join(p for p in parts if p)
+
+
+def _line_names(values: list[EstimateValue]) -> dict[str, str]:
+    """줄 이름: 그 줄의 name 칸 글자(없으면 줄 key)."""
+    names: dict[str, str] = {}
+    for value in values:
+        if value.field == "name" and value.text_value:
+            names[value.line_key] = value.text_value
+    return names
+
+
+def _checklist(kit: EstimateKit, values: list[EstimateValue]) -> list[CheckItemOut]:
+    names = _line_names(values)
+    items: list[CheckItemOut] = []
+    for value in values:
+        if value.state == "sure":
+            continue
+        section = kit.section(value.section)
+        column = section.column(value.field) if section else None
+        label = column.label if column else value.field
+        line = names.get(value.line_key, "")
+        items.append(
+            CheckItemOut(
+                no=len(items) + 1,
+                value_id=value.id,
+                section=value.section,
+                line_key=value.line_key,
+                field=value.field,
+                what=" · ".join(p for p in ((section.label if section else ""), line, label) if p),
+                state=value.state,
+                why=value.reason or ORIGIN_LABELS.get(value.origin, value.origin),
+                current=_value_text(value, column),
+                basis=_basis_text(value.basis),
+                accepted=value.accepted,
+            )
+        )
+    return items
+
+
+def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed) -> list[Any]:
+    out: list[SectionLinesOut] = []
+    for section in kit.sections:
+        lines: dict[str, LineOut] = {}
+        for value in values:
+            if value.section != section.key:
+                continue
+            line = lines.setdefault(
+                value.line_key,
+                LineOut(
+                    line_key=value.line_key,
+                    cells=[],
+                    derived=dict(computed.derived.get(value.line_key, {})),
+                    amount=computed.amounts.get(value.line_key),
+                ),
+            )
+            line.cells.append(
+                CellOut(
+                    id=value.id,
+                    field=value.field,
+                    kind=value.kind,
+                    value=value.value,
+                    text_value=value.text_value,
+                    state=value.state,
+                    origin=value.origin,
+                    reason=value.reason,
+                    basis=value.basis,
+                    accepted=value.accepted,
+                )
+            )
+        out.append(SectionLinesOut(key=section.key, lines=list(lines.values())))
+    return out
+
+
+def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> EstimateOut:
+    values = _values(db, row.id) if detail else []
+    counts = (
+        _counts(values)
+        if detail
+        else Counts(row.estimated_count, row.missing_count, row.missing_count, 0)
+    )
+    out = EstimateOut(
+        id=row.id,
+        estimate_no=row.estimate_no,
+        revision=row.revision,
+        source_type=row.source_type,
+        source_id=row.source_id,
+        source_label=row.source_label,
+        title=row.title,
+        customer_name=row.customer_name,
+        quote_date=row.quote_date,
+        status=row.status,
+        is_final=row.is_final,
+        total_amount=row.total_amount,
+        estimated_count=row.estimated_count,
+        missing_count=row.missing_count,
+        open_count=counts.open_total if detail else row.estimated_count + row.missing_count,
+        summary_text=summary_text(counts),
+        notes=list(row.notes),
+        data_source=row.data_source,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        confirmed_at=row.confirmed_at,
+    )
+    if detail:
+        computed = kit.compute(_cells(values))
+        out.sections = _sections(kit, values, computed)
+        out.summary = [
+            SummaryRowOut(key=s.key, label=s.label, amount=won(s.amount), strong=s.strong)
+            for s in computed.summary
+        ]
+        out.checklist = _checklist(kit, values)
+        out.blockers = confirm_blockers(counts) if row.status == "draft" else []
+    return out
+
+
+def _section_out(section: Section) -> SectionOut:
+    return SectionOut(
+        key=section.key,
+        label=section.label,
+        hint=section.hint,
+        addable=section.addable,
+        columns=[
+            ColumnOut(
+                field=c.field,
+                label=c.label,
+                kind=c.kind,
+                unit=c.unit,
+                derived=c.derived,
+                choices=dict(c.choices),
+            )
+            for c in section.columns
+        ],
+    )
+
+
+# ---------------------------------------------------------------- 견적 도구, 출처
+
+
+@router.get("/estimate-kit")
+def get_kit(current: ReadUser, settings: AppSettings) -> KitOut:
+    kit = _kit(settings, current)
+    return KitOut(
+        source_types=dict(kit.source_types),
+        sections=[_section_out(s) for s in kit.sections],
+        state_labels=STATE_LABELS,
+        origin_labels=ORIGIN_LABELS,
+        methods=dict(kit.methods),
+        document_title=kit.document_title,
+        history_days=settings.estimate_history_days,
+        min_basis_count=settings.estimate_min_basis_count,
+    )
+
+
+@router.get("/estimate-sources")
+def list_sources(
+    source_type: str, current: ReadUser, db: Db, settings: AppSettings
+) -> dict[str, list[SourceOut]]:
+    """견적을 시작할 수 있는 출처(도면 파일, 현장 등) 목록."""
+    kit = _kit(settings, current)
+    if source_type not in kit.source_types:
+        raise HTTPException(status_code=422, detail=UNKNOWN_SOURCE)
+    options = kit.sources(db, settings, source_type) if kit.sources else []
+    return {
+        "items": [SourceOut(source_id=o.source_id, label=o.label, detail=o.detail) for o in options]
+    }
+
+
+# ---------------------------------------------------------------- 만들기, 목록, 조회
+
+
+class EstimateIn(BaseModel):
+    source_type: str = Field(min_length=1, max_length=20)
+    source_id: int | None = None
+    # 비우면 오늘(업무 시간대)
+    quote_date: date | None = None
+
+
+def _add_values(db: Session, estimate_id: int, drafts: list[ValueDraft], user_id: int) -> None:
+    for draft in drafts:
+        db.add(
+            EstimateValue(
+                estimate_id=estimate_id,
+                section=draft.section,
+                line_key=draft.line_key[:80],
+                line_sort=draft.line_sort,
+                field=draft.field,
+                kind=draft.kind,
+                value=draft.value,
+                text_value=None if draft.text_value is None else draft.text_value[:300],
+                state=draft.state,
+                origin=draft.origin,
+                reason=None if draft.reason is None else draft.reason[:300],
+                basis=draft.basis,
+                rec_key=None if draft.rec_key is None else draft.rec_key[:200],
+                rec_feature=draft.rec_feature,
+                updated_by=user_id,
+            )
+        )
+
+
+@router.post("/estimates", status_code=status.HTTP_201_CREATED)
+def create_estimate(
+    body: EstimateIn, request: Request, current: WriteUser, db: Db, settings: AppSettings
+) -> EstimateOut:
+    """출처 자료를 읽어 견적을 만든다. 읽은 값은 확실, 추천한 값은 추정, 근거 없는 값은 없음이다."""
+    kit = _kit(settings, current)
+    if body.source_type not in kit.source_types:
+        raise HTTPException(status_code=422, detail=UNKNOWN_SOURCE)
+    today = db.execute(select(local_date(func.now()))).scalar_one()
+    assert isinstance(today, date)
+    on = body.quote_date or today
+    try:
+        built = kit.build(
+            BuildContext(
+                db=db,
+                settings=settings,
+                source_type=body.source_type,
+                source_id=body.source_id,
+                quote_date=on,
+                recommender=Recommender(db, settings, on),
+            )
+        )
+    except BuildError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for attempt in range(5):
+        row = Estimate(
+            estimate_no=next_day_number(
+                db, Estimate.estimate_no, settings.estimate_no_prefix, today, attempt
+            ),
+            source_type=body.source_type,
+            source_id=body.source_id,
+            source_label=None if built.source_label is None else built.source_label[:300],
+            title=built.title[:200],
+            customer_name=None if built.customer_name is None else built.customer_name[:200],
+            quote_date=on,
+            notes=built.notes,
+            data_source=settings.data_kind,
+            created_by=current.user.id,
+        )
+        try:
+            with db.begin_nested():
+                db.add(row)
+                db.flush()
+            break
+        except IntegrityError:
+            continue
+    else:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="다시 시도해 주세요.")
+    _add_values(db, row.id, built.values, current.user.id)
+    _refresh(db, kit, row, current.user.id)
+    _audit(
+        db,
+        request,
+        current,
+        "estimate.created",
+        row,
+        source_type=row.source_type,
+        source_id=row.source_id,
+        estimated_count=row.estimated_count,
+        missing_count=row.missing_count,
+    )
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.get("/estimates")
+def list_estimates(
+    current: ReadUser,
+    db: Db,
+    settings: AppSettings,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+) -> dict[str, list[EstimateOut]]:
+    """견적 목록. 고치는 중인 것이 먼저, 그 안에서는 최근에 고친 것이 먼저다."""
+    kit = _kit(settings, current)
+    query = select(Estimate).where(Estimate.data_source == settings.data_kind)
+    if status_filter in ("draft", "confirmed"):
+        query = query.where(Estimate.status == status_filter)
+    rows = db.scalars(
+        query.order_by(
+            Estimate.status.desc(), Estimate.updated_at.desc(), Estimate.id.desc()
+        ).limit(300)
+    )
+    return {"items": [_out(db, kit, row, detail=False) for row in rows]}
+
+
+@router.get("/estimates/{estimate_id}")
+def get_estimate(estimate_id: int, current: ReadUser, db: Db, settings: AppSettings) -> EstimateOut:
+    kit = _kit(settings, current)
+    return _out(db, kit, _estimate(db, settings, estimate_id), detail=True)
+
+
+@router.get("/estimates/{estimate_id}/edits")
+def list_edits(
+    estimate_id: int, current: ReadUser, db: Db, settings: AppSettings
+) -> dict[str, list[EditOut]]:
+    """고친 기록(누가 언제 무엇을 얼마에서 얼마로). 최근 것부터."""
+    _kit(settings, current)
+    row = _estimate(db, settings, estimate_id)
+    rows = db.execute(
+        select(EstimateValueEdit, User.display_name)
+        .join(User, User.id == EstimateValueEdit.user_id)
+        .where(EstimateValueEdit.estimate_id == row.id)
+        .order_by(EstimateValueEdit.id.desc())
+        .limit(500)
+    ).all()
+    return {
+        "items": [
+            EditOut(
+                id=edit.id,
+                line_key=edit.line_key,
+                field=edit.field,
+                action=edit.action,
+                old_value=edit.old_value,
+                new_value=edit.new_value,
+                old_text=edit.old_text,
+                new_text=edit.new_text,
+                old_state=edit.old_state,
+                user_name=name,
+                created_at=edit.created_at,
+            )
+            for edit, name in rows
+        ]
+    }
+
+
+# ---------------------------------------------------------------- 값 고치기
+
+
+class ValueIn(BaseModel):
+    value: Decimal | None = Field(default=None, max_digits=18, decimal_places=4)
+    text_value: str | None = Field(default=None, max_length=300)
+
+
+def _value(db: Session, row: Estimate, value_id: int) -> EstimateValue:
+    value = db.get(EstimateValue, value_id, with_for_update=True)
+    if value is None or value.estimate_id != row.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=VALUE_NOT_FOUND)
+    return value
+
+
+def _column(kit: EstimateKit, value: EstimateValue) -> Column:
+    section = kit.section(value.section)
+    column = section.column(value.field) if section else None
+    if column is None or column.derived:
+        raise HTTPException(status_code=422, detail=NOT_EDITABLE)
+    return column
+
+
+def _log(
+    db: Session, value: EstimateValue, action: str, user_id: int, *, old: tuple[Any, Any, str]
+) -> None:
+    db.add(
+        EstimateValueEdit(
+            estimate_id=value.estimate_id,
+            line_key=value.line_key,
+            field=value.field,
+            action=action,
+            old_value=old[0],
+            new_value=value.value,
+            old_text=old[1],
+            new_text=value.text_value,
+            old_state=old[2],
+            user_id=user_id,
+        )
+    )
+
+
+def _set_human(value: EstimateValue, user_id: int) -> None:
+    value.state = "sure"
+    value.origin = "human"
+    value.reason = None
+    value.accepted = False
+    value.updated_by = user_id
+    value.updated_at = func.now()
+
+
+@router.patch("/estimates/{estimate_id}/values/{value_id}")
+def edit_value(
+    estimate_id: int,
+    value_id: int,
+    body: ValueIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> EstimateOut:
+    """칸 하나를 고친다. 고친 값은 "사람이 넣음"(확실)이 되고 합계를 다시 계산한다."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    value = _value(db, row, value_id)
+    column = _column(kit, value)
+    old = (value.value, value.text_value, value.state)
+    if value.kind in ("text", "choice"):
+        text = (body.text_value or "").strip()
+        if not text:
+            raise HTTPException(status_code=422, detail=NEED_VALUE)
+        if value.kind == "choice" and text not in column.choices:
+            raise HTTPException(status_code=422, detail=BAD_CHOICE)
+        value.text_value = text
+    else:
+        if body.value is None:
+            raise HTTPException(status_code=422, detail=NEED_VALUE)
+        if body.value < 0 and not column.allow_negative:
+            raise HTTPException(status_code=422, detail=NEGATIVE)
+        value.value = won(body.value) if value.kind == "money" else body.value
+    _set_human(value, current.user.id)
+    _log(db, value, "edit", current.user.id, old=old)
+    _refresh(db, kit, row, current.user.id)
+    _audit(
+        db,
+        request,
+        current,
+        "estimate.value_edited",
+        row,
+        line_key=value.line_key,
+        field=value.field,
+        old_state=old[2],
+    )
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.post("/estimates/{estimate_id}/values/{value_id}/zero-ok")
+def confirm_zero(
+    estimate_id: int,
+    value_id: int,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> EstimateOut:
+    """없음(빨강) 항목 하나를 "0이 맞음"으로 확인한다(값 0, 사람이 넣음)."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    value = _value(db, row, value_id)
+    _column(kit, value)
+    if value.state != "missing" or value.kind not in ("number", "money"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_MISSING)
+    old = (value.value, value.text_value, value.state)
+    value.value = Decimal(0)
+    _set_human(value, current.user.id)
+    _log(db, value, "zero_ok", current.user.id, old=old)
+    _refresh(db, kit, row, current.user.id)
+    _audit(
+        db,
+        request,
+        current,
+        "estimate.zero_confirmed",
+        row,
+        line_key=value.line_key,
+        field=value.field,
+    )
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.post("/estimates/{estimate_id}/accept-estimated")
+def accept_estimated(
+    estimate_id: int, request: Request, current: WriteUser, db: Db, settings: AppSettings
+) -> EstimateOut:
+    """추정(노랑) 항목을 한꺼번에 "추천값 그대로 씀"으로 확인한다. 값과 상태는 그대로다."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    accepted = 0
+    for value in _values(db, row.id):
+        if value.state == "estimated" and not value.accepted:
+            value.accepted = True
+            value.updated_by = current.user.id
+            value.updated_at = func.now()
+            _log(
+                db,
+                value,
+                "accept",
+                current.user.id,
+                old=(value.value, value.text_value, value.state),
+            )
+            accepted += 1
+    _refresh(db, kit, row, current.user.id)
+    _audit(db, request, current, "estimate.estimated_accepted", row, accepted_count=accepted)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+# ---------------------------------------------------------------- 줄 더하기·빼기
+
+
+class LineIn(BaseModel):
+    section: str = Field(min_length=1, max_length=30)
+
+
+class LineKeyIn(BaseModel):
+    line_key: str = Field(min_length=1, max_length=80)
+
+
+def _addable(kit: EstimateKit, key: str) -> Section:
+    section = kit.section(key)
+    if section is None or not section.addable or kit.new_line is None:
+        raise HTTPException(status_code=422, detail=NOT_ADDABLE)
+    return section
+
+
+@router.post("/estimates/{estimate_id}/lines", status_code=status.HTTP_201_CREATED)
+def add_line(
+    estimate_id: int,
+    body: LineIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> EstimateOut:
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    section = _addable(kit, body.section)
+    assert kit.new_line is not None
+    values = _values(db, row.id)
+    used = {v.line_key for v in values}
+    if len(used) >= MAX_LINES:
+        raise HTTPException(status_code=422, detail="줄이 너무 많습니다.")
+    number = 1
+    drafts = kit.new_line(section.key, number)
+    while drafts and drafts[0].line_key in used:
+        number += 1
+        drafts = kit.new_line(section.key, number)
+    in_section = [v.line_sort for v in values if v.section == section.key]
+    sort = max(in_section, default=drafts[0].line_sort if drafts else 0) + 1
+    for draft in drafts:
+        draft.line_sort = sort
+    _add_values(db, row.id, drafts, current.user.id)
+    if drafts:
+        db.add(
+            EstimateValueEdit(
+                estimate_id=row.id,
+                line_key=drafts[0].line_key[:80],
+                field="-",
+                action="add_line",
+                user_id=current.user.id,
+            )
+        )
+    _refresh(db, kit, row, current.user.id)
+    _audit(db, request, current, "estimate.line_added", row, section=section.key)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.post("/estimates/{estimate_id}/lines/remove")
+def remove_line(
+    estimate_id: int,
+    body: LineKeyIn,
+    request: Request,
+    current: WriteUser,
+    db: Db,
+    settings: AppSettings,
+) -> EstimateOut:
+    """고치는 중인 판에서 줄 하나를 뺀다(더하고 뺄 수 있는 묶음만). 뺀 사실은 기록에 남는다."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    line_key = body.line_key
+    values = [v for v in _values(db, row.id) if v.line_key == line_key]
+    if not values:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=LINE_NOT_FOUND)
+    _addable(kit, values[0].section)
+    name = next((v.text_value for v in values if v.field == "name"), None)
+    for value in values:
+        db.delete(value)
+    db.add(
+        EstimateValueEdit(
+            estimate_id=row.id,
+            line_key=line_key,
+            field="-",
+            action="remove_line",
+            old_text=name,
+            user_id=current.user.id,
+        )
+    )
+    _refresh(db, kit, row, current.user.id)
+    _audit(db, request, current, "estimate.line_removed", row, line_key=line_key)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+# ---------------------------------------------------------------- 확정, 새 판
+
+
+@router.post("/estimates/{estimate_id}/confirm")
+def confirm_estimate(
+    estimate_id: int, request: Request, current: WriteUser, db: Db, settings: AppSettings
+) -> EstimateOut:
+    """확정한다. 확정한 판이 그 출처의 최종 견적이 되고, 값은 다음 추천의 자료가 된다."""
+    kit = _kit(settings, current)
+    row = _draft(db, settings, estimate_id)
+    blockers = confirm_blockers(_counts(_values(db, row.id)))
+    if blockers:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=" ".join(blockers))
+    db.execute(
+        update(Estimate)
+        .where(Estimate.estimate_no == row.estimate_no, Estimate.id != row.id)
+        .values(is_final=False)
+    )
+    row.status = "confirmed"
+    row.is_final = True
+    row.confirmed_by = current.user.id
+    row.confirmed_at = func.now()
+    _refresh(db, kit, row, current.user.id)
+    _audit(db, request, current, "estimate.confirmed", row)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+@router.post("/estimates/{estimate_id}/revise", status_code=status.HTTP_201_CREATED)
+def revise_estimate(
+    estimate_id: int, request: Request, current: WriteUser, db: Db, settings: AppSettings
+) -> EstimateOut:
+    """확정한 견적에서 새 판(고치는 중)을 만든다. 값과 상태를 그대로 옮긴다."""
+    kit = _kit(settings, current)
+    base = _estimate(db, settings, estimate_id, lock=True)
+    if base.status != "confirmed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED)
+    revision = (
+        db.scalar(
+            select(func.max(Estimate.revision)).where(Estimate.estimate_no == base.estimate_no)
+        )
+        or base.revision
+    ) + 1
+    row = Estimate(
+        estimate_no=base.estimate_no,
+        revision=revision,
+        source_type=base.source_type,
+        source_id=base.source_id,
+        source_label=base.source_label,
+        title=base.title,
+        customer_name=base.customer_name,
+        quote_date=base.quote_date,
+        notes=list(base.notes),
+        data_source=base.data_source,
+        created_by=current.user.id,
+    )
+    db.add(row)
+    db.flush()
+    for value in _values(db, base.id):
+        db.add(
+            EstimateValue(
+                estimate_id=row.id,
+                section=value.section,
+                line_key=value.line_key,
+                line_sort=value.line_sort,
+                field=value.field,
+                kind=value.kind,
+                value=value.value,
+                text_value=value.text_value,
+                state=value.state,
+                origin=value.origin,
+                reason=value.reason,
+                basis=value.basis,
+                accepted=value.accepted,
+                rec_key=value.rec_key,
+                rec_feature=value.rec_feature,
+                updated_by=current.user.id,
+            )
+        )
+    _refresh(db, kit, row, current.user.id)
+    _audit(db, request, current, "estimate.revised", row, from_revision=base.revision)
+    db.commit()
+    db.refresh(row)
+    return _out(db, kit, row, detail=True)
+
+
+# ---------------------------------------------------------------- 내려받기
+
+
+def _xlsx(book: Workbook, file_name: str) -> Response:
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return Response(
+        content=buffer.getvalue(),
+        media_type=XLSX_MIME,
+        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+    )
+
+
+@router.get("/estimates/{estimate_id}/checklist.xlsx")
+def download_checklist(
+    estimate_id: int, current: ReadUser, db: Db, settings: AppSettings
+) -> Response:
+    """확인 필요 사항 목록(엑셀): 번호, 무엇이, 상태, 왜, 지금 넣은 값, 근거."""
+    kit = _kit(settings, current)
+    row = _estimate(db, settings, estimate_id)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "확인 필요 사항"
+    sheet.append([f"{row.estimate_no} (판 {row.revision}) · {row.title}"])
+    sheet.append(["번호", "무엇이", "상태", "왜 확실하지 않은지", "지금 넣은 값", "근거", "확인"])
+    for cell in sheet[2]:
+        cell.font = Font(bold=True)
+    for item in _checklist(kit, _values(db, row.id)):
+        sheet.append(
+            [
+                item.no,
+                item.what,
+                STATE_LABELS[item.state],
+                item.why,
+                item.current,
+                item.basis,
+                "추천값 그대로 씀" if item.accepted else "",
+            ]
+        )
+    for letter, width in zip("ABCDEFG", (6, 40, 8, 44, 18, 60, 16), strict=True):
+        sheet.column_dimensions[letter].width = width
+    return _xlsx(book, f"checklist_{row.id}.xlsx")
+
+
+@router.get("/estimates/{estimate_id}/document.xlsx")
+def download_document(
+    estimate_id: int, current: ReadUser, db: Db, settings: AppSettings
+) -> Response:
+    """견적서(엑셀): 회사 견적 도구가 정한 묶음 순서와 칸 이름 그대로. 금액은 원 단위 정수다."""
+    kit = _kit(settings, current)
+    row = _estimate(db, settings, estimate_id)
+    values = _values(db, row.id)
+    computed = kit.compute(_cells(values))
+    counts = _counts(values)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = kit.document_title[:31]
+    sheet.append([kit.document_title])
+    sheet["A1"].font = Font(bold=True, size=14)
+    final = "최종" if row.is_final else ("확정" if row.status == "confirmed" else "작성 중")
+    sheet.append(["견적번호", f"{row.estimate_no} (판 {row.revision}, {final})"])
+    sheet.append(["견적일", row.quote_date.isoformat()])
+    sheet.append(["받는 곳", row.customer_name or ""])
+    sheet.append(["건명", row.title])
+    sheet.append([])
+    by_line: dict[str, dict[str, EstimateValue]] = {}
+    for value in values:
+        by_line.setdefault(value.line_key, {})[value.field] = value
+    for section in kit.sections:
+        keys = [k for k in dict.fromkeys(v.line_key for v in values if v.section == section.key)]
+        if not keys:
+            continue
+        sheet.append([section.label])
+        sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
+        sheet.append([c.label + (f"({c.unit})" if c.unit else "") for c in section.columns])
+        for cell in sheet[sheet.max_row]:
+            cell.font = Font(bold=True)
+        for key in keys:
+            out: list[Any] = []
+            for column in section.columns:
+                if column.derived:
+                    number = (
+                        computed.amounts.get(key)
+                        if column.field == "amount"
+                        else computed.derived.get(key, {}).get(column.field)
+                    )
+                    out.append(None if number is None else number)
+                    continue
+                stored = by_line[key].get(column.field)
+                if stored is None:
+                    out.append(None)
+                elif stored.kind in ("text", "choice"):
+                    out.append(column.choices.get(stored.text_value or "", stored.text_value))
+                else:
+                    out.append(stored.value)
+            sheet.append(out)
+            for index, column in enumerate(section.columns, start=1):
+                cell = sheet.cell(row=sheet.max_row, column=index)
+                if column.kind in ("money", "number"):
+                    cell.alignment = Alignment(horizontal="right")
+                    cell.number_format = "#,##0" if column.kind == "money" else "#,##0.###"
+        sheet.append([])
+    for item in computed.summary:
+        sheet.append([item.label, won(item.amount)])
+        amount = sheet.cell(row=sheet.max_row, column=2)
+        amount.number_format = "#,##0"
+        amount.alignment = Alignment(horizontal="right")
+        if item.strong:
+            sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
+            amount.font = Font(bold=True)
+    if counts.estimated or counts.missing:
+        sheet.append([summary_text(counts)])
+    sheet.column_dimensions["A"].width = 34
+    for letter in "BCDEFGH":
+        sheet.column_dimensions[letter].width = 16
+    return _xlsx(book, f"estimate_{row.id}.xlsx")

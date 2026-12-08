@@ -254,6 +254,9 @@ class CompanyProfile:
     lots_per_work_order: TrackingCount = "one"
     # 중량 단가 견적(중량 × kg당 단가)을 쓰는 회사의 계산 모듈 경로. 비어 있으면 그 API는 404다.
     weight_quote_module: str = ""
+    # 견적 작성 화면(값의 상태: 확실·추정·없음)의 회사 견적 도구 모듈 경로. 그 모듈은
+    # app.estimate.EstimateKit을 KIT 이름으로 내놓는다. 비어 있으면 그 API는 404다.
+    estimate_module: str = ""
     # 도면 처리 상한의 회사 기본값(Settings 필드 이름 → 값). 큰 도면을 받는 회사만 둔다.
     # 설정값(환경변수)으로 코드 기본값과 다른 값을 주면 그 설정값이 이긴다.
     cad_limits: Mapping[str, int] = field(default_factory=dict)

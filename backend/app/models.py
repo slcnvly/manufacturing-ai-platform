@@ -2212,3 +2212,128 @@ class UnitPrice(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------------------------------------------------------------- 견적 작성(QTE-03, 값의 상태)
+
+# 값의 상태: sure = 확실, estimated = 추정(노란 알림), missing = 없음(빨간 알림, 0으로 계산)
+ESTIMATE_STATES = ("sure", "estimated", "missing")
+# 값이 온 곳: read = 자료에서 그대로 읽음, weak_read = 근거가 약하게 읽음, recommended = 지난 자료로
+# 추천, default = 회사 기본값, human = 사람이 넣거나 확인함, none = 근거 없음
+ESTIMATE_ORIGINS = ("read", "weak_read", "recommended", "default", "human", "none")
+ESTIMATE_VALUE_KINDS = ("number", "money", "text", "choice")
+
+
+class Estimate(Base):
+    """작성 중이거나 확정한 견적 한 판(QTE-03). 열람·작성은 permissions.can_view_prices 역할만.
+
+    값이 없어도 합계를 낸다(없는 값은 0). total_amount와 건수는 값을 고칠 때마다 다시 계산해 둔다.
+    같은 견적번호의 판은 revision으로 쌓는다. 같은 견적번호에서 is_final은 하나다.
+    """
+
+    __tablename__ = "estimates"
+    __table_args__ = (
+        UniqueConstraint("estimate_no", "revision"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("status IN ('draft', 'confirmed')", name="status"),
+        CheckConstraint("revision > 0", name="revision_positive"),
+        Index("ix_estimates_source_type_source_id", "source_type", "source_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    estimate_no: Mapped[str] = mapped_column(String(40))
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    # 출처: 회사 견적 도구가 정한 종류(도면 파일, 현장 등)와 그 id, 화면에 보이는 이름
+    source_type: Mapped[str] = mapped_column(String(20))
+    source_id: Mapped[int | None] = mapped_column(BigInteger)
+    source_label: Mapped[str | None] = mapped_column(String(300))
+    title: Mapped[str] = mapped_column(String(200))
+    customer_name: Mapped[str | None] = mapped_column(String(200))
+    quote_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), server_default="draft")
+    is_final: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    total_amount: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
+    estimated_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    missing_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 만들 때의 안내(쓴 자료, 읽지 못한 것 등). 금액은 들어가지 않는다
+    notes: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EstimateValue(Base):
+    """견적에 들어가는 값 하나(줄 × 칸)와 그 상태.
+
+    줄(line_key)과 칸(field)의 뜻은 회사 견적 도구가 정한다.
+    줄 금액은 저장하지 않고 값에서 계산한다.
+    accepted = 추정값을 "추천값 그대로 씀"으로 확인했는가(확정 조건).
+    rec_key·rec_feature = 이 값이 다음 추천의 자료가 될 때의 묶음 이름과 크기 값
+    (확정한 견적의 값만 추천에 쓴다).
+    """
+
+    __tablename__ = "estimate_values"
+    __table_args__ = (
+        UniqueConstraint("estimate_id", "line_key", "field"),
+        CheckConstraint("state IN ('sure', 'estimated', 'missing')", name="state"),
+        CheckConstraint(
+            "origin IN ('read', 'weak_read', 'recommended', 'default', 'human', 'none')",
+            name="origin",
+        ),
+        CheckConstraint("kind IN ('number', 'money', 'text', 'choice')", name="kind"),
+        Index("ix_estimate_values_rec_key", "rec_key"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    estimate_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("estimates.id"))
+    section: Mapped[str] = mapped_column(String(30))
+    line_key: Mapped[str] = mapped_column(String(80))
+    line_sort: Mapped[int] = mapped_column(Integer)
+    field: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(10))
+    value: Mapped[Decimal | None] = mapped_column(Numeric)
+    text_value: Mapped[str | None] = mapped_column(String(300))
+    state: Mapped[str] = mapped_column(String(16))
+    origin: Mapped[str] = mapped_column(String(16))
+    # 왜 확실하지 않은가(사람이 읽는 한 줄)
+    reason: Mapped[str | None] = mapped_column(String(300))
+    # 추천 근거: 방법, 지난 견적 건수, 값의 범위, 견적번호 목록
+    basis: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    accepted: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    rec_key: Mapped[str | None] = mapped_column(String(200))
+    rec_feature: Mapped[Decimal | None] = mapped_column(Numeric)
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EstimateValueEdit(Base):
+    """값을 고친 기록: 누가 언제 무엇을 얼마에서 얼마로. 지우지 않는다.
+
+    action: edit = 값을 넣거나 고침, zero_ok = "0이 맞음" 확인, accept = 추천값 그대로 씀,
+    add_line·remove_line = 줄을 더하거나 뺌.
+    """
+
+    __tablename__ = "estimate_value_edits"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('edit', 'zero_ok', 'accept', 'add_line', 'remove_line')", name="action"
+        ),
+        Index("ix_estimate_value_edits_estimate_id", "estimate_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    estimate_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("estimates.id"))
+    line_key: Mapped[str] = mapped_column(String(80))
+    field: Mapped[str] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(16))
+    old_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    new_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    old_text: Mapped[str | None] = mapped_column(String(300))
+    new_text: Mapped[str | None] = mapped_column(String(300))
+    old_state: Mapped[str | None] = mapped_column(String(16))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

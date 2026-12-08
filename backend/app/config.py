@@ -126,6 +126,13 @@ class Settings(BaseSettings):
         "ROUND_HALF_UP"
     )
 
+    # 견적 작성(QTE-03, 값의 상태): 추천에 쓰는 지난 견적의 기간(일). 그보다 오래된 것은 보관만 한다
+    estimate_history_days: int = Field(default=730, gt=0)
+    # 추천 근거 건수가 이보다 적으면 화면에서 더 눈에 띄게 표시한다 [가정]
+    estimate_min_basis_count: int = Field(default=3, gt=0)
+    # 견적번호 접두어(번호 = 접두어-YYMMDD-순번) [가정]
+    estimate_no_prefix: str = Field(default="ES", min_length=1, max_length=10)
+
     # ---- AI Agent (AGT-01, AGT-05). 기본값은 게이트 1 승인값(docs/agent-design.md 8.6).
     # 기본값 false. 키·모델이 비어 있거나 데이터 환경이 허용 목록에 없어도 비활성(API 503).
     agent_enabled: bool = False
