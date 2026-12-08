@@ -23,6 +23,7 @@ from app.dsh_quality import router as dsh_quality_router
 from app.dsh_shipping import router as dsh_shipping_router
 from app.estimate_api import router as estimate_router
 from app.flow_api import router as flow_router
+from app.flow_home import router as flow_home_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
 from app.hub_dashboard import router as hub_dashboard_router
@@ -163,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(prc_analysis_router)
     application.include_router(prc_orders_router)
     application.include_router(flow_router)
+    application.include_router(flow_home_router)
     application.include_router(prc_results_router)
     application.include_router(prc_work_conditions_router)
     application.include_router(kpi_productivity_router)

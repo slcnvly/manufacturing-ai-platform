@@ -104,6 +104,9 @@ FORBIDDEN_DETAIL = "이 기능을 사용할 권한이 없습니다."
 ACTIONS: dict[str, frozenset[str]] = {
     "inspection.write": frozenset({"admin", "production"}),
     "shipment.write": frozenset({"admin", "logistics"}),
+    # 수주 엑셀 올리기·확정·취소: 관리자와 견적 담당 [가정] (사용자 결정 2026-12-08).
+    # 데이터허브의 다른 쓰기(문서, 기초데이터)는 그대로 관리자만이다.
+    "order_import.write": frozenset({"admin", "estimator"}),
 }
 
 

@@ -1,0 +1,160 @@
+// 지금 처리할 것 (HUB-02, PRC-01): 수주(현장 단위 회사는 현장)를 한 줄씩, 상태별·납기별·거래처별로 묶어 보여 준다.
+// - 끝난 것은 접어 둔다. 한 줄을 누르면 옆에 그 건의 서류(도면·견적·작업지시·출하)가 모여 열린다.
+// - 줄과 단계의 말은 서버(/flow/board)가 준다. 이 화면에는 회사별 값이 없다.
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Button, Card, Collapse, Drawer, Flex, Input, Segmented, Table, Tag, Typography } from 'antd'
+import type { TableColumnsType } from 'antd'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { apiFetch, errorMessage } from '../api/client'
+import { CaseChain } from './CaseChain'
+
+interface BoardItem {
+  key: string
+  no: string
+  title: string
+  customer_name: string
+  due_date: string | null
+  state: string
+  next_step: string
+  link: string
+  estimate_id: number | null
+  docs: { label: string; link: string }[]
+}
+interface Board {
+  kind: 'orders' | 'sites'
+  states: { code: string; label: string; done: boolean }[]
+  items: BoardItem[]
+}
+type GroupBy = 'state' | 'due' | 'customer'
+
+const DUE_GROUPS = ['납기 지남', '이번 주', '다음 주 뒤', '납기 없음'] as const
+
+function dueGroup(due: string | null, today: Date): (typeof DUE_GROUPS)[number] {
+  if (due === null) return '납기 없음'
+  const days = Math.floor((new Date(`${due}T00:00:00`).getTime() - today.getTime()) / 86_400_000)
+  if (days < 0) return '납기 지남'
+  return days <= 7 ? '이번 주' : '다음 주 뒤'
+}
+
+export function WorkBoard() {
+  const navigate = useNavigate()
+  const [groupBy, setGroupBy] = useState<GroupBy>('state')
+  const [keyword, setKeyword] = useState('')
+  const [open, setOpen] = useState<BoardItem | null>(null)
+  // 오늘(화면을 연 날)
+  const [today] = useState(() => new Date(new Date().toDateString()))
+  const board = useQuery({ queryKey: ['flow', 'board'], queryFn: () => apiFetch<Board>('/flow/board') })
+  if (board.isError) return <Alert type="error" showIcon title={errorMessage(board.error)} />
+  const data = board.data
+  if (!data) return null
+  const unit = data.kind === 'sites' ? '현장' : '수주'
+  const doneCodes = new Set(data.states.filter((s) => s.done).map((s) => s.code))
+  const labelOf = (code: string) => data.states.find((s) => s.code === code)?.label ?? code
+  // 이름 일부만 넣어도 찾는다(번호·건명·거래처)
+  const word = keyword.trim().toLowerCase()
+  const items = data.items.filter((item) => !word || `${item.no} ${item.title} ${item.customer_name}`.toLowerCase().includes(word))
+  const active = items.filter((item) => !doneCodes.has(item.state))
+  const done = items.filter((item) => doneCodes.has(item.state))
+  const groups: { name: string; rows: BoardItem[] }[] = []
+  if (groupBy === 'state') {
+    for (const state of data.states.filter((s) => !s.done)) groups.push({ name: state.label, rows: active.filter((item) => item.state === state.code) })
+  } else if (groupBy === 'due') {
+    for (const name of DUE_GROUPS) groups.push({ name, rows: active.filter((item) => dueGroup(item.due_date, today) === name) })
+  } else {
+    for (const name of [...new Set(active.map((item) => item.customer_name))].sort()) groups.push({ name, rows: active.filter((item) => item.customer_name === name) })
+  }
+  const columns: TableColumnsType<BoardItem> = [
+    { title: `${unit}번호`, dataIndex: 'no', width: 170 },
+    { title: '건명', dataIndex: 'title' },
+    { title: '거래처', dataIndex: 'customer_name', width: 170 },
+    { title: '납기', key: 'due', width: 110, render: (_, r) => r.due_date ?? '-' },
+    { title: '단계', key: 'state', width: 150, render: (_, r) => <Tag color={doneCodes.has(r.state) ? 'green' : 'blue'}>{labelOf(r.state)}</Tag> },
+    {
+      title: '다음 할 일',
+      key: 'next',
+      width: 190,
+      render: (_, r) =>
+        doneCodes.has(r.state) ? (
+          '-'
+        ) : (
+          <Button
+            size="small"
+            type="primary"
+            ghost
+            onClick={(event) => {
+              event.stopPropagation()
+              void navigate(r.link)
+            }}
+          >
+            {r.next_step}
+          </Button>
+        ),
+    },
+  ]
+  const table = (rows: BoardItem[]) => (
+    <Table<BoardItem>
+      size="small"
+      rowKey="key"
+      columns={columns}
+      dataSource={rows}
+      pagination={{ pageSize: 10, hideOnSinglePage: true }}
+      onRow={(row) => ({ onClick: () => setOpen(row), style: { cursor: 'pointer' } })}
+    />
+  )
+  const shown = groups.filter((group) => group.rows.length > 0)
+  return (
+    <Card
+      size="small"
+      title={`지금 처리할 것 ${active.length}건`}
+      aria-label="지금 처리할 것"
+      extra={
+        <Flex gap={8} align="center">
+          <Input.Search allowClear placeholder={`${unit}번호·건명·거래처 일부`} style={{ width: 240 }} onChange={(event) => setKeyword(event.target.value)} aria-label="처리할 것 찾기" />
+          <Segmented<GroupBy>
+            value={groupBy}
+            onChange={setGroupBy}
+            options={[
+              { value: 'state', label: '상태별' },
+              { value: 'due', label: '납기별' },
+              { value: 'customer', label: '거래처별' },
+            ]}
+          />
+        </Flex>
+      }
+    >
+      {active.length === 0 && <Typography.Paragraph type="secondary">지금 처리할 {unit}이(가) 없습니다.</Typography.Paragraph>}
+      {shown.length > 0 && (
+        <Collapse
+          size="small"
+          defaultActiveKey={shown.map((group) => group.name)}
+          key={`${groupBy}:${shown.map((group) => group.name).join('|')}`}
+          items={shown.map((group) => ({ key: group.name, label: `${group.name} ${group.rows.length}건`, children: table(group.rows) }))}
+        />
+      )}
+      {done.length > 0 && (
+        <Collapse size="small" style={{ marginTop: 8 }} items={[{ key: 'done', label: `끝난 것 ${done.length}건(접어 둠)`, children: table(done) }]} />
+      )}
+      <Drawer open={open !== null} onClose={() => setOpen(null)} title={open ? `${open.no} · ${open.title}` : ''} size="large" destroyOnHidden>
+        {open && (
+          <Flex vertical gap={12} aria-label="이 건의 서류">
+            <Typography.Text>
+              {open.customer_name} · 납기 {open.due_date ?? '없음'} · <Tag color="blue">{labelOf(open.state)}</Tag>
+            </Typography.Text>
+            <Typography.Text>
+              다음 할 일: <Typography.Text strong>{open.next_step}</Typography.Text>
+            </Typography.Text>
+            <Flex gap={12} wrap>
+              {open.docs.map((doc) => (
+                <Link key={doc.label} to={doc.link}>
+                  {doc.label}
+                </Link>
+              ))}
+            </Flex>
+            {open.estimate_id !== null && <CaseChain estimateId={open.estimate_id} />}
+          </Flex>
+        )}
+      </Drawer>
+    </Card>
+  )
+}

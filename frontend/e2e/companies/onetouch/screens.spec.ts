@@ -13,6 +13,7 @@ import {
   expect,
   field,
   fill,
+  homeScreen,
   kst,
   makeWorkOrdersFromTodo,
   open,
@@ -107,14 +108,15 @@ test.describe('관리자', () => {
     await expect(page.getByRole('columnheader', { name: '계획 수량' })).toBeVisible()
   })
 
-  test('03 출하관리 — 작업지시 1건에 제품 LOT 두 개(수량)', async ({ page }) => {
+  test('03 출하관리 — 작업지시 1건에 제품 LOT 두 개(수량)', async ({ page, watch }) => {
     await open(page, '/shp-01', '출하관리')
     for (const quantity of ['600', '400']) {
       await page.getByRole('button', { name: '출하 등록' }).click()
       // 출하가 이미 있는 건도 후보에 나온다(제품 LOT을 여러 개 낸다)
       await choose(page, dialog(page), `${UNIT}(수주번호)`, ctx.open.orderNo)
       await fill(dialog(page), '수량', quantity)
-      await setDate(dialog(page), '출하 예정일', kst(-3, false))
+      // 400은 오늘 예정(오늘 나갈 것에 뜬다), 600은 며칠 뒤
+      await setDate(dialog(page), '출하 예정일', kst(quantity === '400' ? 0 : -3, false))
       await save(page)
       await expect(toast(page, /저장했습니다\. 출하 SH-\d{6}-\d{3}, 제품 LOT FG-\d{6}-\d{3}/)).toBeVisible()
       await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
@@ -124,7 +126,16 @@ test.describe('관리자', () => {
     await expect(rows).toHaveCount(2)
     await expect(rows.filter({ hasText: '600' })).toHaveCount(1)
     await expect(rows.filter({ hasText: '400' })).toHaveCount(1)
-    await expect(page.getByRole('columnheader', { name: '수량' })).toBeVisible()
+    // 수량 칸은 "오늘 나갈 것"과 전체 목록 두 곳에 있다
+    await expect(page.getByLabel('오늘 나갈 것', { exact: true }).getByRole('columnheader', { name: '수량' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '수량' }).last()).toBeVisible()
+    // 오늘 나갈 것의 한 줄에서 바로 "출하 완료"를 누른다. 검사가 끝나지 않은 건은 그 줄에 이유가 뜬다
+    watch.allow(409)
+    const today = page.getByLabel('오늘 나갈 것', { exact: true })
+    const line = today.locator('tr.ant-table-row').filter({ hasText: 'FG-' }).filter({ hasText: '400' }).first()
+    await line.getByRole('button', { name: '출하 완료' }).click()
+    await expect(today.getByText(/출하에 필요한 검사에 합격하지 않았습니다/).first()).toBeVisible()
+    await page.screenshot({ path: join(OUT, '03-today.png'), fullPage: true })
   })
 
   test('04 생산현황 분석 — 이 회사의 말과 공정', async ({ page }) => {
@@ -376,12 +387,43 @@ test.describe('관리자 — 견적 작성', () => {
   test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
     await confirmEstimate(page, LARGE_SITE, CASE_TITLE, '11d')
   })
+
+  test('14 첫 화면(관리자) — 역할의 할 일 묶음, 현장은 단계별로 묶여 있고 한 줄을 누르면 서류가 열린다', async ({ page }) => {
+    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    const board = page.getByLabel('지금 처리할 것', { exact: true })
+    // 견적을 확정한 현장은 "작업지시 만들기" 단계에 있다
+    const line = board.locator('tr.ant-table-row').filter({ hasText: LARGE_SITE }).first()
+    await expect(line).toContainText('작업지시 만들기')
+    await line.click()
+    const docs = page.locator('.ant-drawer').getByLabel('이 건의 서류')
+    await expect(docs).toContainText('다음 할 일')
+    await expect(docs.getByRole('link', { name: '부재 목록' })).toBeVisible()
+    await expect(docs.getByLabel('이어진 서류')).toBeVisible()
+    await expect(docs.getByText('견적서 보기')).toBeVisible()
+    await docs.scrollIntoViewIfNeeded()
+    await page.locator('.ant-drawer').screenshot({ path: join(OUT, 'home-admin-docs.png') })
+    await page.locator('.ant-drawer-close').click()
+    // 묶는 기준을 바꾸고, 이름 일부만 넣어도 찾는다
+    await board.getByText('거래처별', { exact: true }).click()
+    await board.getByLabel('처리할 것 찾기').fill(LARGE_SITE.slice(3))
+    await expect(board.locator('tr.ant-table-row')).toHaveCount(1)
+    // 현장 화면의 기본도 같은 목록이다
+    await page.goto('/qte-01')
+    await expect(page.getByLabel('지금 처리할 것', { exact: true })).toBeVisible()
+  })
 })
 
 test.describe('생산 역할 — 할 일', () => {
   test.use({ storageState: stateOf('production') })
 
-  test('11e 끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
+  test('15 첫 화면(생산) — 만들 작업지시의 줄에서 그 건의 서류로 간다', async ({ page }) => {
+    await homeScreen(page, 'home-production', ['만들 작업지시', '진행 중'])
+    await page.getByLabel('만들 작업지시', { exact: true }).getByRole('button', { name: '작업지시 만들기' }).first().click()
+    await expect(page).toHaveURL(/\/prc-01\?todo=\d+/)
+    await expect(page.locator('.ant-drawer').getByLabel('이어진 서류')).toBeVisible()
+  })
+
+  test('11e끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
     await makeWorkOrdersFromTodo(page, CASE_TITLE, '11e')
   })
 })
@@ -444,6 +486,12 @@ test.describe('관리자 — 기준정보', () => {
 
 test.describe('조회 역할', () => {
   test.use({ storageState: stateOf('viewer') })
+
+  test('16 첫 화면(조회) — 진행 중과 오늘 나갈 것만 보인다', async ({ page }) => {
+    await homeScreen(page, 'home-viewer', ['진행 중', '오늘 나갈 것'])
+    await expect(page.getByLabel('확인 필요한 견적', { exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('만들 작업지시', { exact: true })).toHaveCount(0)
+  })
 
   test('12 현장 견적 — 금액 권한이 없으면 중량까지만 보인다', async ({ page }) => {
     await open(page, '/qte-03?view=rule', '현장 견적', false)

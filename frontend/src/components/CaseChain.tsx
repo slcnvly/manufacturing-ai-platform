@@ -189,7 +189,11 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
 
 // 할 일: 작업지시를 만들 견적(만드는 역할에게만 보인다). 없으면 아무것도 그리지 않는다.
 export function WorkTodoCard() {
-  const [openId, setOpenId] = useState<number | null>(null)
+  // 첫 화면의 "작업지시 만들기"로 오면 주소의 todo(견적 id)로 그 건의 서류가 바로 열린다
+  const [openId, setOpenId] = useState<number | null>(() => {
+    const todo = Number(new URLSearchParams(window.location.search).get('todo'))
+    return todo > 0 ? todo : null
+  })
   const todos = useQuery({ queryKey: TODO_KEY, queryFn: () => apiFetch<Todos>('/flow/todos') })
   const items = todos.data?.work_orders_to_make ?? []
   // 마지막 건의 작업지시를 만든 직후에도 열려 있는 서류 창은 그대로 둔다

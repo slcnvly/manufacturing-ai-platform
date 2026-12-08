@@ -27,11 +27,15 @@ export function AppLayout() {
       })),
     [me.permissions, me.closed_features],
   )
-  const items: MenuProps['items'] = visibleGroups.map((group) => ({
-    key: group.code,
-    label: group.name,
-    children: group.features.map((f) => ({ key: f.path, label: f.name })),
-  }))
+  const items: MenuProps['items'] = [
+    // 첫 화면(역할별 할 일)은 메뉴 맨 위에 둔다
+    { key: '/', label: '첫 화면 · 할 일' },
+    ...visibleGroups.map((group) => ({
+      key: group.code,
+      label: group.name,
+      children: group.features.map((f) => ({ key: f.path, label: f.name })),
+    })),
+  ]
   const openGroup = visibleGroups.find((g) => g.features.some((f) => f.path === location.pathname))
 
   const userMenu: MenuProps['items'] = [
@@ -52,7 +56,7 @@ export function AppLayout() {
       <Header
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
       >
-        <Typography.Title level={4} style={{ color: '#fff', margin: 0 }}>
+        <Typography.Title level={4} style={{ color: '#fff', margin: 0, cursor: 'pointer' }} onClick={() => void navigate('/')}>
           제조 업무 시스템
         </Typography.Title>
         <Dropdown menu={{ items: userMenu, onClick: onUserMenu }}>

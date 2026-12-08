@@ -474,6 +474,7 @@ def to_work(request: WorkRequest) -> Sequence[Any]:
 KIT = EstimateKit(
     to_work=to_work,
     work_made=work_made,
+    site_source=SOURCE,
     source_types={SOURCE: "현장 부재 목록"},
     sections=SECTIONS,
     build=build,

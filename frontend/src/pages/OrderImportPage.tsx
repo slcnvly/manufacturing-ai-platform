@@ -315,7 +315,8 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
 
 export function OrderImportPage() {
   const me = useMe()
-  const canWrite = me.permissions.HUB === 'write'
+  // 수주 엑셀 올리기는 동작 권한으로 본다(관리자와 견적 담당)
+  const canWrite = me.actions.includes('order_import.write')
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<number | null>(null)
   const [page, setPage] = useState(1)

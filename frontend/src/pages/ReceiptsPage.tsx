@@ -2,7 +2,7 @@
 // LOT 번호를 비우면 서버가 부여한다. 단가는 서버가 권한 있는 역할에만 보낸다(price_visible).
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, DatePicker, Flex, Form, Input, Modal, Select, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
@@ -57,9 +57,18 @@ export function ReceiptsPage() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [page, setPage] = useState(1)
-  const [keyword, setKeyword] = useState('')
+  // 첫 화면에서 오면 주소의 q(LOT 번호)로 바로 찾고, new=1이면 입고 등록 창이 열려 있다
+  const [query] = useState(() => new URLSearchParams(window.location.search))
+  const [keyword, setKeyword] = useState(query.get('q') ?? '')
   // null = 닫힘, 'new' = 등록, 그 밖 = 수정할 입고
-  const [editing, setEditing] = useState<MaterialLot | 'new' | null>(null)
+  const [editing, setEditing] = useState<MaterialLot | 'new' | null>(canWrite && query.get('new') === '1' ? 'new' : null)
+  const today = dayjs().format('YYYY-MM-DD')
+  // 오늘 입고한 것(최근 100건 가운데). 목록 맨 위에 따로 보여 준다
+  const recent = useQuery({
+    queryKey: ['inb', 'material-lots', 'today'],
+    queryFn: () => apiFetch<MaterialLotPage>('/inb/material-lots', { query: { page: 1, page_size: 100 } }),
+  })
+  const todayLots = (recent.data?.items ?? []).filter((lot) => lot.received_on === today)
 
   const lots = useQuery({
     queryKey: ['inb', 'material-lots', page, keyword],
@@ -154,9 +163,56 @@ export function ReceiptsPage() {
           description="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다."
         />
       )}
+      {/* 오늘 입고가 먼저다. 칸의 순서는 거래명세서와 같다(보낸 곳 → 품명·규격 → 중량 → 성적서 → 검사) */}
+      <Card
+        size="small"
+        title={`오늘 입고 ${todayLots.length}건`}
+        aria-label="오늘 입고"
+        extra={
+          canWrite ? (
+            <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
+              입고 등록
+            </Button>
+          ) : null
+        }
+      >
+        {todayLots.length === 0 ? (
+          <Typography.Text type="secondary">오늘 등록한 입고가 없습니다. 자재가 들어오면 "입고 등록"으로 넣습니다.</Typography.Text>
+        ) : (
+          <Table<MaterialLot>
+            size="small"
+            rowKey="id"
+            pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            dataSource={todayLots}
+            columns={[
+              { title: '공급처', dataIndex: 'supplier_name' },
+              { title: '재질', dataIndex: 'material_grade' },
+              { title: '규격', dataIndex: 'spec' },
+              { title: '중량(kg)', dataIndex: 'weight_kg', align: 'right' },
+              { title: '성적서 번호', key: 'cert', render: (_, r) => r.mill_cert_no ?? '-' },
+              { title: '입고검사', key: 'inspection', render: (_, r) => <InspectionTag result={r.latest_inspection} /> },
+              { title: 'LOT 번호', dataIndex: 'lot_no' },
+              ...(canWrite
+                ? [
+                    {
+                      title: '',
+                      key: 'edit',
+                      render: (_: unknown, r: MaterialLot) => (
+                        <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
+                          수정
+                        </Button>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      </Card>
       <Flex gap={8} wrap>
         <Input.Search
           allowClear
+          defaultValue={keyword}
           placeholder="LOT 번호·재질·규격·공급처"
           style={{ width: 320 }}
           onSearch={(value) => {
@@ -164,11 +220,6 @@ export function ReceiptsPage() {
             setPage(1)
           }}
         />
-        {canWrite && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>
-            입고 등록
-          </Button>
-        )}
       </Flex>
       {!priceVisible && lots.data && (
         <Typography.Text type="secondary">단가는 권한이 있는 역할에만 보입니다.</Typography.Text>

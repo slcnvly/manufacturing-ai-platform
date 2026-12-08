@@ -201,7 +201,11 @@ def test_shp01_permissions(make_client: MakeClient, test_engine: Engine) -> None
     with override_settings(company=scenario_company()):
         assert logistics.post("/shp/inspections", json=inspection, headers=CSRF).status_code == 403
     assert logistics.get("/auth/me").json()["actions"] == ["shipment.write"]
-    assert admin.get("/auth/me").json()["actions"] == ["inspection.write", "shipment.write"]
+    assert admin.get("/auth/me").json()["actions"] == [
+        "inspection.write",
+        "order_import.write",
+        "shipment.write",
+    ]
 
 
 def test_shp01_generated_shipments_are_listed(make_client: MakeClient, test_engine: Engine) -> None:

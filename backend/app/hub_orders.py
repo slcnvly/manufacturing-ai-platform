@@ -59,7 +59,7 @@ from app.order_import import (
     merge_errors,
     reference_errors,
 )
-from app.permissions import require_permission
+from app.permissions import require_action, require_permission
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,8 @@ ENV_MISMATCH_DETAIL = "현재 데이터 환경과 다른 출처 등급의 파일
 UploadDataSource = Literal["synthetic", "real"]
 
 Reader = Annotated[CurrentUser, Depends(require_permission("HUB", "read"))]
-Writer = Annotated[CurrentUser, Depends(require_permission("HUB", "write"))]
+# 수주 엑셀 올리기·확정·취소는 동작 권한으로 본다(관리자와 견적 담당)
+Writer = Annotated[CurrentUser, Depends(require_action("order_import.write"))]
 Db = Annotated[Session, Depends(get_db)]
 
 

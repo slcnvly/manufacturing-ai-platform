@@ -44,6 +44,7 @@ import type {
 } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { WorkBoard } from '../components/WorkBoard'
 import { JOB_STATUS } from './CadAnalysisPage'
 import { SiteMastersPanel } from './SiteMastersPanel'
 
@@ -288,6 +289,8 @@ export function SiteDrawingsPage() {
     <>
       <Typography.Title level={4}>현장 · 현장 도면</Typography.Title>
       <Flex vertical gap={16}>
+        {/* 현장을 고르기 전의 기본 화면은 "지금 처리할 것"(현장 목록)이다 */}
+        {site === null && <WorkBoard />}
         <SitePicker state={state} />
         {canWrite && (
           <NewSiteCard
