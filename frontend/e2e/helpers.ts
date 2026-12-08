@@ -187,6 +187,64 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await expect(page.getByText(/ES-\d{6}-\d+ · 판 2/)).toBeVisible()
 }
 
+// 끝까지 가는 한 건의 앞쪽(QTE-03): 자료에서 견적을 만들어 건명을 적고(필요하면 받는 곳도 고르고)
+// 없는 값을 넣고 추정을 확인해 확정한다. 확정하면 "이어진 서류"에 다음 할 일이 보인다.
+export async function confirmEstimate(page: Page, sourceText: string, title: string, shot: string, pickCustomer = false): Promise<void> {
+  await page.goto('/qte-03')
+  const source = page.getByLabel('견적을 시작할 자료')
+  await source.click()
+  await page.keyboard.type(sourceText)
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: sourceText }).first().click()
+  await page.getByRole('button', { name: '견적 작성 시작' }).click()
+  await expect(page).toHaveURL(/estimate=\d+/)
+  const head = page.getByLabel('견적서 머리 칸')
+  await head.getByLabel('건명').fill(title)
+  await head.getByLabel('건명').press('Enter')
+  await expect(row(page, title)).toBeVisible()
+  if (pickCustomer) {
+    await head.getByLabel('받는 곳').click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    await expect(head.getByLabel('받는 곳')).not.toHaveValue('')
+  }
+  const missing = page.locator('.estimate-cell[data-state="missing"]')
+  for (let left = await missing.count(); left > 0; left -= 1) {
+    const input = missing.first().locator('input')
+    await input.fill('120000')
+    await input.press('Enter')
+    await expect(missing).toHaveCount(left - 1)
+  }
+  const band = page.getByLabel('견적 상태')
+  await band.getByRole('button', { name: '추천값 모두 그대로 씀' }).click()
+  const confirm = page.locator('button').filter({ hasText: /^확\s?정$/ })
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ }).first()).toBeVisible()
+  const chain = page.getByLabel('이어진 서류')
+  await expect(chain).toContainText('다음 할 일: 작업지시 만들기')
+  await page.screenshot({ path: join(OUT, `${shot}-1-confirmed.png`), fullPage: true })
+}
+
+// 끝까지 가는 한 건의 뒤쪽(PRC-01): 작업지시를 만드는 역할의 할 일에 그 견적이 뜨고, 줄을 누르면
+// 도면·견적·작업지시·출하가 한 화면에 열리며, 거기서 작업지시를 만든다. 만들면 할 일에서 빠진다.
+export async function makeWorkOrdersFromTodo(page: Page, title: string, shot: string): Promise<void> {
+  await page.goto('/prc-01')
+  const todo = page.getByLabel('할 일: 작업지시 만들기')
+  await expect(todo).toBeVisible()
+  await row(todo, title).click()
+  const chain = page.locator('.ant-drawer').getByLabel('이어진 서류')
+  await expect(chain).toContainText('다음 할 일: 작업지시 만들기')
+  await page.screenshot({ path: join(OUT, `${shot}-2-todo.png`), fullPage: true })
+  await chain.getByRole('button', { name: '작업지시 만들기' }).click()
+  await page.locator('.ant-modal-footer button.ant-btn-primary').click()
+  await expect(toast(page, /작업지시 \d+건을 만들었습니다\./)).toBeVisible()
+  await expect(chain).toContainText('다음 할 일: 생산·출하 등록')
+  await expect(chain.locator('tr.ant-table-row').first()).toBeVisible()
+  await expect(chain.getByRole('link', { name: '작업지시·공정 실적' })).toBeVisible()
+  await page.screenshot({ path: join(OUT, `${shot}-3-work-orders.png`), fullPage: true })
+  await page.locator('.ant-drawer-close').click()
+  await expect(row(todo, title)).toHaveCount(0)
+}
+
 export function dialog(page: Page): Locator {
   // 서랍(Drawer)·달력도 dialog 역할이라, 모달 창만 고른다
   // 닫힌 모달이 DOM에 남아 있을 수 있어, 보이는 버튼이 든 모달만 고른다

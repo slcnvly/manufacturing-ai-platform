@@ -37,6 +37,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
+import { CaseChain } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 type State = 'sure' | 'estimated' | 'missing'
@@ -976,6 +977,11 @@ export function EstimatePage() {
                     {doneGroups.map(groupRow)}
                   </Flex>
                 </Card>
+                {e.status === 'confirmed' && (
+                  <Card size="small" title="이어진 서류" styles={{ body: { padding: 8 } }}>
+                    <CaseChain estimateId={e.id} compact />
+                  </Card>
+                )}
                 <Card size="small" title="도면 미리보기">
                   {(e.drawings ?? []).length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="이어진 도면이 없습니다." />}
                   <Flex vertical gap={12}>

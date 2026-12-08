@@ -1435,7 +1435,11 @@ class ProductionOrder(Base):
         UniqueConstraint("order_no", "work_order_seq"),
         Index("ix_production_orders_customer_id", "customer_id"),
         Index("ix_production_orders_site_id", "site_id"),
+        Index("ix_production_orders_estimate_id", "estimate_id"),
     )
+
+    # 견적 작성 화면에서 확정한 견적으로 만든 건이면 그 견적(다른 길로 만든 건은 NULL)
+    estimate_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("estimates.id"))
 
     # 현장 단위 구조를 쓰는 회사: 작업지시 한 건 = 현장의 구역 × 규격(다른 회사는 모두 NULL)
     site_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("sites.id"))

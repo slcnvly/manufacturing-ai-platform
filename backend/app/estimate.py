@@ -214,6 +214,22 @@ class SourceOption:
 
 
 @dataclass(frozen=True)
+class WorkRequest:
+    """확정한 견적으로 작업지시를 만들어 달라는 요청. estimate = 견적 행(models.Estimate)."""
+
+    db: Session
+    settings: "Settings"
+    estimate: Any
+    order_confirmed_at: Any
+    due_date: date | None
+    planned_ship_date: date | None
+
+
+class WorkError(ValueError):
+    """이 견적으로 작업지시를 만들 수 없다(고정 문구만 담는다). 화면에는 409로 간다."""
+
+
+@dataclass(frozen=True)
 class EstimateKit:
     """회사 견적 도구. 회사 폴더의 모듈이 KIT 이름으로 내놓는다."""
 
@@ -236,6 +252,11 @@ class EstimateKit:
     summary_first: bool = False
     # 견적서 머리 칸의 순서와 말(회사 견적서 첫 쪽)
     head: tuple[tuple[str, str], ...] = HEAD_FIELDS
+    # 확정한 견적 → 작업지시. 만든 제작 건(app.models.ProductionOrder, flush한 것) 목록을 돌려준다.
+    # 없으면 공통 방식(견적 한 건 = 작업지시 한 건)으로 만든다
+    to_work: Callable[[WorkRequest], Sequence[Any]] | None = None
+    # 이 견적의 일이 다른 길로 이미 작업지시가 됐는가(할 일 목록에서 빼려고 묻는다)
+    work_made: Callable[[Session, Any], bool] | None = None
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)

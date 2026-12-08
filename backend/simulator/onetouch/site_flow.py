@@ -14,6 +14,7 @@
 
 import os
 import sys
+import time
 from datetime import date
 from typing import Any
 
@@ -31,6 +32,8 @@ SPECS: tuple[tuple[str, site_cad.MemberSpecText, str], ...] = (
     ("가상-SQ-80x80x3.0", site_cad.TUBE, "7.0"),
 )
 UNIT_ITEM = ("가상볼트", "가상 볼트 세트")
+WAIT_TRIES = 30
+WAIT_SECONDS = 2
 
 
 def _spec_body(code: str, spec: site_cad.MemberSpecText, thickness: str, weight: str) -> Any:
@@ -130,7 +133,13 @@ def run(api: Caller, process: Any) -> list[str]:
             fields={"kind": "original", "file_date": day},
         )
     process()
-    _, lists = api.call("GET", f"/qte/sites/{site['id']}/member-lists")
+    # 도면 처리기가 따로 도는 환경에서는 처리가 조금 뒤에 끝난다. 초안이 나올 때까지 잠깐 기다린다
+    for _ in range(WAIT_TRIES):
+        _, lists = api.call("GET", f"/qte/sites/{site['id']}/member-lists")
+        if lists["items"] and lists["items"][0]["line_count"] == len(members):
+            break
+        time.sleep(WAIT_SECONDS)
+        process()
     if len(lists["items"]) != 1 or lists["items"][0]["line_count"] != len(members):
         raise FlowError("가상 현장 도면에서 부재 목록 초안이 기대한 줄 수로 만들어지지 않았습니다.")
     return [
