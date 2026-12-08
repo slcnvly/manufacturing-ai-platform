@@ -48,7 +48,8 @@ def test_every_real_company_profile_with_processes_has_a_scenario() -> None:
     """표준 공정이 있는 회사는 가상 데이터 시나리오가 있다(화면이 비지 않게)."""
     with_processes = [c for c in installed_companies() if load_profile(c).standard_processes]
     assert set(with_processes) <= set(_scenario_companies())
-    assert len(_scenario_companies()) >= 2
+    # 회사가 하나만 있는 브랜치에서도 아래 테스트가 빈 목록으로 지나가지 않게 한다
+    assert len(_scenario_companies()) >= 1
 
 
 @pytest.mark.parametrize("code", _scenario_companies())

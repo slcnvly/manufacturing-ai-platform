@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from app.company import load_profile
 from simulator.eto import EtoData, load
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import make_data, scenario_company
@@ -39,7 +40,9 @@ def test_inb02_lot_history_follows_lot_to_orders_shipments_and_claims(
     assert body["lot"]["lot_no"] == shared and body["lot"]["data_source"] == "synthetic"
     assert "unit_price" not in response.text  # 단가는 이 화면에 없다
     assert body["latest_inspection"] == "pass"
-    assert [i["inspection_name"] for i in body["inspections"]] == ["입고검사"]
+    types = load_profile(scenario_company()).inspection_types
+    incoming = [t.name for t in types if t.target == "material_lot"]
+    assert [i["inspection_name"] for i in body["inspections"]] == incoming
     assert [o["order_no"] for o in body["orders"]] == sorted(o.order_no for o in users)
     for row in body["orders"]:
         source = next(o for o in users if o.order_no == row["order_no"])

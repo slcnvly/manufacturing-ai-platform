@@ -6,7 +6,10 @@
 회사 이름은 테스트에 적지 않는다(설치된 회사 프로필에서 고른다).
 """
 
+import dataclasses
+import importlib
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +27,7 @@ from app.company import (
     undecided_label,
 )
 from app.permissions import ROLES, role_names
+from tests.conftest import TEST_COMPANY
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client, override_settings
 
@@ -69,13 +73,28 @@ def test_import_form_api_is_404_for_company_without_the_form(
 
 @pytest.mark.parametrize("form", sorted(FORM_PATHS))
 def test_import_form_api_is_open_for_company_with_the_form(
-    make_client: MakeClient, test_engine: Engine, real_import_form_guard: None, form: str
+    make_client: MakeClient,
+    test_engine: Engine,
+    real_import_form_guard: None,
+    monkeypatch: pytest.MonkeyPatch,
+    form: str,
 ) -> None:
-    """HUB-01: 그 양식을 쓰는 회사에서는 목록이 열린다."""
+    """HUB-01: 그 양식을 쓰는 회사에서는 목록이 열린다.
+
+    테스트 전용 회사 프로필에 그 양식을 붙여 본다(실제 회사의 양식 목록은 그 회사 테스트 폴더에서).
+    """
+    profile_module: Any = importlib.import_module(f"app.companies.{TEST_COMPANY}.profile")
+    monkeypatch.setattr(
+        profile_module,
+        "PROFILE",
+        dataclasses.replace(profile_module.PROFILE, import_forms=frozenset({form})),
+    )
     client = admin_client(make_client, test_engine)
-    with override_settings(company=_company(with_form=form)):
-        response = client.get(FORM_PATHS[form])
+    response = client.get(FORM_PATHS[form])
     assert response.status_code == 200
+    # 붙이지 않은 다른 양식은 그대로 닫혀 있다
+    for other in sorted(set(FORM_PATHS) - {form}):
+        assert client.get(FORM_PATHS[other]).status_code == 404
 
 
 def test_import_form_guard_runs_for_logged_out_caller_too(

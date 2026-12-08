@@ -35,7 +35,7 @@ from tests.test_eto_simulator import scenario_company
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
-# 도면 정의가 있는 회사의 항목으로 시험한다(tests/drawing_helpers.py)
+# 도면 정의가 있는 회사의 항목으로 시험한다(같은 폴더의 drawing_helpers.py)
 SPEC = company_drawing_spec()
 INPUTS = qte_ml.input_names(SPEC)
 ROWS = 300

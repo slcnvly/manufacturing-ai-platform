@@ -1,6 +1,6 @@
 """표 형식 표제란 라벨-값 짝짓기 테스트 (QTE-01). 도면은 ezdxf로 만든 가상 표다.
 
-라벨 사전과 값 해석 규칙은 도면 정의가 있는 회사의 것을 쓴다(tests/drawing_helpers.py).
+라벨 사전과 값 해석 규칙은 도면 정의가 있는 회사의 것을 쓴다(같은 폴더의 drawing_helpers.py).
 """
 
 from typing import Any

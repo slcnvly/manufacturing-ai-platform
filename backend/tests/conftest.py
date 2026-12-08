@@ -27,7 +27,9 @@ if TYPE_CHECKING:
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
-# 자동 테스트 전용 회사(tests/company_fixtures/testco)를 회사 폴더 목록에 붙인다.
+# 자동 테스트 전용 회사(tests/company_fixtures/ 아래)를 회사 폴더 목록에 붙인다.
+# - testco: 기본 회사. 표준 공정이 없다(양식 공정코드 그대로).
+# - testplant: 공정·검사·가상 생산 시나리오가 있다(추적 메뉴의 공통 테스트가 쓴다).
 # 테스트 모듈이 import되기 전에 해야 한다(설정 객체가 COMPANY 값을 설치된 회사와 견준다).
 TEST_COMPANY = "testco"
 
@@ -133,9 +135,9 @@ def real_import_form_guard(import_forms_open: None) -> None:
         app.dependency_overrides.pop(guard, None)
 
 
-# 한 회사의 도면 정의·가상 도면(tests/company_generators.py)으로 도는 테스트 모듈.
-# 이 모듈의 테스트는 fixture company_drawing을 자동으로 쓴다. 나머지 테스트는 테스트 전용 회사의
-# 도면 정의(tests/company_fixtures/testco/drawing.py)로 돈다.
+# 한 회사의 도면 정의·가상 도면(tests/companies/<회사>/company_generators.py)으로 도는 테스트 모듈.
+# 모두 그 회사의 테스트 폴더에 있다. 이 모듈의 테스트는 fixture company_drawing을 자동으로 쓴다.
+# 나머지 테스트는 테스트 전용 회사의 도면 정의(tests/company_fixtures/testco/drawing.py)로 돈다.
 COMPANY_DRAWING_MODULES = frozenset(
     {
         "test_agent_eval_trace",
@@ -143,8 +145,8 @@ COMPANY_DRAWING_MODULES = frozenset(
         "test_cad_table",
         "test_cad_vision",
         "test_adm_system_quote",
-        "test_company_separation",
         "test_hub_training_data",
+        "test_process_mapping",
         "test_qte_bom",
         "test_qte_cad",
         "test_qte_cost_structure",
@@ -162,8 +164,8 @@ COMPANY_DRAWING_MODULES = frozenset(
 def company_drawing_attached() -> Iterator[None]:
     """한 회사의 도면 정의(항목·규칙·Vision 지시문)를 테스트 전용 회사 프로필에 붙였다가 뗀다.
 
-    그 회사의 도면 규칙과 가상 도면에 대한 테스트가 쓴다(tests/drawing_helpers.py). 공정·검사·양식
-    같은 나머지 값은 테스트 전용 회사 그대로다.
+    그 회사의 도면 규칙과 가상 도면에 대한 테스트가 쓴다(그 회사 테스트 폴더의 drawing_helpers.py).
+    공정·검사·양식 같은 나머지 값은 테스트 전용 회사 그대로다.
     """
     import dataclasses
     import importlib

@@ -241,17 +241,16 @@ def check_plant_to_database(code: str, test_engine: Engine, tmp_path: Path) -> N
     assert set(one["signals"]) == set(configs[0].signals)
 
 
-def test_at_least_one_company_has_collected_equipment() -> None:
-    """설비 구성과 가상 설비 구성이 있는 회사가 있다(위 테스트가 빈 목록으로 지나가지 않게)."""
-    assert companies_with_equipment()
-
-
 # ---------------------------------------------------------------- 회사 분리
+# (설비 구성이 있는 회사가 실제로 있는지는 그 회사의 테스트 폴더에서 본다)
 
 
 def test_companies_have_separate_topics_accounts_and_equipment() -> None:
-    """회사 분리: 주제 접두어·브로커 계정·설비 코드가 회사끼리 겹치지 않는다."""
-    codes = real_companies()
+    """회사 분리: 주제 접두어·브로커 계정·설비 코드가 회사끼리 겹치지 않는다.
+
+    이 실행 환경에 들어 있는 회사 모두를 본다(회사가 하나뿐이면 테스트 전용 회사와 견준다).
+    """
+    codes = list(installed_companies())
     assert len(codes) >= 2
     prefixes: dict[str, str] = {}
     for code in codes:

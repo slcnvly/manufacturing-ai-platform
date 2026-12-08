@@ -34,7 +34,7 @@ from tests.trace_helpers import scalar
 MakeClient = Callable[[], TestClient]
 FAKE_MODEL = "fake-vision"
 
-# 도면 정의가 있는 회사의 항목·Vision 필드로 시험한다(tests/drawing_helpers.py, conftest의
+# 도면 정의가 있는 회사의 항목·Vision 필드로 시험한다(같은 폴더의 drawing_helpers.py, conftest의
 # COMPANY_DRAWING_MODULES)
 SPEC = company_drawing_spec()
 FEATURES = SPEC.features

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from app.cli import main as cli_main
+from app.company import installed_companies, load_profile
 from app.config import get_settings
 from app.data_environment import (
     DataEnvironmentMismatch,
@@ -18,8 +19,32 @@ from app.data_environment import (
 from tests.helpers import audit_rows, create_user, execute, login_ok
 from tests.order_helpers import override_settings, seed_master
 
-A = "onetouch"
-B = "kyungdong"
+# 이 실행 환경에 들어 있는 회사 가운데 둘(회사 이름은 적지 않는다).
+# 회사가 하나만 있는 브랜치에서는 그 회사와 테스트 전용 회사다.
+A, B = installed_companies()[:2]
+
+
+def _legacy_cases() -> list[tuple[str, str, str, bool]]:
+    """이전 스키마(회사 열 없음, data_environment 열)의 표식 값과 기대 결과.
+
+    이전 표식 값은 회사 프로필에 있다. 그 값은 그 회사의 실제 데이터 DB에서만 통과한다.
+    """
+    cases = [
+        ("synthetic", A, "synthetic", True),  # 가상 DB는 회사를 알 수 없어 migration 뒤 claim
+        ("synthetic", B, "synthetic", True),
+        ("synthetic", A, "real", False),
+    ]
+    for code in installed_companies():
+        legacy = load_profile(code).legacy_real_environment
+        if not legacy:
+            continue
+        cases.append((legacy, code, "real", True))
+        cases.append((legacy, code, "synthetic", False))  # 종류가 다름
+        # 다른 회사의 실제 데이터 DB
+        cases += [
+            (legacy, other, "real", False) for other in installed_companies() if other != code
+        ]
+    return cases
 
 
 def _marker(engine: Engine) -> list[tuple[str | None, str]]:
@@ -119,17 +144,7 @@ def test_precheck_refuses_when_rows_of_other_kind_exist_without_marker(
 
 @pytest.mark.parametrize(
     ("legacy_value", "company", "data_kind", "ok"),
-    [
-        # 이전 스키마(회사 열 없음, data_environment 열)의 표식 값
-        ("reference", B, "real", True),
-        ("reference", A, "real", False),  # 다른 회사의 실제 데이터 DB
-        ("reference", B, "synthetic", False),  # 종류가 다름
-        ("onetouch", A, "real", True),
-        ("onetouch", B, "real", False),
-        ("synthetic", A, "synthetic", True),  # 가상 DB는 회사를 알 수 없어 migration 뒤 claim
-        ("synthetic", B, "synthetic", True),
-        ("synthetic", A, "real", False),
-    ],
+    _legacy_cases(),
 )
 def test_precheck_reads_marker_of_previous_schema(
     test_engine: Engine, legacy_value: str, company: str, data_kind: str, ok: bool
@@ -215,8 +230,6 @@ def test_me_returns_company_name_and_kind(
     make_client: Callable[[], TestClient], test_engine: Engine
 ) -> None:
     """ADM-04: /auth/me는 설정된 회사의 표시 이름과 데이터 종류를 준다(다른 회사 이름은 없다)."""
-    from app.company import load_profile
-
     create_user(test_engine, "viewer1")
     client = make_client()
     login_ok(client, "viewer1")
