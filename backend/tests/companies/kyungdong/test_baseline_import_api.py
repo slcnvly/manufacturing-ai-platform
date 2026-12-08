@@ -32,7 +32,7 @@ from tests.baseline_helpers import (
     upload,
     upload_ok,
 )
-from tests.company_generators import normal_rows, rows_with, workbook_bytes
+from tests.companies.kyungdong.company_generators import normal_rows, rows_with, workbook_bytes
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, count, override_settings, role_client
 

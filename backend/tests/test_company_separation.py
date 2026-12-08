@@ -27,11 +27,11 @@ from app.config import Settings, get_settings
 from app.data_environment import DataEnvironmentMismatch, check_or_claim, precheck
 from app.models import Customer, Item
 from app.qte_bom import outsourced_process_codes
+from tests.companies.kyungdong.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
+from tests.companies.kyungdong.test_qte_cad import MakeClient
 from tests.conftest import TEST_BASE_URL, TEST_COMPANY
 from tests.helpers import create_user, execute, login_ok
 from tests.order_helpers import admin_client, override_settings
-from tests.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
-from tests.test_qte_cad import MakeClient
 
 A = "onetouch"
 B = "kyungdong"

@@ -12,11 +12,11 @@ from sqlalchemy import Engine, text
 
 from app.company import QuoteOverheadDefaults
 from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
-from tests.company_generators import SYNTHETIC_WORK_STANDARDS
+from tests.companies.kyungdong.company_generators import SYNTHETIC_WORK_STANDARDS
+from tests.companies.kyungdong.test_qte_bom import make_bom, ready_drawing, setup_baseline
+from tests.companies.kyungdong.test_qte_cad import MakeClient
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline
-from tests.test_qte_cad import MakeClient
 
 STRUCTURED = {"qte_cost_structure": "quote_structure"}
 INPUTS: dict[str, Any] = {

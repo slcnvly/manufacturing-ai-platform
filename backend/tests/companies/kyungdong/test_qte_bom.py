@@ -17,10 +17,15 @@ from app.qte_bom import ConfigError, kg_from_volume, material_key, parse_pairs, 
 from app.qte_formula import PI
 from tests.baseline_helpers import confirm_all
 from tests.baseline_helpers import upload_ok as baseline_upload_ok
-from tests.company_generators import VesselSpec, seed_formulas, vessel_dxf_bytes, workbook_bytes
+from tests.companies.kyungdong.company_generators import (
+    VesselSpec,
+    seed_formulas,
+    vessel_dxf_bytes,
+    workbook_bytes,
+)
+from tests.companies.kyungdong.test_qte_cad import MakeClient, detail, patch, run_worker, upload_ok
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_cad import MakeClient, detail, patch, run_worker, upload_ok
 
 REQUIRED = ("material", "shell_inner_diameter_mm", "shell_height_mm", "shell_thickness_mm")
 

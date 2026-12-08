@@ -14,7 +14,7 @@ from app.cad_table import (
     find_pairs,
     normalize_label,
 )
-from tests.drawing_helpers import company_drawing_spec, rules
+from tests.companies.kyungdong.drawing_helpers import company_drawing_spec, rules
 
 DEFAULT_TABLE_LABELS = company_drawing_spec().default_table_labels()
 H = 5.0  # 글자 높이
@@ -192,8 +192,8 @@ def table_drawing() -> bytes:
 
 def test_qte01_table_pairs_become_features(make_client: Any, test_engine: Any) -> None:
     """QTE-01: 칸으로 짝지은 값이 Feature(표 칸, 중간)가 되고 근거에 라벨·값 좌표가 남는다."""
+    from tests.companies.kyungdong.test_qte_cad import detail, features, run_worker, upload_ok
     from tests.order_helpers import admin_client
-    from tests.test_qte_cad import detail, features, run_worker, upload_ok
 
     client = admin_client(make_client, test_engine)
     file_id = upload_ok(client, table_drawing(), "table.dxf")["id"]

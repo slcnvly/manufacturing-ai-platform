@@ -1,5 +1,6 @@
 """설비 메시지 저장·집계·조회 API 테스트 (KD-IOT-01, DSH-03, PRC-02). 브로커 없이 DB만 쓴다."""
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,7 +16,8 @@ from app.iot.ingest import REASONS, store
 from tests.helpers import create_user, execute, login_ok
 from tests.iot_helpers import BASE_TIME, payload
 from tests.order_helpers import override_settings
-from tests.test_qte_cad import MakeClient
+
+MakeClient = Callable[[], TestClient]
 
 
 def _topic(equipment_code: str = "LASER-01") -> str:

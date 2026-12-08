@@ -17,9 +17,9 @@ from openpyxl import Workbook
 from sqlalchemy import Engine
 
 from app.qte_rate_import_api import HEADERS
+from tests.companies.onetouch.test_qte_site_api import _company, _customers, _post, _spec
 from tests.helpers import CSRF, audit_rows, audit_text
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_site_api import _company, _customers, _post, _spec
 
 MakeClient = Callable[[], TestClient]
 PATH = "/qte/weight-rates/import"

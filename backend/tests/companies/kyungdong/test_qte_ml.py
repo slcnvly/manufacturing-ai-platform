@@ -20,18 +20,18 @@ from app.config import Settings, get_settings
 from app.db import get_engine
 from app.main import app
 from app.models import CadFeature, GeneratedBom, RuleQuote, User
-from tests.company_generators import (
+from tests.companies.kyungdong.company_generators import (
     SEED,
     NoBaselineError,
     rule_cost,
     synthetic_rows,
     train_command,
 )
+from tests.companies.kyungdong.drawing_helpers import company_drawing_spec
+from tests.companies.kyungdong.test_quote_flow import generate
 from tests.conftest import TEST_BASE_URL, company_drawing_attached, truncate_all
-from tests.drawing_helpers import company_drawing_spec
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
-from tests.test_quote_flow import generate
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]

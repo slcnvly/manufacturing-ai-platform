@@ -7,9 +7,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from tests.helpers import CSRF, audit_rows, execute
-from tests.order_helpers import admin_client, role_client
-from tests.test_qte_bom import (
+from tests.companies.kyungdong.test_qte_bom import (
     add_outsource_rate,
     expected_quote,
     make_bom,
@@ -17,7 +15,9 @@ from tests.test_qte_bom import (
     ready_drawing,
     setup_baseline,
 )
-from tests.test_qte_cad import MakeClient, detail, features
+from tests.companies.kyungdong.test_qte_cad import MakeClient, detail, features
+from tests.helpers import CSRF, audit_rows, execute
+from tests.order_helpers import admin_client, role_client
 
 
 def post_document(client: TestClient, bom_id: int, **body: Any) -> Any:

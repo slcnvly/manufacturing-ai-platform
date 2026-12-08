@@ -14,10 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from tests.companies.onetouch.test_qte_site_api import _company, _customers, _masters, _post
+from tests.companies.onetouch.test_qte_site_quote_api import _site
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_site_api import _company, _customers, _masters, _post
-from tests.test_qte_site_quote_api import _site
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]

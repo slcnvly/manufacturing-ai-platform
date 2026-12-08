@@ -13,9 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from tests.companies.onetouch.test_qte_site_api import _company, _customers, _masters, _post
 from tests.helpers import CSRF, audit_rows, audit_text
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_site_api import _company, _customers, _masters, _post
 
 MakeClient = Callable[[], TestClient]
 D = Decimal

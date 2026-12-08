@@ -10,11 +10,16 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from tests.companies.kyungdong.test_qte_bom import make_bom, ready_drawing, setup_baseline
+from tests.companies.kyungdong.test_qte_cad import MakeClient
+from tests.companies.kyungdong.test_qte_cost_structure import (
+    INPUTS,
+    STRUCTURED,
+    _by_kind,
+    setup_structured,
+)
 from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_bom import make_bom, ready_drawing, setup_baseline
-from tests.test_qte_cad import MakeClient
-from tests.test_qte_cost_structure import INPUTS, STRUCTURED, _by_kind, setup_structured
 
 PANEL = {
     "code": "VO-CP-STD",

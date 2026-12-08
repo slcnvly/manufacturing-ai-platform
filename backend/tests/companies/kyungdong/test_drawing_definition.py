@@ -31,10 +31,10 @@ from app.config import get_settings
 from app.qte_bom import allowed_variable_names, validate_formula
 from app.qte_cad import NO_DRAWING_DEFINITION
 from app.qte_formula import FormulaError
+from tests.companies.kyungdong.test_qte_cad import detail, features, patch, run_worker, upload_ok
 from tests.conftest import TEST_COMPANY
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client
-from tests.test_qte_cad import detail, features, patch, run_worker, upload_ok
 
 MakeClient = Callable[[], TestClient]
 OWN_NAMES = ["drawing_no", "model_code", "material", "panel_width_mm", "panel_length_mm"]

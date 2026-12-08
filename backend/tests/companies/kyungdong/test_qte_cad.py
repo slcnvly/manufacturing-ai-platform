@@ -21,8 +21,12 @@ from app.cad_worker import claim_next_job, recover_stale_jobs
 from app.config import Settings, get_settings
 from tests.baseline_helpers import confirm_all
 from tests.baseline_helpers import upload_ok as baseline_upload_ok
-from tests.company_generators import VesselSpec, vessel_dxf_bytes, workbook_bytes
-from tests.drawing_helpers import company_drawing_spec, rules
+from tests.companies.kyungdong.company_generators import (
+    VesselSpec,
+    vessel_dxf_bytes,
+    workbook_bytes,
+)
+from tests.companies.kyungdong.drawing_helpers import company_drawing_spec, rules
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, override_settings, role_client
 

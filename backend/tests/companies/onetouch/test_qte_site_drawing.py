@@ -24,11 +24,11 @@ from sqlalchemy import Engine
 from app.company import load_profile
 from app.config import get_settings
 from simulator.company_modules import company_module
+from tests.companies.onetouch.test_qte_site_api import _company, _customers, _post
+from tests.companies.onetouch.test_qte_site_quote_api import _site
+from tests.flow_helpers import run_worker
 from tests.helpers import CSRF, audit_rows
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_cad import run_worker
-from tests.test_qte_site_api import _company, _customers, _post
-from tests.test_qte_site_quote_api import _site
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
@@ -410,7 +410,7 @@ def test_qte01_synthetic_site_flow_reaches_a_complete_quote(
 
     그 초안을 확정하면 빠진 입력값 없이 견적이 나온다(협의 단가·일반 단가 출처가 함께 있다).
     """
-    from tests.test_quote_flow import ClientCaller
+    from tests.flow_helpers import ClientCaller
 
     flow: Any = company_module(CODE, "site_flow")
     client = admin_client(make_client, test_engine)

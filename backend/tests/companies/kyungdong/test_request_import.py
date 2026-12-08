@@ -29,10 +29,15 @@ from app.request_form import (
     read_workbook,
     yes_no,
 )
-from tests.company_generators import filled_rows, filled_workbook, sent_rows, sent_workbook
+from tests.companies.kyungdong.company_generators import (
+    filled_rows,
+    filled_workbook,
+    sent_rows,
+    sent_workbook,
+)
+from tests.companies.kyungdong.test_qte_cad import MakeClient
 from tests.helpers import CSRF, audit_rows, audit_text
 from tests.order_helpers import XLSX_MIME, admin_client, override_settings, role_client
-from tests.test_qte_cad import MakeClient
 
 
 def _company_with_request_table() -> str:

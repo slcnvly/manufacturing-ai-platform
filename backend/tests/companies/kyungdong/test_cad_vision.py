@@ -19,16 +19,16 @@ from app.cad_worker import claim_next_job
 from app.company import drawing_kind_features
 from app.config import Settings, get_settings
 from app.models import CadFeature
-from tests.company_generators import (
+from tests.companies.kyungdong.company_generators import (
     VesselSpec,
     scanned_pdf_bytes,
     vessel_dxf_bytes,
     vessel_pdf_bytes,
 )
-from tests.drawing_helpers import company_drawing_spec
+from tests.companies.kyungdong.drawing_helpers import company_drawing_spec
+from tests.companies.kyungdong.test_qte_cad import detail, features, patch, upload, upload_ok
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client, override_settings, role_client
-from tests.test_qte_cad import detail, features, patch, upload, upload_ok
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]

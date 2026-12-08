@@ -59,6 +59,20 @@
 
 1. #52 ~ #55 병합.
 2. 회사를 성질로 고르는 테스트 14개 파일을 테스트 전용 회사로 돌리게 바꾼다. 방법: `tests/company_fixtures/`에 성질별 테스트 회사 프로필(중량 견적 회사, 견적 구조 회사)을 두고, 실제 회사 모듈이 필요한 테스트(도면 규칙, 견적 도구)는 회사 폴더 안 `backend/app/companies/<회사>/tests/`로 옮겨 그 회사 브랜치에서만 돈다. 테스트 수는 줄지 않는다(자리만 옮긴다).
+   - **진행 (2026-12-08, SPLIT-2)**: 재 보니 14개 파일이 아니었다. 회사 폴더를 하나씩 가리고(`app/companies/<회사>`, `simulator/<회사>`, `tests/companies/<회사>`를 빈 폴더로 덮어) 백엔드 전체를 돌린 결과다.
+
+     | | 손대기 전 | 1단계 뒤 |
+     |---|---|---|
+     | 평소(두 회사 다 있음) | 1,249 통과 | 1,249 통과 |
+     | 원터치 폴더 없음(경동 브랜치) | 14개 파일, 실패·오류 60 | 5개 파일, 실패 15 |
+     | 경동 폴더 없음(원터치 브랜치) | 43개 파일(24개는 수집부터 실패, 테스트 300여 개가 돌지 못함) | 14개 파일, 실패 22(수집 오류 없음) |
+
+   - **1단계에서 한 것**: 회사 전용 테스트의 자리를 `backend/tests/companies/<회사>/`로 정했다(위에 적은 `app/companies/<회사>/tests/`가 아니다 — 공용 fixture인 `tests/conftest.py`가 그대로 적용되게 하려는 것이다. 회사 브랜치를 만들 때 이 폴더도 함께 지운다). 경동 22개 파일(도면·BOM·원가·견적서·자료 요청 표·가상 도면 흐름과 그 도우미), 원터치 8개 파일(현장·부재 목록·중량 견적·현장 작업지시)을 옮겼다. 두 회사가 섞여 있던 견적 도구 테스트와 흐름 테스트는 회사별 파일로 나눴고, 공용 도우미는 `tests/flow_helpers.py`로 뺐다. 테스트 수는 그대로다(1,249).
+   - **남은 것(2단계)**: 아래 파일의 일부 테스트가 아직 한 회사에 기댄다. 테스트마다 "그 회사의 값을 보는 것(회사 폴더로)"인지 "공통 동작을 보는 것(테스트 전용 회사로)"인지 가려야 한다.
+     - 가상 생산 시나리오를 "설치된 첫 회사"에서 가져오는 테스트(`scenario_company()`): `test_eto_simulator`, `test_shp_shipments`, `test_kpi_quality`, `test_kpi_lead_time`, `test_shp_lot_trace`, `test_shp_claims`, `test_prc_results`, `test_prc_history_analysis`, `test_notifications`, `test_inb_lot_history`, `test_dsh_status`, `test_rag_documents`. 기대값이 한 회사의 공정·검사에 맞춰져 있다. 테스트 전용 회사에 가상 시나리오를 두는 것이 맞아 보인다.
+     - 회사 프로필의 값을 보는 테스트: `test_company_profile_plan_values`, `test_company_scenarios`, `test_iot_equipment_config`, `test_company_import_forms`, `test_data_environment`.
+     - 두 회사 이름을 직접 쓰는 `test_company_separation`: 나눈 뒤에는 "남은 회사 + 테스트 전용 회사"로 다시 써야 한다.
+     - main을 "회사 폴더 없음"으로 만들면 위와 별개로 `scenario_company()`를 쓰는 공통 테스트 20여 개 파일이 기댈 회사가 없어진다. 이것도 테스트 전용 회사의 시나리오로 풀린다.
 3. e2e 바로 아래의 묶음을 `frontend/e2e/companies/kyungdong/`로 옮기고, 공통 묶음(로그인, 없는 주소, 권한)은 테스트 전용 회사로 돌 수 있는지 본다.
 4. 공통 화면의 회사 고유의 말 22개 파일을 회사 프로필의 문구로 옮긴다(기준선을 0으로).
 5. CI: main은 테스트 전용 회사로만, 회사 브랜치는 그 회사로 backend·e2e를 돌리게 `ci.yml`의 브랜치 조건을 더한다.

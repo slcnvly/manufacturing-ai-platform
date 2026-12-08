@@ -138,13 +138,12 @@ def real_import_form_guard(import_forms_open: None) -> None:
 # 도면 정의(tests/company_fixtures/testco/drawing.py)로 돈다.
 COMPANY_DRAWING_MODULES = frozenset(
     {
-        "test_adm_system",
         "test_agent_eval_trace",
         "test_agent_tools_trace",
         "test_cad_table",
         "test_cad_vision",
+        "test_adm_system_quote",
         "test_company_separation",
-        "test_hub_dashboard",
         "test_hub_training_data",
         "test_qte_bom",
         "test_qte_cad",
@@ -169,8 +168,18 @@ def company_drawing_attached() -> Iterator[None]:
     import dataclasses
     import importlib
 
-    from app.company import load_profile
-    from tests.drawing_helpers import company_drawing_spec, drawing_company
+    from app.company import installed_companies, load_profile
+
+    # 도면 도우미는 그 회사의 테스트 폴더(tests/companies/<회사>/drawing_helpers.py)에 있다
+    helpers: Any = None
+    for code in installed_companies():
+        try:
+            helpers = importlib.import_module(f"tests.companies.{code}.drawing_helpers")
+        except ModuleNotFoundError:
+            continue
+        break
+    assert helpers is not None, "도면 도우미가 있는 회사 테스트 폴더가 없습니다."
+    company_drawing_spec, drawing_company = helpers.company_drawing_spec, helpers.drawing_company
 
     module: Any = importlib.import_module(f"app.companies.{TEST_COMPANY}.profile")
     original = module.PROFILE

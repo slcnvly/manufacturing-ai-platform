@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine
 
+from tests.companies.kyungdong.test_quote_flow import generate
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, count, role_client
-from tests.test_quote_flow import generate
 from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]

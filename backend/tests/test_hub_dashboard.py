@@ -126,9 +126,9 @@ def seed(engine: Engine, user_id: int, quotes: list[QuoteSpec] | None = None) ->
         db.add(CadJob(file_id=files[1].id, status="failed"))  # files[2]는 작업 없음
         for f, name, conf in [
             (0, "material", "high"),
-            (0, "shell_inner_diameter_mm", "medium"),
+            (0, "panel_width_mm", "medium"),
             (1, "material", "none"),
-            (1, "shell_inner_diameter_mm", "medium"),
+            (1, "panel_width_mm", "medium"),
         ]:
             db.add(
                 CadFeature(
@@ -264,10 +264,11 @@ def test_hub03_dashboard_aggregates_for_price_role(
         "no_job": 1,
     }
     assert cad["feature_confidence"] == [
-        {"name": "material", "label": "주 재질", "high": 1, "medium": 0, "low": 0, "none": 1},
+        # 항목 이름과 표시 이름은 테스트 전용 회사의 도면 정의다
+        {"name": "material", "label": "판 재질", "high": 1, "medium": 0, "low": 0, "none": 1},
         {
-            "name": "shell_inner_diameter_mm",
-            "label": "동체 내경 D",
+            "name": "panel_width_mm",
+            "label": "판 너비 W",
             "high": 0,
             "medium": 2,
             "low": 0,

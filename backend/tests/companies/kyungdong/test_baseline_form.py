@@ -15,7 +15,7 @@ from app.baseline_form import (
 )
 from app.order_excel import FileRejected, UploadLimits
 from app.permissions import can_view_prices
-from tests.company_generators import CODE_LISTS, normal_rows, workbook_bytes
+from tests.companies.kyungdong.company_generators import CODE_LISTS, normal_rows, workbook_bytes
 
 LIMITS = UploadLimits(max_uncompressed_bytes=50_000_000, max_compression_ratio=100, max_rows=20_000)
 

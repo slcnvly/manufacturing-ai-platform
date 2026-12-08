@@ -6,7 +6,7 @@
 
 from typing import Any
 
-from tests.drawing_helpers import generator
+from tests.companies.kyungdong.drawing_helpers import generator
 
 _cad = generator("cad")
 VesselSpec: Any = _cad.VesselSpec

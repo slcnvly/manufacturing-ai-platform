@@ -14,11 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.models import QuoteHistory
 from app.qte_history_api import TOTAL_MISMATCH, resolve_costs
-from tests.company_generators import VesselSpec
+from tests.companies.kyungdong.company_generators import VesselSpec
+from tests.companies.kyungdong.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
+from tests.companies.kyungdong.test_qte_cad import MakeClient
 from tests.helpers import CSRF, audit_rows, audit_text
 from tests.order_helpers import admin_client, role_client
-from tests.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
-from tests.test_qte_cad import MakeClient
 
 
 def add_history(engine: Engine, quote_no: str, amount: str, **fields: Any) -> int:

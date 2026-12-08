@@ -1,30 +1,20 @@
 """확정한 견적 → 작업지시 → 출하로 이어지는 길 (QTE-03, PRC-01, SHP-01).
 
 - 공통 방식(견적 한 건 = 작업지시 한 건)은 테스트 전용 회사의 견적 도구로 본다.
-- 현장 단위 회사의 방식(부재 목록 → 구역 × 규격 건)은 회사 프로필의 성질로 고른 회사로 본다.
+- 현장 단위 회사의 방식(부재 목록 → 구역 × 규격 건)은 그 회사의 테스트 폴더에서 본다.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from tests.helpers import CSRF, audit_rows, execute
-from tests.order_helpers import admin_client, override_settings, role_client
+from tests.order_helpers import admin_client, role_client
 from tests.test_estimate import _cell, _create, _edit
-from tests.test_estimate_companies import _finish, _make
-from tests.test_qte_site_api import _company, _customers, _masters
-from tests.test_qte_site_quote_api import _confirmed_list, _site
 
 MakeClient = Callable[[], TestClient]
-
-
-@pytest.fixture
-def site_company() -> Iterator[None]:
-    with override_settings(company=_company(True)):
-        yield
 
 
 WHEN = {"order_confirmed_at": "2026-04-08T09:00:00+09:00", "due_date": "2026-05-01"}
@@ -108,54 +98,3 @@ def test_flow_failures(make_client: MakeClient, test_engine: Engine) -> None:
     future = _work(client, done["id"], order_confirmed_at="2999-01-01T00:00:00+09:00")
     assert future.status_code == 422
     assert client.get("/flow/estimates/999999/chain").status_code == 404
-
-
-def test_flow_site_estimate_makes_zone_spec_orders(
-    make_client: MakeClient, test_engine: Engine, site_company: None
-) -> None:
-    """QTE-03·PRC-01: 현장 견적은 부재 목록을 구역 × 규격으로 묶은 작업지시 건이 된다."""
-    client = admin_client(make_client, test_engine)
-    first, _ = _customers(client, test_engine)
-    _masters(client, first)
-    site = _site(client, first)
-    list_id = _confirmed_list(client, site["id"])
-    made = _make(client, "member_list", list_id, quote_date="2026-04-07")
-    bolt = next(s for s in made["sections"] if s["key"] == "bolts")["lines"][0]["line_key"]
-    done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
-    assert done.status_code == 200, done.text
-    estimate_id = done.json()["id"]
-    assert [t["estimate_id"] for t in client.get("/flow/todos").json()["work_orders_to_make"]] == [
-        estimate_id
-    ]
-    result = _work(client, estimate_id, planned_ship_date="2026-04-28")
-    assert result.status_code == 201, result.text
-    orders = result.json()["work_orders"]
-    assert len(orders) == 2 and {o["order_no"] for o in orders} == {site["site_no"]}
-    assert all(o["site_id"] == site["id"] and o["planned_ship_date"] for o in orders)
-    # 현장의 작업지시 화면에도 같은 건이 보이고, 견적이 개정됐다는 알림은 없다
-    site_orders = client.get(f"/prc/sites/{site['id']}/work-orders").json()
-    assert len(site_orders["items"]) == 2 and site_orders["quote_revised"] is False
-    assert sum(len(o["lines"]) for o in site_orders["items"]) == 2
-    assert client.get("/flow/todos").json()["work_orders_to_make"] == []
-    # 실패 경로: 같은 현장에 두 번 만들 수 없다
-    assert _work(client, estimate_id).status_code == 409
-
-
-def test_flow_site_estimate_needs_confirmed_member_list(
-    make_client: MakeClient, test_engine: Engine, site_company: None
-) -> None:
-    """QTE-03·PRC-01 실패 경로: 부재 목록이 확정 전이면 작업지시를 만들 수 없다(409)."""
-    from tests.test_qte_site_api import _post
-    from tests.test_qte_site_quote_api import _lines
-
-    client = admin_client(make_client, test_engine)
-    first, _ = _customers(client, test_engine)
-    _masters(client, first)
-    site = _site(client, first)
-    draft = _post(client, f"/qte/sites/{site['id']}/member-lists", _lines())
-    made = _make(client, "member_list", draft["id"], quote_date="2026-04-07")
-    bolt = next(s for s in made["sections"] if s["key"] == "bolts")["lines"][0]["line_key"]
-    done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
-    assert done.status_code == 200, done.text
-    blocked = _work(client, done.json()["id"])
-    assert blocked.status_code == 409 and "부재 목록" in blocked.json()["detail"]

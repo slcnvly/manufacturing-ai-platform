@@ -29,17 +29,17 @@ from app.request_form import (
     size_range,
     work_code,
 )
-from tests.company_generators import (
+from tests.companies.kyungdong.company_generators import (
     filled_workbook,
     short_filled_rows,
     short_filled_workbook,
     short_sent_rows,
     short_sent_workbook,
 )
+from tests.companies.kyungdong.test_qte_cad import MakeClient
+from tests.companies.kyungdong.test_request_import import _all, _confirm, _rows, _sheets, _upload
 from tests.helpers import audit_text
 from tests.order_helpers import admin_client, role_client
-from tests.test_qte_cad import MakeClient
-from tests.test_request_import import _all, _confirm, _rows, _sheets, _upload
 
 LIMITS = UploadLimits(50_000_000, 200, 5000)
 
