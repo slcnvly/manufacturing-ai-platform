@@ -15,6 +15,7 @@ import { AuditLogsPage } from './pages/AuditLogsPage'
 import { CadAnalysisPage } from './pages/CadAnalysisPage'
 import { CadReviewPage } from './pages/CadReviewPage'
 import { QteBomPage, QteCostPage } from './pages/QteBomPage'
+import { withEstimate } from './pages/QuoteWorkspacePage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { ClaimsPage } from './pages/ClaimsPage'
 import { CodesPage } from './pages/CodesPage'
@@ -60,7 +61,10 @@ const IMPLEMENTED: Partial<Record<string, ComponentType>> = {
   'ADM-04': SystemSettingsPage,
   'QTE-01': bySiteQuotes(SiteDrawingsPage, CadAnalysisPage),
   'QTE-02': bySiteQuotes(SiteMemberListPage, CadReviewPage),
-  'QTE-03': bySiteQuotes(SiteQuotePage, QteCostPage),
+  'QTE-03': bySiteQuotes(
+    withEstimate(SiteQuotePage, '판별 견적·기준정보', ['site']),
+    withEstimate(QteCostPage, '규칙 원가·기준', ['file']),
+  ),
   'QTE-04': bySiteQuotes(SiteMemberListPage, QteBomPage),
   'QTE-05': QuoteMlPage,
   'QTE-06': QuoteFactorsPage,

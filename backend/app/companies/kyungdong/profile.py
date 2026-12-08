@@ -117,6 +117,8 @@ PROFILE = CompanyProfile(
     code="kyungdong",
     cost_structure="quote_structure",
     overhead_defaults=OVERHEAD_DEFAULTS,
+    # 견적 작성 화면(값의 상태: 확실·추정·없음): 도면 BOM에서 견적서를 만든다
+    estimate_module="app.companies.kyungdong.estimate",
     display_name="경동글로벌텍",
     standard_processes=STANDARD_PROCESSES,
     form_process_map=FORM_PROCESS_MAP,

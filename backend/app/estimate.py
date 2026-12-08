@@ -65,6 +65,8 @@ class Column:
     # 고를 수 있는 값(kind == "choice"): 값 → 화면에 보이는 말
     choices: Mapping[str, str] = default(default_factory=dict)
     allow_negative: bool = False
+    # 이 화면에서는 고칠 수 없는 값(출처 화면에서 고친다). 추정이면 확인만 할 수 있다.
+    readonly: bool = False
 
 
 @dataclass(frozen=True)
@@ -202,10 +204,14 @@ class EstimateKit:
     new_line: Callable[[str, int], list[ValueDraft]] | None = None
     # 시작할 수 있는 출처 목록(출처 종류) → 최근 것부터
     sources: Callable[[Session, "Settings", str], Sequence[SourceOption]] | None = None
+    # 그 출처의 도면 파일(미리보기용): (출처 종류, 출처 id) → source_id가 도면 파일 id
+    drawings: Callable[[Session, str, int | None], Sequence[SourceOption]] | None = None
     # 항목 → 추천 방법 이름(문서·화면 안내용)
     methods: Mapping[str, str] = default(default_factory=dict)
     # 견적서 내려받기의 머리글(회사 서류의 말)
     document_title: str = "견적서"
+    # 합계 표를 명세(묶음) 앞에 보여 주는가(회사 견적서 양식의 순서)
+    summary_first: bool = False
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)

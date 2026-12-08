@@ -152,6 +152,8 @@ PROFILE = CompanyProfile(
     lots_per_work_order="many",
     # 견적 = 중량 × kg당 단가(자재원가 + 가공비 ± 조정) + 운반비 + 볼트 세트(결정 79)
     weight_quote_module="app.companies.onetouch.weight_quote",
+    # 견적 작성 화면(값의 상태: 확실·추정·없음): 현장의 부재 목록에서 견적서를 만든다
+    estimate_module="app.companies.onetouch.estimate",
     # 금액 예측 화면은 닫아 둔다(사용자 결정 2026-12-02). 견적 금액은 식으로 나온다.
     # [가정] 다시 정의할 방향: QTE-05 = 거래처·규격·시기별 kg당 단가 추천, QTE-06 = 단가 근거 설명.
     closed_features={

@@ -159,6 +159,7 @@ class ColumnOut(BaseModel):
     kind: str
     unit: str
     derived: bool
+    readonly: bool
     choices: dict[str, str]
 
 
@@ -177,6 +178,7 @@ class KitOut(BaseModel):
     origin_labels: dict[str, str]
     methods: dict[str, str]
     document_title: str
+    summary_first: bool
     history_days: int
     min_basis_count: int
 
@@ -259,6 +261,8 @@ class EstimateOut(BaseModel):
     summary: list[SummaryRowOut] | None = None
     checklist: list[CheckItemOut] | None = None
     blockers: list[str] | None = None
+    # 미리보기로 보여 줄 도면 파일(source_id = 도면 파일 id)
+    drawings: list[SourceOut] | None = None
 
 
 class EditOut(BaseModel):
@@ -418,6 +422,10 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         ]
         out.checklist = _checklist(kit, values)
         out.blockers = confirm_blockers(counts) if row.status == "draft" else []
+        files = kit.drawings(db, row.source_type, row.source_id) if kit.drawings else []
+        out.drawings = [
+            SourceOut(source_id=f.source_id, label=f.label, detail=f.detail) for f in files
+        ]
     return out
 
 
@@ -434,6 +442,7 @@ def _section_out(section: Section) -> SectionOut:
                 kind=c.kind,
                 unit=c.unit,
                 derived=c.derived,
+                readonly=c.readonly,
                 choices=dict(c.choices),
             )
             for c in section.columns
@@ -454,6 +463,7 @@ def get_kit(current: ReadUser, settings: AppSettings) -> KitOut:
         origin_labels=ORIGIN_LABELS,
         methods=dict(kit.methods),
         document_title=kit.document_title,
+        summary_first=kit.summary_first,
         history_days=settings.estimate_history_days,
         min_basis_count=settings.estimate_min_basis_count,
     )
@@ -650,7 +660,7 @@ def _value(db: Session, row: Estimate, value_id: int) -> EstimateValue:
 def _column(kit: EstimateKit, value: EstimateValue) -> Column:
     section = kit.section(value.section)
     column = section.column(value.field) if section else None
-    if column is None or column.derived:
+    if column is None or column.derived or column.readonly:
         raise HTTPException(status_code=422, detail=NOT_EDITABLE)
     return column
 
