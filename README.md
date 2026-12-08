@@ -15,6 +15,7 @@ scripts/dev.sh backup kyungdong real      # 실제 환경을 켜기 전에: 그 
 scripts/dev.sh e2e                        # 브라우저 자동 테스트(테스트 전용 스택). 결과표·캡처: ~/e2e-results/<회사>/<날짜>/<실행 번호>/index.html
 scripts/dev.sh quote-flow                 # 가상 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 건 6건 만들기(가상 환경만, 있으면 건너뜀)
 scripts/dev.sh agent-eval list            # Agent 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
+scripts/dev.sh estimate-history           # 확정한 가상 견적 몇 건 만들기(견적 작성 화면의 추천값용. 가상 환경만, 가상 도면 흐름 뒤에, 있으면 건너뜀)
 docker compose exec backend python -m simulator.qte_ml train   # 견적 ML분석 모델 학습(가상 환경만, quote-flow 뒤에. 시스템 규칙 원가 계산으로 만든 가상 견적 이력. 모델 파일은 커밋하지 않는다)
 docker compose exec backend python -m simulator.rag_docs seed  # 가상 문서 9개를 Agent 문서로 넣고 색인(가상 환경만, OpenAI 임베딩 호출 약 0.0001 USD)
 scripts/dev.sh doc-eval list              # 문서 검색 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
