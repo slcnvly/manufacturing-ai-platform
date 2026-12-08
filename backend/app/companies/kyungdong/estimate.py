@@ -70,7 +70,7 @@ METHODS: dict[str, Method] = {
 _LINE = (
     Column("name", "품명", "text"),
     Column("quantity", "수량"),
-    Column("unit", "단위", "text", readonly=True),
+    Column("unit", "단위", "text", readonly=True, width=64),
     Column("unit_price", "단가", "money", "원"),
     Column("amount", "금액", "money", "원", derived=True),
 )

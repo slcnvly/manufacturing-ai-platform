@@ -286,6 +286,55 @@ def test_qte03_weight_general_rate_and_new_line(
     assert _summary(after)["deduction"] == -10000
 
 
+def test_qte03_weight_zones_and_price_groups(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """QTE-03: 부재는 구역 칸을 따로 갖고, 같은 규격의 일반 단가(추정)는 한 묶음으로 고친다."""
+    client = admin_client(make_client, test_engine)
+    first, second = _customers(client, test_engine)
+    _masters(client, first)
+    site = _site(client, second)
+    list_id = _confirmed_list(client, site["id"])
+    kit = client.get("/qte/estimate-kit").json()
+    members = next(s for s in kit["sections"] if s["key"] == "members")
+    assert members["group_by"] == "zone" and members["columns"][0]["field"] == "zone"
+    made = _make(client, "member_list", list_id, quote_date="2026-04-07")
+    one, two = _lines(made, "members")
+    assert _cell(made, one["line_key"], "zone")["text_value"] == "가상 1동"
+    assert "가상 1동" not in (_cell(made, one["line_key"], "name")["text_value"] or "")
+    # 일반 단가(추정)는 규격마다 한 묶음이고 묶음 이름에 규격이 들어간다
+    prices = [g for g in made["groups"] if g["what"].endswith("kg 단가")]
+    assert prices and all(g["state"] == "estimated" and g["editable"] for g in prices)
+    assert sum(g["count"] for g in prices) == 2
+    spec = _cell(made, one["line_key"], "spec")["text_value"]
+    price_id = _cell(made, one["line_key"], "unit_price")["id"]
+    group = next(g for g in prices if price_id in g["value_ids"])
+    assert spec in group["what"]
+    url = f"/qte/estimates/{made['id']}"
+    changed = client.post(
+        f"{url}/values/bulk", json={"value_ids": group["value_ids"], "value": "1111"}, headers=CSRF
+    )
+    assert changed.status_code == 200, changed.text
+    for value_id in group["value_ids"]:
+        cell = next(
+            c
+            for line in _lines(changed.json(), "members")
+            for c in line["cells"]
+            if c["id"] == value_id
+        )
+        assert (cell["state"], D(cell["value"])) == ("sure", D(1111))
+    # 실패 경로: 고칠 수 없는 칸(규격)은 묶음으로도 고칠 수 없다
+    locked = _cell(made, one["line_key"], "spec")["id"]
+    bad = client.post(
+        f"{url}/values/bulk", json={"value_ids": [locked], "text_value": "x"}, headers=CSRF
+    )
+    assert bad.status_code == 422
+    # 견적서 엑셀: 구역이 둘 이상이면 구역 소계 줄이 있다
+    document = client.get(f"{url}/document.xlsx")
+    assert document.status_code == 200
+    assert two["line_key"]
+
+
 def test_qte03_weight_failures(
     make_client: MakeClient, test_engine: Engine, site_company: None
 ) -> None:

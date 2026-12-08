@@ -330,3 +330,130 @@ def test_qte03_failures(
     monkeypatch.setattr("app.estimate_api.kit_for", lambda settings: None)
     assert client.get("/qte/estimate-kit").status_code == 404
     assert client.get(f"/qte/estimates/{made['id']}").status_code == 404
+
+
+def _bulk(client: TestClient, estimate: dict[str, Any], **body: Any) -> Any:
+    return client.post(f"/qte/estimates/{estimate['id']}/values/bulk", json=body, headers=CSRF)
+
+
+def test_qte03_groups_bulk_and_zero_ok(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-03: 확인 항목은 묶음으로 오고, 묶음 단위로 값을 넣거나 확인한다.
+
+    "0이 맞음"으로 확인한 줄은 "해당 없음(확인함)"이고 견적서 엑셀에서 빠진다(기록에는 남는다).
+    """
+    client = admin_client(make_client, test_engine)
+    made = _create(client)
+    groups = made["groups"]
+    assert [(g["no"], g["state"], g["count"]) for g in groups] == [
+        (1, "missing", 1),
+        (2, "missing", 1),
+        (3, "estimated", 1),
+    ]
+    price, fee, rule = groups
+    assert price["what"] == "시험 품목 · 시험품 · 단가" and price["editable"] is True
+    assert price["value_ids"] == [_cell(made, "item:1", "unit_price")["id"]]
+    # 묶음에 값을 한 번에 넣는다
+    filled = _bulk(client, made, value_ids=price["value_ids"], value="1000")
+    assert filled.status_code == 200, filled.text
+    cell = _cell(filled.json(), "item:1", "unit_price")
+    assert (cell["state"], cell["origin"], D(cell["value"])) == ("sure", "human", D(1000))
+    # 없음 묶음을 "0이 맞음"으로 확인한다
+    zero = _bulk(client, made, value_ids=fee["value_ids"], zero_ok=True)
+    assert zero.status_code == 200, zero.text
+    cell = _cell(zero.json(), "transport", "fee")
+    assert (cell["state"], cell["origin"], D(cell["value"])) == ("sure", "zero_ok", D(0))
+    assert zero.json()["missing_count"] == 0
+    # 추정 묶음 하나만 확인한다
+    url = f"/qte/estimates/{made['id']}"
+    accepted = client.post(
+        f"{url}/accept-estimated", json={"value_ids": rule["value_ids"]}, headers=CSRF
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert [g["accepted"] for g in accepted.json()["groups"]] == [True]
+    assert accepted.json()["blockers"] == []
+    # 고친 기록은 무엇을 어떻게 고쳤는지 글로 온다
+    texts = [row["text"] for row in client.get(f"{url}/edits").json()["items"]]
+    assert any(t.endswith("단가: 없음 → 1,000 원") for t in texts), texts
+    assert any(t.endswith(": 없음 → 해당 없음") for t in texts), texts
+    # 견적서 엑셀에는 "해당 없음" 줄이 없다
+    before = [v for r in _sheet_rows(client.get(f"{url}/document.xlsx").content) for v in r if v]
+    other = _create(client)
+    other_url = f"/qte/estimates/{other['id']}/document.xlsx"
+    full = [v for r in _sheet_rows(client.get(other_url).content) for v in r if v]
+    # 운반이 없음 그대로면 묶음 제목 · 줄 · 합계 표에 나오고, 확인한 견적에는 합계 표에만 남는다
+    assert (full.count("시험 운반"), before.count("시험 운반")) == (3, 1)
+    assert audit_rows(test_engine, "estimate.values_edited")
+
+
+def test_qte03_bulk_failures(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-03: 묶음 값 넣기의 실패 경로 — 값 없음·음수 422, 없음이 아닌 칸의 0 확인 409,
+    다른 견적의 칸 404, 확정한 견적 409. 하나라도 틀리면 아무 칸도 바뀌지 않는다."""
+    client = admin_client(make_client, test_engine)
+    made = _create(client)
+    other = _create(client)
+    price = _cell(made, "item:1", "unit_price")
+    quantity = _cell(made, "item:1", "quantity")
+    assert _bulk(client, made, value_ids=[]).status_code == 422
+    assert _bulk(client, made, value_ids=[price["id"]]).status_code == 422
+    assert _bulk(client, made, value_ids=[price["id"]], value="-5").status_code == 422
+    foreign = _cell(other, "item:1", "unit_price")["id"]
+    assert _bulk(client, made, value_ids=[price["id"], foreign], value="5").status_code == 404
+    not_missing = _bulk(client, made, value_ids=[price["id"], quantity["id"]], zero_ok=True)
+    assert not_missing.status_code == 409
+    again = client.get(f"/qte/estimates/{made['id']}").json()
+    assert _cell(again, "item:1", "unit_price")["state"] == "missing"
+    done = _confirmed(client, "1000")
+    locked = _cell(done, "item:1", "unit_price")["id"]
+    assert _bulk(client, done, value_ids=[locked], value="5").status_code == 409
+
+
+def test_qte03_head_fields(make_client: MakeClient, test_engine: Engine) -> None:
+    """QTE-03: 견적서 머리 칸을 고친다. 견적 번호가 겹치면 409, 확정한 판은 409."""
+    client = admin_client(make_client, test_engine)
+    kit = client.get("/qte/estimate-kit").json()
+    assert [f["key"] for f in kit["head"]] == [
+        "customer_name",
+        "title",
+        "quote_date",
+        "validity",
+        "delivery",
+        "delivery_place",
+        "estimate_no",
+    ]
+    made = _create(client)
+    other = _create(client)
+    url = f"/qte/estimates/{made['id']}"
+    body = {
+        "customer_name": " 가상 거래처 ",
+        "title": "가상 건명",
+        "quote_date": "2026-05-06",
+        "validity": "견적일부터 30일",
+        "delivery": "협의",
+        "delivery_place": "가상 현장 도착도",
+        "estimate_no": "가상-0001",
+    }
+    edited = client.patch(url, json=body, headers=CSRF)
+    assert edited.status_code == 200, edited.text
+    out = edited.json()
+    assert {name: out[name] for name in body} == {**body, "customer_name": "가상 거래처"}
+    # 받는 곳으로 고를 이름은 거래처 기준정보에서 온다(여기서는 거래처가 없다)
+    assert client.get("/qte/estimate-customers").json() == {"items": []}
+    # 빈 글자는 그 칸을 비운다. 보내지 않은 칸은 그대로다
+    cleared = client.patch(url, json={"delivery": ""}, headers=CSRF).json()
+    assert cleared["delivery"] is None and cleared["validity"] == "견적일부터 30일"
+    # 견적서 엑셀에 머리 칸이 들어간다
+    cells = [v for r in _sheet_rows(client.get(f"{url}/document.xlsx").content) for v in r if v]
+    assert "가상 현장 도착도" in cells and "가상-0001 (판 1, 작성 중)" in cells
+    assert audit_rows(test_engine, "estimate.head_edited")
+    # 실패 경로
+    taken = client.patch(
+        f"/qte/estimates/{other['id']}", json={"estimate_no": "가상-0001"}, headers=CSRF
+    )
+    assert taken.status_code == 409
+    assert client.patch(url, json={"title": ""}, headers=CSRF).status_code == 422
+    assert client.patch(url, json={"quote_date": "날짜 아님"}, headers=CSRF).status_code == 422
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    assert viewer.patch(url, json={"title": "x"}, headers=CSRF).status_code == 403
+    done = _confirmed(client, "1000")
+    locked = client.patch(f"/qte/estimates/{done['id']}", json={"title": "x"}, headers=CSRF)
+    assert locked.status_code == 409
