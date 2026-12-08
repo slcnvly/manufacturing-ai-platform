@@ -8,6 +8,7 @@
 #   scripts/dev.sh e2e [playwright 인자]        브라우저 자동 테스트(테스트 전용 스택, 결과는 ~/e2e-results/<회사>/날짜/)
 #   scripts/dev.sh quote-flow [--count N]      가상 도면 → 견적서 → 수주 → 제작 건 → 출하 건 만들기(가상 환경만)
 #   scripts/dev.sh estimate-history            확정한 가상 견적 몇 건 만들기 — 견적 작성 화면의 추천값용(가상 환경만)
+#   scripts/dev.sh site-flow                   가상 현장 → 현장 도면 → 부재 목록 만들기 — 견적을 시작할 자료(가상 환경만)
 #   scripts/dev.sh agent-eval list|run ...     Agent 2차 도구 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh iot up|stop|status          설비 수집(가상 설비 → 수집기 → 브로커 → 수집 서비스, 가상 환경만)
@@ -299,6 +300,26 @@ estimate_history() {
     python -m simulator.estimate_history
 }
 
+site_flow() {
+  # 가상 현장 → 현장 도면 → 부재 목록(가상 환경만, 화면과 같은 API로). 견적 작성 화면에서 견적을 시작할
+  # 자료가 된다. 현장 단위 견적 구조가 없는 회사에서는 아무것도 하지 않는다(종료 코드 3).
+  # 같은 이름의 가상 현장이 이미 있으면 다시 만들지 않는다.
+  require_synthetic
+  local password code=0
+  password="$(new_test_password)"
+  trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
+  docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
+  docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
+    --login-id e2e_admin --display-name "가상 데이터 생성용" --role admin >/dev/null
+  docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
+    python -m simulator.site_flow || code=$?
+  if [ "$code" -eq 3 ]; then
+    echo "이 회사에는 현장 단위 견적 구조가 없습니다. 아무것도 하지 않았습니다."
+    return 0
+  fi
+  return "$code"
+}
+
 agent_eval() {
   # Agent 2차 도구 평가. 테스트 전용 스택에서 돈다(개발용 DB에 질문 기록을 남기지 않는다).
   # 인자는 simulator.agent_eval_trace에 그대로 넘긴다.
@@ -544,6 +565,7 @@ case "${1:-status}" in
   e2e) shift; e2e "$@" ;;
   quote-flow) shift; quote_flow "$@" ;;
   estimate-history) estimate_history ;;
+  site-flow) site_flow ;;
   agent-eval) shift; agent_eval "$@" ;;
   doc-eval) shift; doc_eval "$@" ;;
   iot) shift; iot "$@" ;;

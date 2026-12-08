@@ -6,12 +6,14 @@ import {
   FIXTURES,
   choose,
   clearDate,
+  confirmEstimate,
   dialog,
   estimateFlow,
   expect,
   field,
   fill,
   kst,
+  makeWorkOrdersFromTodo,
   open,
   row,
   runContext,
@@ -26,6 +28,8 @@ const ctx = runContext()
 // scripts/dev.sh e2e가 먼저 돌리는 가상 도면·견적 흐름 생성기(simulator.quote_flow)의 첫 건
 const YEAR = kst(0, false).slice(2, 4)
 const FLOW = { orderNo: `VQO-${YEAR}-0001`, drawingNo: `VQD-${YEAR}-0001` }
+// 도면 → 견적 확정 → 작업지시까지 끝까지 가는 한 건의 건명(29c에서 적고 29d에서 찾는다)
+const CASE_TITLE = 'e2e 끝까지 가는 건'
 
 async function search(page: Page, text: string): Promise<void> {
   const input = page.locator('.ant-input-search input').first()
@@ -767,6 +771,10 @@ test.describe('관리자', () => {
     await expect(page.getByAltText(/도면 미리보기/).first()).toBeVisible()
   })
 
+  test('29c 끝까지 가는 한 건(앞) — 도면 BOM에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+    await confirmEstimate(page, `${FLOW.drawingNo}_vessel.dxf`, CASE_TITLE, '29c', true)
+  })
+
   test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {
     await page.goto('/shp-02')
     await search(page, FLOW.orderNo)
@@ -866,6 +874,14 @@ test.describe('생산·품질 역할', () => {
     await save(page)
     await expect(toast(page, /작업지시를 확정했습니다\. WO-\d{6}-\d{3}/)).toBeVisible()
     await expect(drawer.getByRole('button', { name: '작업지시 확정 시각 고치기' })).toBeVisible()
+  })
+
+  test('29d 끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
+    await makeWorkOrdersFromTodo(page, CASE_TITLE, '29d')
+    // 만든 작업지시는 공정실적관리 목록에서 견적번호로 찾을 수 있다
+    await page.locator('.ant-input-search input').first().fill('ES-')
+    await page.locator('.ant-input-search input').first().press('Enter')
+    await expect(row(page, CASE_TITLE)).toBeVisible()
   })
 
   test('08 검사결과관리 — 불합격이면 막히고 재검사 합격이면 풀린다', async ({ page }) => {

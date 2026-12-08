@@ -7,12 +7,14 @@ import {
   FIXTURES,
   OUT,
   choose,
+  confirmEstimate,
   dialog,
   estimateFlow,
   expect,
   field,
   fill,
   kst,
+  makeWorkOrdersFromTodo,
   open,
   row,
   runContext,
@@ -31,6 +33,8 @@ const UNIT = '작업지시 건'
 const SEED_SITE = '가상 현장 A동'
 // 같은 흐름이 만드는 부재 100줄짜리 현장(긴 견적 화면 확인용)
 const LARGE_SITE = '가상 대형 현장'
+// 부재 목록 → 견적 확정 → 작업지시까지 끝까지 가는 한 건의 건명(11d에서 적고 11e에서 찾는다)
+const CASE_TITLE = 'e2e 끝까지 가는 건'
 
 async function pickSite(page: Page, name: string): Promise<void> {
   await page.getByLabel('현장', { exact: true }).click()
@@ -367,6 +371,18 @@ test.describe('관리자 — 견적 작성', () => {
     await expect(members.locator('input[aria-label="kg 단가"][value="1,234"]')).toHaveCount(many)
     await expect(groups).toHaveCount(groupCount - 1)
     await page.screenshot({ path: join(OUT, '11c-2-bulk-price.png'), fullPage: true })
+  })
+
+  test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+    await confirmEstimate(page, LARGE_SITE, CASE_TITLE, '11d')
+  })
+})
+
+test.describe('생산 역할 — 할 일', () => {
+  test.use({ storageState: stateOf('production') })
+
+  test('11e 끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
+    await makeWorkOrdersFromTodo(page, CASE_TITLE, '11e')
   })
 })
 

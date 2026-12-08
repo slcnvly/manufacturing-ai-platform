@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { OrderProcesses, OrderProgress, OrderProgressPage, ProcessResultRow, ProductionState, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
+import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { manyWorkOrders, word } from '../auth/companyWords'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
@@ -51,7 +52,8 @@ export function ProcessResultsPage() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [page, setPage] = useState(1)
-  const [keyword, setKeyword] = useState('')
+  // 다른 화면에서 "작업지시·공정 실적" 단추로 오면 주소의 q(수주번호 등)로 바로 찾는다
+  const [keyword, setKeyword] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const [state, setState] = useState<StateFilter>('all')
   const [openId, setOpenId] = useState<number | null>(null)
   const [editing, setEditing] = useState<ProcessResultRow | null>(null)
@@ -147,6 +149,7 @@ export function ProcessResultsPage() {
       <Typography.Title level={4} style={{ margin: 0 }}>
         공정실적관리
       </Typography.Title>
+      <WorkTodoCard />
       {orders.data?.data_kind === 'synthetic' && (
         <Alert
           type="warning"
@@ -158,6 +161,7 @@ export function ProcessResultsPage() {
       <Flex gap={8} wrap align="center">
         <Input.Search
           allowClear
+          defaultValue={keyword}
           placeholder="수주번호·작업지시번호·제품·고객사"
           style={{ width: 320 }}
           onSearch={(value) => {

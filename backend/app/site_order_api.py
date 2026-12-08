@@ -25,6 +25,7 @@ from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import (
+    Estimate,
     MemberList,
     MemberListLine,
     MemberSpec,
@@ -154,14 +155,26 @@ QUOTE_REVISION = re.compile(r"-(\d+)판$")
 def _site_work_orders(db: Session, site: Site) -> SiteWorkOrdersOut:
     items = _work_orders(db, site)
     made = None
+    source: Estimate | None = None
     if items:
         order = db.get(ProductionOrder, items[0].id)
         assert order is not None
         found = QUOTE_REVISION.search(order.quote_no or "")
         made = int(found.group(1)) if found else None
-    final = db.scalar(
-        select(SiteQuote.revision).where(SiteQuote.site_id == site.id, SiteQuote.is_final.is_(True))
-    )
+        source = db.get(Estimate, order.estimate_id) if order.estimate_id is not None else None
+    if source is not None:
+        # 견적 작성 화면의 확정 견적으로 만든 건: 그 견적번호의 최종 판과 견준다
+        final = db.scalar(
+            select(Estimate.revision).where(
+                Estimate.estimate_no == source.estimate_no, Estimate.is_final.is_(True)
+            )
+        )
+    else:
+        final = db.scalar(
+            select(SiteQuote.revision).where(
+                SiteQuote.site_id == site.id, SiteQuote.is_final.is_(True)
+            )
+        )
     return SiteWorkOrdersOut(
         items=items,
         made_from_revision=made,
@@ -203,7 +216,50 @@ def create_site_work_orders(
     )
     if exists:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_MADE)
-    member_list = db.get(MemberList, quote.member_list_id)
+    orders, line_count = build_site_orders(
+        db,
+        settings,
+        site,
+        quote.member_list_id,
+        f"{site.site_no}-{quote.revision}판",
+        body.order_confirmed_at,
+        body.due_date,
+        body.planned_ship_date,
+    )
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="site_work_orders.created",
+        target_type="site",
+        target_id=site.id,
+        actor_user_id=current.user.id,
+        after={
+            "site_no": site.site_no,
+            "quote_revision": quote.revision,
+            "work_order_count": len(orders),
+            "line_count": line_count,
+        },
+    )
+    db.commit()
+    return _site_work_orders(db, site)
+
+
+def build_site_orders(
+    db: Session,
+    settings: Settings,
+    site: Site,
+    member_list_id: int,
+    quote_no: str,
+    order_confirmed_at: datetime,
+    due_date: date | None,
+    planned_ship_date: date | None,
+    estimate_id: int | None = None,
+) -> tuple[list[ProductionOrder], int]:
+    """부재 목록을 구역 × 견적 규격으로 묶어 작업지시 건과 줄을 만든다 → (만든 건, 부재 줄 수).
+
+    현장 행을 잠그고 "이미 있음"을 확인하는 것은 부르는 쪽이 한다.
+    """
+    member_list = db.get(MemberList, member_list_id)
     assert member_list is not None
     rows = db.execute(
         select(MemberListLine, MemberSpec)
@@ -219,6 +275,7 @@ def create_site_work_orders(
         target = stored or quote_spec_for(db, settings.data_kind, drawing, site.customer_id)[0]
         specs[target.id] = target
         groups.setdefault((line.zone, target.id), []).append(line)
+    made: list[ProductionOrder] = []
     for seq, ((zone, spec_id), lines) in enumerate(groups.items(), start=1):
         order = ProductionOrder(
             order_no=site.site_no,
@@ -226,17 +283,19 @@ def create_site_work_orders(
             planned_quantity=sum((line.quantity for line in lines), Decimal(0)),
             customer_id=site.customer_id,
             product_name=f"{zone or NO_ZONE} · {specs[spec_id].spec_code}"[:200],
-            quote_no=f"{site.site_no}-{quote.revision}판",
-            order_confirmed_at=body.order_confirmed_at,
-            due_date=body.due_date,
-            planned_ship_date=body.planned_ship_date,
+            quote_no=quote_no[:50],
+            order_confirmed_at=order_confirmed_at,
+            due_date=due_date,
+            planned_ship_date=planned_ship_date,
             site_id=site.id,
             zone=zone,
             spec_id=spec_id,
+            estimate_id=estimate_id,
             data_source=settings.data_kind,
         )
         db.add(order)
         db.flush()
+        made.append(order)
         for number, line in enumerate(lines, start=1):
             db.add(
                 WorkOrderLine(
@@ -248,22 +307,7 @@ def create_site_work_orders(
                 )
             )
     db.flush()
-    record_audit(
-        db,
-        AuditContext.from_request(request),
-        action="site_work_orders.created",
-        target_type="site",
-        target_id=site.id,
-        actor_user_id=current.user.id,
-        after={
-            "site_no": site.site_no,
-            "quote_revision": quote.revision,
-            "work_order_count": len(groups),
-            "line_count": len(rows),
-        },
-    )
-    db.commit()
-    return _site_work_orders(db, site)
+    return made, len(rows)
 
 
 class WorkOrderLinePatch(BaseModel):

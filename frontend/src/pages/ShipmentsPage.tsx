@@ -45,7 +45,8 @@ export function ShipmentsPage() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const [page, setPage] = useState(1)
-  const [keyword, setKeyword] = useState('')
+  // 다른 화면에서 "출하" 단추로 오면 주소의 q(수주번호 등)로 바로 찾는다
+  const [keyword, setKeyword] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const [state, setState] = useState<StateFilter>('all')
   // null = 닫힘, 'new' = 등록, 그 밖 = 수정할 출하
   const [editing, setEditing] = useState<Shipment | 'new' | null>(null)
@@ -159,6 +160,7 @@ export function ShipmentsPage() {
       <Flex gap={8} wrap align="center">
         <Input.Search
           allowClear
+          defaultValue={keyword}
           placeholder="출하번호·제품 LOT·수주번호·고객사"
           style={{ width: 320 }}
           onSearch={(value) => {

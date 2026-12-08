@@ -19,6 +19,7 @@
 
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -37,6 +38,8 @@ from app.estimate import (
     SourceOption,
     SummaryRow,
     ValueDraft,
+    WorkError,
+    WorkRequest,
     won,
 )
 from app.estimate_recommend import Method, fill
@@ -46,6 +49,7 @@ from app.models import (
     MemberList,
     MemberListLine,
     MemberSpec,
+    ProductionOrder,
     Site,
     SiteDrawing,
     UnitPrice,
@@ -409,7 +413,67 @@ def drawings(db: Session, source_type: str, source_id: int | None) -> Sequence[S
     return [SourceOption(file_id, file_name) for file_id, file_name in rows]
 
 
+WORK_NO_SITE = "이 견적의 현장 부재 목록을 찾을 수 없습니다."
+WORK_NOT_CONFIRMED = "부재 목록을 확정한 뒤에 작업지시를 만들 수 있습니다."
+WORK_ALREADY_MADE = "이 현장의 작업지시가 이미 있습니다."
+
+
+def _site_of(db: Session, estimate: Any) -> tuple[MemberList, Site] | None:
+    if estimate.source_type != SOURCE or estimate.source_id is None:
+        return None
+    member_list = db.get(MemberList, estimate.source_id)
+    if member_list is None:
+        return None
+    site = db.get(Site, member_list.site_id)
+    return None if site is None else (member_list, site)
+
+
+def work_made(db: Session, estimate: Any) -> bool:
+    """그 현장의 작업지시가 이미 있는가(판별 견적에서 만든 것도 센다)."""
+    found = _site_of(db, estimate)
+    if found is None:
+        return False
+    count = db.scalar(
+        select(func.count())
+        .select_from(ProductionOrder)
+        .where(ProductionOrder.site_id == found[1].id)
+    )
+    return bool(count)
+
+
+def to_work(request: WorkRequest) -> Sequence[Any]:
+    """확정한 견적의 부재 목록을 구역 × 견적 규격으로 묶어 작업지시 건을 만든다."""
+    from app.site_order_api import build_site_orders
+
+    db, estimate = request.db, request.estimate
+    found = _site_of(db, estimate)
+    if found is None:
+        raise WorkError(WORK_NO_SITE)
+    member_list, _ = found
+    if member_list.status != "confirmed":
+        raise WorkError(WORK_NOT_CONFIRMED)
+    # 같은 현장에 두 번 만들지 않게 현장 행을 잠근다
+    site = db.get(Site, member_list.site_id, with_for_update=True)
+    assert site is not None
+    if work_made(db, estimate):
+        raise WorkError(WORK_ALREADY_MADE)
+    orders, _ = build_site_orders(
+        db,
+        request.settings,
+        site,
+        member_list.id,
+        f"{estimate.estimate_no}-{estimate.revision}판",
+        request.order_confirmed_at,
+        request.due_date,
+        request.planned_ship_date,
+        estimate_id=estimate.id,
+    )
+    return orders
+
+
 KIT = EstimateKit(
+    to_work=to_work,
+    work_made=work_made,
     source_types={SOURCE: "현장 부재 목록"},
     sections=SECTIONS,
     build=build,
