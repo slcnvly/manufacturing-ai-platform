@@ -5,7 +5,7 @@ export const REFRESH_MS = 5000
 
 export function formatTime(value: string | null): string {
   if (!value) return '-'
-  return new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 export function formatDuration(seconds: number | null): string {

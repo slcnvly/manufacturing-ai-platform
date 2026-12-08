@@ -25,7 +25,7 @@ interface InspectionForm {
 }
 
 function dateTime(value: string): string {
-  return new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function ResultTag({ result }: { result: 'pass' | 'fail' }) {

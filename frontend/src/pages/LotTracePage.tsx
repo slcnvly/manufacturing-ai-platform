@@ -18,7 +18,7 @@ const MATCHED: Record<LotTrace['matched_by'], string> = {
 }
 
 function dateTime(value: string | null): string {
-  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function ResultTag({ result }: { result: 'pass' | 'fail' | null }) {

@@ -40,7 +40,7 @@ export function NotificationList({ withAgent = false }: { withAgent?: boolean })
         </Flex>
       ),
     },
-    { title: '만든 시각', render: (_, r) => new Date(r.created_at).toLocaleString('ko-KR', { hour12: false }) },
+    { title: '만든 시각', render: (_, r) => new Date(r.created_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) },
     {
       title: '',
       render: (_, r) => (

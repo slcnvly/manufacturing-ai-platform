@@ -30,7 +30,7 @@ interface ProcessForm {
 }
 
 function dateTime(value: string | null): string {
-  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 // 초 → "N일 N시간". 값이 없으면 계산하지 않고 "없음"을 보인다.
@@ -111,7 +111,7 @@ export function ProcessResultsPage() {
   ]
 
   const processColumns: TableColumnsType<ProcessResultRow> = [
-    { title: '공정', render: (_, r) => `${r.process_code} ${r.process_name}` },
+    { title: '공정', fixed: 'left', render: (_, r) => `${r.process_code} ${r.process_name}` },
     { title: '구분', render: (_, r) => (r.is_outsourced ? <Tag color="purple">외주</Tag> : '사내') },
     { title: '시작', render: (_, r) => dateTime(r.started_at) },
     { title: '종료', render: (_, r) => dateTime(r.ended_at) },
@@ -122,6 +122,7 @@ export function ProcessResultsPage() {
       ? [
           {
             title: '',
+            fixed: 'right' as const,
             render: (_: unknown, r: ProcessResultRow) => (
               <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
                 {r.recorded ? '수정' : '등록'}
@@ -203,7 +204,7 @@ export function ProcessResultsPage() {
       />
       <Drawer
         open={openId !== null}
-        size="large"
+        size={960}
         title={detail.data ? `공정 실적 — ${detail.data.order.order_no} ${detail.data.order.product_name}` : '공정 실적'}
         onClose={() => setOpenId(null)}
       >

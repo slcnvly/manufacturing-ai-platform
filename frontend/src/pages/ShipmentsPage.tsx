@@ -30,7 +30,7 @@ function blankToNull(value: string | undefined): string | null {
 }
 
 function dateTime(value: string | null): string {
-  return value === null ? '-' : new Date(value).toLocaleString('ko-KR', { hour12: false })
+  return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function OnTimeTag({ shipment }: { shipment: Shipment }) {
@@ -97,7 +97,7 @@ export function ShipmentsPage() {
   })
 
   const columns: TableColumnsType<Shipment> = [
-    { title: '출하번호', dataIndex: 'shipment_no' },
+    { title: '출하번호', dataIndex: 'shipment_no', fixed: 'left' },
     { title: '제품 LOT', dataIndex: 'product_lot_no' },
     { title: '수주번호', dataIndex: 'order_no' },
     // 한 건에 제품 LOT을 여러 개 내는 회사만 작업지시번호와 LOT 수량을 보인다
@@ -123,6 +123,7 @@ export function ShipmentsPage() {
       ? [
           {
             title: '',
+            fixed: 'right' as const,
             render: (_: unknown, r: Shipment) => (
               <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>
                 수정

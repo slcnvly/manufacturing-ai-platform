@@ -140,7 +140,7 @@ export function KpiTargetsPage() {
   })
   const data = targets.data
   const unit = (item: KpiTargetItem) => (item.unit === 'hours' ? '시간' : '%')
-  const time = (value: string) => new Date(value).toLocaleString('ko-KR', { hour12: false })
+  const time = (value: string) => new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
   const columns: TableColumnsType<KpiTargetItem> = [
     { title: '구분', render: (_, r) => GROUP_LABEL[r.group] },
     { title: 'KPI', dataIndex: 'name' },
