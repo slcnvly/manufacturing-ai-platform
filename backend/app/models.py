@@ -1496,6 +1496,38 @@ class MaterialLot(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
 
 
+class InboundPlan(Base):
+    """입고 예정 1줄 = 발주한 자재가 언제 들어오기로 했는가 (INB-01).
+
+    [가정] 발주 한 줄에 원자재 LOT 하나가 들어온다(나눠 들어오는 경우는 실제 발주 자료를
+    받은 뒤 정한다).
+    입고를 등록하면 material_lot_id가 채워지고 "들어올 것"에서 빠진다. 단가는 두지 않는다.
+    """
+
+    __tablename__ = "inbound_plans"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("weight_kg > 0", name="weight_positive"),
+        Index("ix_inbound_plans_expected_on", "expected_on"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    plan_no: Mapped[str] = mapped_column(String(50), unique=True)
+    expected_on: Mapped[date] = mapped_column(Date)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    material_grade: Mapped[str] = mapped_column(String(100))
+    spec: Mapped[str] = mapped_column(String(200))
+    weight_kg: Mapped[Decimal] = mapped_column(Numeric)
+    remarks: Mapped[str | None] = mapped_column(String(500))
+    # 이 예정으로 들어온 원자재 LOT. 비어 있으면 아직 들어오지 않았다
+    material_lot_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("material_lots.id"), unique=True
+    )
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class MaterialUsage(Base):
     """원자재 LOT을 어느 제작 건에 썼는가 (INB-02, SHP-02)."""
 

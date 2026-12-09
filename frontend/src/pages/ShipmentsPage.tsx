@@ -3,13 +3,13 @@
 import { EditOutlined, PlusOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Segmented, Select, Table, Tag, Typography } from 'antd'
-import type { TableColumnsType } from 'antd'
+import type { TableColumnType, TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
-import type { Shipment, ShipmentPage, ShippableOrder } from '../api/types'
+import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
-import { manyLots, word } from '../auth/companyWords'
+import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 
 const PAGE_SIZE = 20
@@ -39,8 +39,48 @@ function OnTimeTag({ shipment }: { shipment: Shipment }) {
   return shipment.on_time ? <Tag color="green">납기 안</Tag> : <Tag color="red">납기 넘김</Tag>
 }
 
+// 출하 줄(출하 서류의 줄): 줄이 있는 출하는 펼쳐서 본다. 칸의 순서와 머리글은 회사 프로필이 정한다.
+function ShipmentLines({ shipment }: { shipment: Shipment }) {
+  const lines = useQuery({
+    queryKey: ['shp', 'shipments', shipment.id, 'lines'],
+    queryFn: () => apiFetch<{ items: ShipmentLine[] }>(`/shp/shipments/${shipment.id}/lines`),
+  })
+  const cells: Record<string, TableColumnType<ShipmentLine>> = {
+    line_no: { dataIndex: 'line_no', width: 60 },
+    name: { dataIndex: 'name' },
+    spec: { key: 'spec', render: (_, r) => r.spec_code ?? '-' },
+    length: { dataIndex: 'length_mm', align: 'right' },
+    quantity: { dataIndex: 'quantity', align: 'right' },
+    bundle: { key: 'bundle', render: (_, r) => r.bundle_no ?? '-' },
+  }
+  if (lines.isError) return <Alert type="error" showIcon title={errorMessage(lines.error)} />
+  return (
+    <div role="group" aria-label={`출하 줄 ${shipment.shipment_no}`}>
+      <Table<ShipmentLine>
+        size="small"
+        rowKey="line_no"
+        loading={lines.isLoading}
+        pagination={false}
+        dataSource={lines.data?.items}
+        columns={shipmentLineColumns()
+          .filter(([cell]) => cell in cells)
+          .map(([cell, title]) => ({ title, ...cells[cell] }))}
+      />
+    </div>
+  )
+}
+
+// 출하 줄을 쓰는 회사에서만, 줄이 있는 출하에만 펼침 단추가 나온다
+function lineExpand() {
+  if (shipmentLineColumns().length === 0) return undefined
+  return {
+    rowExpandable: (r: Shipment) => r.line_count > 0,
+    expandedRowRender: (r: Shipment) => <ShipmentLines shipment={r} />,
+  }
+}
+
 // 오늘 나갈 것: 오늘까지 나갈 출하 예정을 먼저 보여 주고, 한 줄에서 수량을 확인하고 출하 완료까지 누른다.
-// 칸의 순서는 송장과 같다(받는 곳 → 품명 → 수량 → 번호). 검사가 끝나지 않은 건은 서버가 이유와 함께 막는다.
+// 칸의 순서와 머리글은 회사가 쓰는 출하 서류를 따른다(회사 프로필). 검사가 끝나지 않은 건은 서버가 이유와 함께 막는다.
 function TodayShipments({ canWrite }: { canWrite: boolean }) {
   const { message } = App.useApp()
   const client = useQueryClient()
@@ -66,13 +106,20 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     .filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today)
     // 오늘 예정이 맨 위, 지난 것은 가까운 날부터
     .sort((a, b) => (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''))
+  // 칸의 순서와 머리글은 회사 프로필이 정한다(회사가 쓰는 출하 서류의 순서와 말)
+  const cells: Record<string, TableColumnType<Shipment>> = {
+    to: { dataIndex: 'customer_name' },
+    item: { dataIndex: 'product_name' },
+    quantity: { key: 'quantity', align: 'right', render: (_, r) => r.quantity ?? '-' },
+    remarks: { key: 'remarks', render: (_, r) => r.remarks ?? '-' },
+    shipment_no: { dataIndex: 'shipment_no' },
+    lot: { dataIndex: 'product_lot_no' },
+    date: { key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="orange">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
+  }
   const columns: TableColumnsType<Shipment> = [
-    { title: '받는 곳', dataIndex: 'customer_name' },
-    { title: '품명', dataIndex: 'product_name' },
-    { title: '수량', key: 'quantity', align: 'right', render: (_, r) => r.quantity ?? '-' },
-    { title: '출하번호', dataIndex: 'shipment_no' },
-    { title: '제품 LOT', dataIndex: 'product_lot_no' },
-    { title: '출하 예정일', key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="orange">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
+    ...shipmentColumns()
+      .filter(([cell]) => cell in cells)
+      .map(([cell, title]) => ({ title, ...cells[cell] })),
     {
       title: '처리',
       key: 'go',
@@ -93,7 +140,14 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
       {rows.length === 0 ? (
         <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
       ) : (
-        <Table<Shipment> size="small" rowKey="id" columns={columns} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} />
+        <Table<Shipment>
+          size="small"
+          rowKey="id"
+          columns={columns}
+          dataSource={rows}
+          pagination={{ pageSize: 20, hideOnSinglePage: true }}
+          expandable={lineExpand()}
+        />
       )}
     </Card>
   )
@@ -261,6 +315,7 @@ export function ShipmentsPage() {
         dataSource={shipments.data?.items}
         loading={shipments.isFetching}
         scroll={{ x: 'max-content' }}
+        expandable={lineExpand()}
         locale={{ emptyText: '출하 내역이 없습니다.' }}
         pagination={{
           current: page,
@@ -294,8 +349,8 @@ export function ShipmentsPage() {
                 rules={[{ required: true, message: `${word('production_order')}을 고르세요.` }]}
                 extra={
                   manyLots()
-                    ? `[가정] ${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
-                    : `아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                    ? `[가정] ${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                    : `아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
                 }
               >
                 <Select

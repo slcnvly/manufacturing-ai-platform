@@ -7,7 +7,7 @@ import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
-import type { MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
+import type { InboundPlan, InboundPlanList, MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
@@ -61,7 +61,26 @@ export function ReceiptsPage() {
   const [query] = useState(() => new URLSearchParams(window.location.search))
   const [keyword, setKeyword] = useState(query.get('q') ?? '')
   // null = 닫힘, 'new' = 등록, 그 밖 = 수정할 입고
-  const [editing, setEditing] = useState<MaterialLot | 'new' | null>(canWrite && query.get('new') === '1' ? 'new' : null)
+  const [picked, setEditing] = useState<MaterialLot | 'new' | null>(canWrite && query.get('new') === '1' ? 'new' : null)
+  // 오늘 들어올 것(입고 예정). 줄의 "입고 등록"을 누르면 그 예정의 값이 등록 창에 들어가 있다
+  const plans = useQuery({
+    queryKey: ['inb', 'inbound-plans'],
+    queryFn: () => apiFetch<InboundPlanList>('/inb/inbound-plans'),
+  })
+  // 첫 화면의 "입고 등록"으로 오면 주소의 plan(입고 예정 id)으로 그 창이 바로 열린다
+  const [linkedPlanId, setLinkedPlanId] = useState<number | null>(() => {
+    const id = Number(query.get('plan'))
+    return Number.isInteger(id) && id > 0 ? id : null
+  })
+  const [pickedPlan, setPickedPlan] = useState<InboundPlan | null>(null)
+  const linkedPlan = canWrite && linkedPlanId !== null ? (plans.data?.items.find((p) => p.id === linkedPlanId) ?? null) : null
+  const plan = pickedPlan ?? (picked === null ? linkedPlan : null)
+  const editing: MaterialLot | 'new' | null = picked ?? (plan !== null ? 'new' : null)
+  const close = () => {
+    setEditing(null)
+    setPickedPlan(null)
+    setLinkedPlanId(null)
+  }
   const today = dayjs().format('YYYY-MM-DD')
   // 오늘 입고한 것(최근 100건 가운데). 목록 맨 위에 따로 보여 준다
   const recent = useQuery({
@@ -90,7 +109,7 @@ export function ReceiptsPage() {
       editing === 'new' || editing === null
         ? apiFetch<MaterialLot>('/inb/material-lots', {
             method: 'POST',
-            body: payloadOf(values, priceVisible, true),
+            body: { ...payloadOf(values, priceVisible, true), ...(plan !== null ? { inbound_plan_id: plan.id } : {}) },
           })
         : apiFetch<MaterialLot>(`/inb/material-lots/${editing.id}`, {
             method: 'PATCH',
@@ -98,8 +117,8 @@ export function ReceiptsPage() {
           }),
     onSuccess: (lot) => {
       message.success(`저장했습니다. 원자재 LOT ${lot.lot_no}`)
-      setEditing(null)
-      void queryClient.invalidateQueries({ queryKey: ['inb', 'material-lots'] })
+      close()
+      void queryClient.invalidateQueries({ queryKey: ['inb'] })
     },
   })
 
@@ -148,7 +167,16 @@ export function ReceiptsPage() {
           mill_cert_no: editing.mill_cert_no ?? undefined,
           remarks: editing.remarks ?? undefined,
         }
-      : { received_on: dayjs() }
+      : plan !== null
+        ? {
+            received_on: dayjs(),
+            supplier_id: plan.supplier_id,
+            material_grade: plan.material_grade,
+            spec: plan.spec,
+            weight_kg: plan.weight_kg,
+          }
+        : { received_on: dayjs() }
+  const planDay = plans.data?.today ?? today
 
   return (
     <Flex vertical gap={12}>
@@ -163,7 +191,46 @@ export function ReceiptsPage() {
           description="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다."
         />
       )}
-      {/* 오늘 입고가 먼저다. 칸의 순서는 거래명세서와 같다(보낸 곳 → 품명·규격 → 중량 → 성적서 → 검사) */}
+      {/* 오늘 들어올 것(입고 예정)이 맨 위다. 들어오면 그 줄에서 입고를 등록한다. 칸 순서는 아래 "오늘 입고"와 같다 */}
+      <Card size="small" title={`오늘 들어올 것 ${plans.data?.items.length ?? 0}건`} aria-label="오늘 들어올 것">
+        {plans.isError ? (
+          <Alert type="error" showIcon title={errorMessage(plans.error)} />
+        ) : (plans.data?.items.length ?? 0) === 0 ? (
+          <Typography.Text type="secondary">오늘까지 들어올 입고 예정이 없습니다.</Typography.Text>
+        ) : (
+          <Table<InboundPlan>
+            size="small"
+            rowKey="id"
+            pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            dataSource={plans.data?.items}
+            columns={[
+              { title: '공급처', dataIndex: 'supplier_name' },
+              { title: '재질', dataIndex: 'material_grade' },
+              { title: '규격', dataIndex: 'spec' },
+              { title: '중량(kg)', dataIndex: 'weight_kg', align: 'right' },
+              {
+                title: '입고 예정일',
+                key: 'expected',
+                render: (_, r) => (r.expected_on < planDay ? <Tag color="orange">{r.expected_on} (지남)</Tag> : r.expected_on),
+              },
+              { title: '입고 예정 번호', dataIndex: 'plan_no' },
+              {
+                title: '처리',
+                key: 'go',
+                render: (_, r) =>
+                  canWrite ? (
+                    <Button size="small" type="primary" onClick={() => setPickedPlan(r)}>
+                      입고 등록
+                    </Button>
+                  ) : (
+                    '입고 전'
+                  ),
+              },
+            ]}
+          />
+        )}
+      </Card>
+      {/* 오늘 입고한 것. 칸의 순서는 거래명세서와 같다(보낸 곳 → 품명·규격 → 중량 → 성적서 → 검사) */}
       <Card
         size="small"
         title={`오늘 입고 ${todayLots.length}건`}
@@ -246,7 +313,7 @@ export function ReceiptsPage() {
         open={editing !== null}
         title={editing === 'new' ? '입고 등록' : '입고 수정'}
         footer={null}
-        onCancel={() => setEditing(null)}
+        onCancel={close}
         destroyOnHidden
         afterClose={() => save.reset()}
       >
@@ -255,6 +322,14 @@ export function ReceiptsPage() {
         )}
         {suppliers.isError && (
           <Alert type="error" showIcon title={errorMessage(suppliers.error)} style={{ marginBottom: 16 }} />
+        )}
+        {plan !== null && (
+          <Alert
+            type="info"
+            showIcon
+            title={`입고 예정 ${plan.plan_no}의 값이 들어 있습니다. 실제로 들어온 것과 다르면 고쳐서 저장하세요.`}
+            style={{ marginBottom: 16 }}
+          />
         )}
         <Form<LotForm> layout="vertical" initialValues={initial} onFinish={(values) => save.mutate(values)}>
           {editing === 'new' ? (

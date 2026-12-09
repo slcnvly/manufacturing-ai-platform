@@ -17,6 +17,7 @@ import {
   kst,
   makeWorkOrdersFromTodo,
   open,
+  receiveFromPlan,
   row,
   runContext,
   save,
@@ -57,7 +58,7 @@ test.describe('관리자', () => {
   test('01 입고관리 — 등록·자동 LOT·수정·입력 거부', async ({ page, watch }) => {
     watch.allow(422)
     await open(page, '/inb-01', '입고관리')
-    await page.getByRole('button', { name: '입고 등록' }).click()
+    await page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' }).click()
     const form = dialog(page)
     await choose(page, form, '공급처', ctx.supplierName)
     await fill(form, '재질', 'STS316L')
@@ -977,13 +978,21 @@ test.describe('입고·출하 역할', () => {
   test.use({ storageState: stateOf('logistics') })
 
   test('48 첫 화면(입고·출하) — 오늘 입고에서 입고 등록 창까지, 출하는 오늘 나갈 것이 먼저', async ({ page }) => {
-    await homeScreen(page, 'home-logistics', ['오늘 입고', '오늘 나갈 것'])
+    await homeScreen(page, 'home-logistics', ['오늘 들어올 것', '오늘 입고', '오늘 나갈 것'])
     await page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' }).click()
     await expect(page).toHaveURL(/\/inb-01\?new=1/)
     await expect(dialog(page)).toBeVisible()
     await page.goto('/shp-01')
     await expect(page.getByLabel('오늘 나갈 것', { exact: true })).toBeVisible()
     await page.screenshot({ path: join(OUT, 'home-logistics-shipments.png'), fullPage: true })
+  })
+
+  test('48b 오늘 들어올 것 — 첫 화면의 줄에서 그 예정의 입고 등록 창으로, 등록하면 줄이 빠진다 (INB-01)', async ({ page }) => {
+    await page.goto('/')
+    await page.getByLabel('오늘 들어올 것', { exact: true }).getByRole('button', { name: '입고 등록' }).first().click()
+    await expect(page).toHaveURL(/\/inb-01\?plan=\d+/)
+    await expect(dialog(page).getByText(/입고 예정 \S+의 값이 들어 있습니다/)).toBeVisible()
+    await receiveFromPlan(page, '48b')
   })
 
   test('09 클레임분석 — 등록·수정과 집계, 출하 전 LOT 거부', async ({ page, watch }) => {
@@ -1059,7 +1068,7 @@ test.describe('입고·출하 역할', () => {
     await open(page, '/inb-01', '입고관리')
     await expect(page.getByText('단가는 권한이 있는 역할에만 보입니다.')).toBeVisible()
     await expect(page.getByRole('columnheader', { name: /단가/ })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '입고 등록' })).toBeVisible()
+    await expect(page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' })).toBeVisible()
     await page.goto('/shp-03')
     await expect(page.getByRole('heading', { name: '검사결과관리' })).toBeVisible()
     await expect(page.getByRole('button', { name: '검사 결과 등록' })).toHaveCount(0)

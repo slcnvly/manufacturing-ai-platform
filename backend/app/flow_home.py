@@ -24,6 +24,7 @@ from app.flow_api import _made
 from app.models import (
     Customer,
     Estimate,
+    InboundPlan,
     Item,
     MaterialLot,
     MemberList,
@@ -50,13 +51,14 @@ BOARD_LIMIT = 300
 HOME: dict[str, tuple[str, ...]] = {
     "estimator": ("estimate_open", "new_sources", "estimate_done"),
     "production": ("work_todo", "in_progress", "due_soon"),
-    "logistics": ("received_today", "ship_today"),
+    "logistics": ("arriving_today", "received_today", "ship_today"),
     "viewer": ("in_progress", "due_soon", "ship_today"),
     "admin": (
         "estimate_open",
         "work_todo",
         "in_progress",
         "due_soon",
+        "arriving_today",
         "received_today",
         "ship_today",
     ),
@@ -288,6 +290,35 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
                 "납기가 가까운 건이 없습니다.",
                 _order_rows(soon, action),
             )
+    if "arriving_today" in wanted and has_permission(role, "INB", "read"):
+        # 오늘까지 들어오기로 했는데 아직 입고를 등록하지 않은 입고 예정(지난 것이 맨 위)
+        plans = db.execute(
+            select(InboundPlan, Customer.customer_name)
+            .join(Customer, Customer.id == InboundPlan.supplier_id)
+            .where(
+                InboundPlan.material_lot_id.is_(None),
+                InboundPlan.expected_on <= today,
+                InboundPlan.data_source == settings.data_kind,
+            )
+            .order_by(InboundPlan.expected_on, InboundPlan.id)
+        ).all()
+        can_receive = has_permission(role, "INB", "write")
+        made["arriving_today"] = _section(
+            "arriving_today",
+            "오늘 들어올 것",
+            "오늘까지 들어올 입고 예정이 없습니다.",
+            [
+                HomeRow(
+                    key=str(plan.id),
+                    label=f"{name} · {plan.material_grade} {plan.spec}",
+                    detail=f"{plan.weight_kg:,} kg · {plan.plan_no}"
+                    + (f" · 예정 {plan.expected_on} (지남)" if plan.expected_on < today else ""),
+                    link=f"/inb-01?plan={plan.id}",
+                    action="입고 등록" if can_receive else "보기",
+                )
+                for plan, name in plans
+            ],
+        )
     if "received_today" in wanted and has_permission(role, "INB", "read"):
         lots = db.execute(
             select(MaterialLot, Customer.customer_name)

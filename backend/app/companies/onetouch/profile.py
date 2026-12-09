@@ -154,6 +154,26 @@ PROFILE = CompanyProfile(
     weight_quote_module="app.companies.onetouch.weight_quote",
     # 견적 작성 화면(값의 상태: 확실·추정·없음): 현장의 부재 목록에서 견적서를 만든다
     estimate_module="app.companies.onetouch.estimate",
+    # 받은 송장(인수증) 4건의 칸 순서와 말 그대로다(사용자 결정 2026-12-09): 위쪽에 날짜·납품처,
+    # 줄은 NO·품명·규격·길이·수량·비고. 출하번호·제품 LOT은 송장에 없는 시스템 번호라 뒤에 둔다.
+    shipment_columns=(
+        ("date", "날짜"),
+        ("to", "납품처"),
+        ("item", "품명"),
+        ("quantity", "수량"),
+        ("remarks", "비고"),
+        ("shipment_no", "출하번호"),
+        ("lot", "제품 LOT"),
+    ),
+    # [가정] 송장 줄의 비고 칸에는 다발 번호를 보인다(출하 줄에 비고가 따로 없다)
+    shipment_line_columns=(
+        ("line_no", "NO"),
+        ("name", "품명"),
+        ("spec", "규격"),
+        ("length", "길이"),
+        ("quantity", "수량"),
+        ("bundle", "비고"),
+    ),
     # 금액 예측 화면은 닫아 둔다(사용자 결정 2026-12-02). 견적 금액은 식으로 나온다.
     # [가정] 다시 정의할 방향: QTE-05 = 거래처·규격·시기별 kg당 단가 추천, QTE-06 = 단가 근거 설명.
     closed_features={

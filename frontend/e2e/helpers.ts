@@ -257,6 +257,37 @@ export async function homeScreen(page: Page, shot: string, sections: string[]): 
   await page.screenshot({ path: join(OUT, `${shot}.png`), fullPage: true })
 }
 
+// 입고관리(INB-01)의 "오늘 들어올 것": 입고 예정의 한 줄에서 "입고 등록"을 누르면 그 예정의 값이 든
+// 창이 열리고, 저장하면 그 줄이 빠지고 "오늘 입고"에 새 LOT이 뜬다. 가상 생성기가 만든 예정을 쓴다.
+export async function receiveFromPlan(page: Page, shot: string): Promise<void> {
+  await page.goto('/inb-01')
+  const arriving = page.getByLabel('오늘 들어올 것', { exact: true })
+  const line = arriving.locator('tr.ant-table-row').first()
+  await expect(line).toBeVisible()
+  await page.screenshot({ path: join(OUT, `${shot}-1-arriving.png`), fullPage: true })
+  // 줄의 글자는 칸 사이에 빈칸 없이 붙어 나온다("… (지남)VPO-…"). 번호는 영문 대문자로 시작한다
+  const planNo = /[A-Z]+-\d{6}-\d{2}/.exec((await line.textContent()) ?? '')?.[0] ?? ''
+  expect(planNo).not.toBe('')
+  const before = await arriving.locator('tr.ant-table-row').count()
+  await line.getByRole('button', { name: '입고 등록' }).click()
+  const form = dialog(page)
+  await expect(form.getByText(`입고 예정 ${planNo}의 값이 들어 있습니다.`, { exact: false })).toBeVisible()
+  // 재질·규격·중량이 미리 들어 있다(다시 치지 않는다)
+  await expect(field(form, '재질').locator('input')).not.toHaveValue('')
+  await expect(field(form, '중량(kg)').locator('input')).not.toHaveValue('')
+  await page.screenshot({ path: join(OUT, `${shot}-2-form.png`), fullPage: true })
+  await save(page)
+  const saved = toast(page, /저장했습니다\. 원자재 LOT (\S+)/)
+  await expect(saved).toBeVisible()
+  const lotNo = /원자재 LOT (\S+)/.exec((await saved.textContent()) ?? '')?.[1] ?? ''
+  // 저장됐다: 들어올 것에서 빠지고 오늘 입고에 그 LOT이 있다. 다시 열어도 같다
+  await expect(arriving.getByText(planNo)).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByLabel('오늘 입고', { exact: true }).getByText(lotNo)).toBeVisible()
+  await expect(arriving.getByText(planNo)).toHaveCount(0)
+  if (before > 1) await expect(arriving.locator('tr.ant-table-row')).toHaveCount(before - 1)
+}
+
 export function dialog(page: Page): Locator {
   // 서랍(Drawer)·달력도 dialog 역할이라, 모달 창만 고른다
   // 닫힌 모달이 DOM에 남아 있을 수 있어, 보이는 버튼이 든 모달만 고른다

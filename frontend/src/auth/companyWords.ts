@@ -12,9 +12,13 @@ interface CompanyWords {
   importForms: string[]
   manyWorkOrders: boolean
   manyLots: boolean
+  shipmentColumns: [string, string][]
+  shipmentLineColumns: [string, string][]
 }
 
 const EMPTY: CompanyWords = {
+  shipmentColumns: [],
+  shipmentLineColumns: [],
   terms: {},
   finalProcessName: '',
   finalStageLabel: '',
@@ -37,6 +41,8 @@ export function setCompanyWords(me: Me | null): void {
           importForms: me.import_forms,
           manyWorkOrders: me.many_work_orders,
           manyLots: me.many_lots,
+          shipmentColumns: me.shipment_columns,
+          shipmentLineColumns: me.shipment_line_columns,
         }
 }
 
@@ -67,6 +73,24 @@ export function manyWorkOrders(): boolean {
 // 추적 구조(회사 프로필): 만드는 일 한 건에 제품 LOT(출하)이 여러 개인가
 export function manyLots(): boolean {
   return current.manyLots
+}
+
+// 출하 화면 "오늘 나갈 것"의 칸 순서와 머리글([칸, 머리글]). 회사 프로필에 없으면 공통 기본 순서
+const DEFAULT_SHIPMENT_COLUMNS: [string, string][] = [
+  ['to', '받는 곳'],
+  ['item', '품명'],
+  ['quantity', '수량'],
+  ['shipment_no', '출하번호'],
+  ['lot', '제품 LOT'],
+  ['date', '출하 예정일'],
+]
+export function shipmentColumns(): [string, string][] {
+  return current.shipmentColumns.length > 0 ? current.shipmentColumns : DEFAULT_SHIPMENT_COLUMNS
+}
+
+// 출하 줄(출하 서류의 줄) 표의 칸 순서와 머리글. 비어 있으면 출하 줄을 보이지 않는다
+export function shipmentLineColumns(): [string, string][] {
+  return current.shipmentLineColumns
 }
 
 // 목록의 행을 구분하는 키. 수주 1건에 만드는 일이 여러 건일 수 있어 작업지시번호를 붙인다.

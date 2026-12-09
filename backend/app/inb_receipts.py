@@ -8,7 +8,7 @@
 권한: INB 읽기 / 쓰기.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -22,9 +22,10 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
-from app.models import Customer, Inspection, MaterialLot, MaterialUsage
+from app.models import Customer, InboundPlan, Inspection, MaterialLot, MaterialUsage
 from app.numbering import next_day_number
 from app.permissions import can_view_prices, require_permission
+from app.trace import local_date
 
 router = APIRouter(prefix="/inb", tags=["inb"])
 
@@ -50,6 +51,8 @@ LOT_NOT_FOUND_DETAIL = "입고(원자재 LOT)를 찾을 수 없습니다."
 SUPPLIER_NOT_FOUND_DETAIL = "공급처를 찾을 수 없거나 사용 중지된 거래처입니다."
 PRICE_FORBIDDEN_DETAIL = "단가를 입력할 권한이 없습니다."
 LOT_NUMBER_FAILED_DETAIL = "LOT 번호를 부여하지 못했습니다. 다시 시도해 주세요."
+PLAN_NOT_FOUND_DETAIL = "입고 예정을 찾을 수 없습니다."
+PLAN_RECEIVED_DETAIL = "이미 입고를 등록한 입고 예정입니다."
 
 
 class LotCreate(BaseModel):
@@ -64,6 +67,8 @@ class LotCreate(BaseModel):
     unit_price: Price | None = None
     mill_cert_no: Text100 | None = None
     remarks: Remarks | None = None
+    # 입고 예정의 줄에서 등록할 때 그 예정의 id. 등록되면 그 예정은 "들어올 것"에서 빠진다
+    inbound_plan_id: int | None = None
 
 
 class LotUpdate(BaseModel):
@@ -115,6 +120,25 @@ class SupplierOut(BaseModel):
     id: int
     code: str
     name: str
+
+
+class PlanOut(BaseModel):
+    id: int
+    plan_no: str
+    expected_on: date
+    supplier_id: int
+    supplier_name: str
+    material_grade: str
+    spec: str
+    weight_kg: Decimal
+    remarks: str | None
+    data_source: str
+
+
+class PlanList(BaseModel):
+    data_kind: DataKind
+    today: date
+    items: list[PlanOut]
 
 
 def _snapshot(lot: MaterialLot) -> dict[str, Any]:
@@ -229,6 +253,50 @@ def list_lots(
     )
 
 
+@router.get("/inbound-plans")
+def list_inbound_plans(
+    _: Reader,
+    db: Db,
+    settings: AppSettings,
+    days_ahead: Annotated[int, Query(ge=0, le=60)] = 0,
+) -> PlanList:
+    """아직 들어오지 않은 입고 예정(INB-01). 오늘부터 days_ahead일 뒤까지와, 지났는데 안 들어온 것.
+
+    예정일이 이른 순서다(지난 것이 맨 위). 입고를 등록한 예정은 나오지 않는다. 단가는 없다.
+    """
+    today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
+    rows = db.execute(
+        select(InboundPlan, Customer.customer_name)
+        .join(Customer, Customer.id == InboundPlan.supplier_id)
+        .where(
+            InboundPlan.material_lot_id.is_(None),
+            InboundPlan.expected_on <= today + timedelta(days=days_ahead),
+            InboundPlan.data_source == settings.data_kind,
+        )
+        .order_by(InboundPlan.expected_on, InboundPlan.id)
+        .limit(MAX_PAGE_SIZE)
+    ).all()
+    return PlanList(
+        data_kind=settings.data_kind,
+        today=today,
+        items=[
+            PlanOut(
+                id=plan.id,
+                plan_no=plan.plan_no,
+                expected_on=plan.expected_on,
+                supplier_id=plan.supplier_id,
+                supplier_name=name,
+                material_grade=plan.material_grade,
+                spec=plan.spec,
+                weight_kg=plan.weight_kg,
+                remarks=plan.remarks,
+                data_source=plan.data_source,
+            )
+            for plan, name in rows
+        ],
+    )
+
+
 @router.post("/material-lots", status_code=status.HTTP_201_CREATED)
 def create_lot(
     body: LotCreate, request: Request, current: Writer, db: Db, settings: AppSettings
@@ -237,6 +305,20 @@ def create_lot(
     if body.unit_price is not None and not visible:
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRICE_FORBIDDEN_DETAIL)
     _check_supplier(db, body.supplier_id)
+    plan: InboundPlan | None = None
+    if body.inbound_plan_id is not None:
+        plan = db.scalars(
+            select(InboundPlan)
+            .where(
+                InboundPlan.id == body.inbound_plan_id,
+                InboundPlan.data_source == settings.data_kind,
+            )
+            .with_for_update()
+        ).one_or_none()
+        if plan is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, PLAN_NOT_FOUND_DETAIL)
+        if plan.material_lot_id is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, PLAN_RECEIVED_DETAIL)
     lot: MaterialLot | None = None
     for attempt in range(1 if body.lot_no else LOT_NUMBER_TRIES):
         lot_no = body.lot_no or next_lot_no(
@@ -269,6 +351,11 @@ def create_lot(
     if lot is None:
         raise HTTPException(status.HTTP_409_CONFLICT, LOT_NUMBER_FAILED_DETAIL)
     db.refresh(lot)
+    after = _snapshot(lot)
+    if plan is not None:
+        plan.material_lot_id = lot.id
+        plan.updated_at = func.now()
+        after["inbound_plan_no"] = plan.plan_no
     record_audit(
         db,
         AuditContext.from_request(request),
@@ -276,7 +363,7 @@ def create_lot(
         target_type="material_lot",
         target_id=lot.id,
         actor_user_id=current.user.id,
-        after=_snapshot(lot),
+        after=after,
     )
     db.commit()
     return lot_out(db, lot, visible)

@@ -227,6 +227,33 @@ def test_shp01_shipment_lines_for_site_work_orders(
     other = scalar(test_engine, "SELECT id FROM shipments WHERE shipment_no = '가상-SHP-2'")
     refused = client.put(f"/shp/shipments/{other}/lines", json={"lines": lines}, headers=CSRF)
     assert refused.status_code == 409
+    # 출하 목록은 출하마다 줄 수를 알려 준다(줄이 있는 출하만 화면에서 펼친다)
+    listed = client.get("/shp/shipments").json()["items"]
+    assert {s["shipment_no"]: s["line_count"] for s in listed} == {"가상-SHP-1": 1, "가상-SHP-2": 0}
+
+
+def test_shp01_shipment_screen_follows_the_invoice(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """출하 화면의 칸 순서와 머리글은 받은 송장과 같다(날짜·납품처, 줄은 NO ~ 비고) (SHP-01)."""
+    with override_settings(company="onetouch"):
+        client = admin_client(make_client, test_engine)
+        me = client.get("/auth/me").json()
+    assert [title for _, title in me["shipment_columns"]][:5] == [
+        "날짜",
+        "납품처",
+        "품명",
+        "수량",
+        "비고",
+    ]
+    assert [title for _, title in me["shipment_line_columns"]] == [
+        "NO",
+        "품명",
+        "규격",
+        "길이",
+        "수량",
+        "비고",
+    ]
 
 
 def test_site_order_api_is_404_for_company_with_another_structure(

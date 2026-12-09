@@ -7,7 +7,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from tests.helpers import CSRF, audit_rows, execute
+from tests.helpers import CSRF, audit_rows, execute, holds_number
 from tests.order_helpers import admin_client, count, role_client
 
 MakeClient = Callable[[], TestClient]
@@ -154,7 +154,7 @@ def test_inb01_permissions_and_price_visibility(
     viewer = role_client(make_client, test_engine, "viewer1", "viewer")
     page = viewer.get("/inb/material-lots").json()
     assert page["price_visible"] is False and page["items"][0]["unit_price"] is None
-    assert "4200" not in viewer.get("/inb/material-lots").text
+    assert not holds_number(page, "4200")
     assert viewer.post("/inb/material-lots", json=body(sid), headers=CSRF).status_code == 403
     url = f"/inb/material-lots/{lot['id']}"
     assert viewer.patch(url, json={"spec": "X"}, headers=CSRF).status_code == 403
