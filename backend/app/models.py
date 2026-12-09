@@ -368,7 +368,7 @@ class BaselineImportBatch(Base):
     file_sha256: Mapped[str] = mapped_column(String(64))
     data_source: Mapped[str] = mapped_column(String(16))
     status: Mapped[str] = mapped_column(String(16))
-    # 양식 종류: baseline = 기초데이터 양식, request = 자료 요청 표(app/request_form.py)
+    # 양식 종류: baseline = 기초데이터 양식, request = 자료 요청 표(회사 폴더의 양식)
     form_kind: Mapped[str] = mapped_column(String(16), server_default="baseline")
     # 자료 요청 표를 올릴 때 함께 올린 "보낸 표"의 SHA-256(대조하지 않았으면 NULL)
     sent_file_sha256: Mapped[str | None] = mapped_column(String(64))
@@ -1054,7 +1054,7 @@ class RuleQuoteLine(Base):
     """규칙 원가 상세. 금액을 못 구하면 amount NULL + missing.
 
     공정 공수 구조: 자재·임률·외주·간접비.
-    견적 구조: 자재·구매품·제작·제어반·운반설치·관리비·이윤·옵션.
+    견적 구조: 자재·구매품·제작·control_panel·운반설치·관리비·이윤·옵션(이름은 회사 모듈이 정한다).
     옵션 줄은 합계에 넣지 않는다(in_total = false).
     """
 
@@ -1091,9 +1091,9 @@ QUOTE_OPTION_PRICINGS = ("fixed", "per_unit", "percent_of_body")
 
 
 class QuoteOptionPrice(Base):
-    """옵션·제어반 가격 기준(QTE-03, 견적 구조). 열람·등록은 permissions.can_view_prices 역할만.
+    """옵션 가격 기준(QTE-03, 견적 구조). 열람·등록은 permissions.can_view_prices 역할만.
 
-    category: control_panel = 제어반(본체에 더한다), body_part = 교반기·부속(본체에 더한다),
+    category: control_panel, body_part = 본체에 더하는 것(화면의 이름은 회사 모듈이 정한다),
       option = 추가 옵션(합계에 넣지 않고 따로 보여 준다).
     pricing: fixed = 정액(amount 원), per_unit = 수량 × 단가(amount 원/unit),
       percent_of_body = 본체의 amount %.

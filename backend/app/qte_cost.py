@@ -1,8 +1,8 @@
 """견적 구조 원가의 견적별 입력과 관리비·이윤 계산 (QTE-03). DB를 읽지 않는 순수 계산이다.
 
 견적 구조(app.company.cost_structure == "quote_structure"):
-  본체 = 원재료비 + 구매품비 + 제작비
-  합계 = 본체 + 제어반 + 운반·설치 + 관리비 + 이윤 (옵션은 합계 밖)
+  합계 = 본체 + 운반·설치 + 관리비 + 이윤 (옵션은 합계 밖)
+  본체에 들어가는 줄의 구성은 회사 모듈이 정한다(회사 프로필의 cost_structure_module).
 관리비·이윤 = 곱하는 바탕 × 비율(%) → 끝자리 처리. 바탕·비율·끝자리는 견적마다 고르고
 기본값은 회사 프로필(QuoteOverheadDefaults)이다.
 끝자리 처리는 관리비와 이윤 금액 각각에 적용한다 [가정].
@@ -39,7 +39,7 @@ class QuoteInputs:
     profit_percent: Decimal
     overhead_base: OverheadBase
     overhead_rounding: OverheadRounding
-    # 고른 옵션·제어반·부속: (가격 기준 id, 수량). 수량은 "수량 × 단가" 방식에서만 쓴다.
+    # 고른 가격 기준(옵션 등): (가격 기준 id, 수량). 수량은 "수량 × 단가" 방식에서만 쓴다.
     selections: tuple[tuple[int, Decimal], ...] = ()
     # 제작 작업량. None = 넣지 않음(작업량 기준의 제안값으로 계산한다), 값이 있으면 그 값만 쓴다.
     work: tuple[WorkInput, ...] | None = None

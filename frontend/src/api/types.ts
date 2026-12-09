@@ -16,6 +16,8 @@ export interface Me {
   // 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(서버의 회사 프로필 값)
   data_kind: DataKind
   company_name: string
+  // 이 회사만 쓰는 화면이 들어 있는 폴더 이름(src/companies/<값>). 화면 문구로 쓰지 않는다
+  company_code: string
   // 회사별 말(서버의 회사 프로필), 마지막 공정 이름, 값이 없을 때의 문구, 이 회사가 쓰는 양식 가져오기
   terms: Partial<Record<string, string>>
   final_process_name: string
@@ -640,7 +642,7 @@ export interface QuoteInputs {
   profit_percent: string
   overhead_base: string
   overhead_rounding: string
-  // 고른 옵션·제어반·부속(가격 기준 id, 수량)
+  // 고른 가격 기준(옵션 등: 가격 기준 id, 수량)
   selections?: { option_id: number; quantity: string }[]
   // 제작 작업량(작업 종류, 인원, 일수). null로 보내면 작업량 기준의 제안값으로 계산한다
   work?: { work_type_code: string; persons: string; days: string }[] | null
@@ -648,7 +650,7 @@ export interface QuoteInputs {
   work_source?: 'suggested' | 'entered'
 }
 
-// QTE-03 제작 작업량 기준(backend/app/qte_work_api.py)
+// QTE-03 제작 작업량 기준(견적 구조를 쓰는 회사의 API)
 export interface QuoteWorkStandard {
   id: number
   work_type_code: string
@@ -730,7 +732,7 @@ export interface QuoteAccuracy {
   data_kind: DataKind
 }
 
-// QTE-03 옵션·제어반 가격 기준(backend/app/qte_options_api.py)
+// QTE-03 옵션 가격 기준(견적 구조를 쓰는 회사의 API)
 export interface QuoteOptionPrice {
   id: number
   code: string

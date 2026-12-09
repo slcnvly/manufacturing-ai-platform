@@ -23,6 +23,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.companies.kyungdong.quote_structure import suggest_work, work_standards
 from app.company import OVERHEAD_BASES, OVERHEAD_ROUNDINGS, drawing_spec, profile_for
 from app.config import Settings
 from app.estimate import (
@@ -51,7 +52,7 @@ from app.models import (
     ProductModel,
     QuoteWorkStandard,
 )
-from app.qte_bom import find_rate, is_purchase, price_per, suggest_work, unit_key, work_standards
+from app.qte_bom import find_rate, is_purchase, price_per, unit_key
 from app.qte_cost import overhead_amount, overhead_basis
 
 SOURCE = "bom"

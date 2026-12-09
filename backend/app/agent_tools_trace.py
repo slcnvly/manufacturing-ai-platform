@@ -15,6 +15,7 @@
 이 모듈은 app.agent_tools만 import한다(맨 아래에서 도구 목록에 더한다).
 """
 
+import importlib
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -441,20 +442,22 @@ def _lead_time_kpis(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
 
 # ---------------------------------------------------------------- 견적 설명 (QTE 읽기)
 
-KIND_NAMES = {
+BASE_KIND_NAMES = {
     "material": "자재",
     "labor": "공정(사내)",
     "outsource": "외주 가공",
     "indirect": "간접비",
-    # 견적 구조의 줄(app/qte_bom.py)
-    "purchase": "구매품·부속",
-    "fabrication": "제작(작업)",
-    "control_panel": "제어반",
-    "transport": "운반·설치",
-    "admin": "일반관리비",
-    "profit": "기업이윤",
-    "option": "추가 옵션(합계 밖)",
 }
+
+
+def _kind_names(settings: Settings) -> dict[str, str]:
+    """원가 줄 종류의 이름. 견적 구조의 줄 이름은 회사 모듈이 정한다(없으면 공통 이름만)."""
+    path = profile_for(settings).cost_structure_module
+    if not path:
+        return BASE_KIND_NAMES
+    return {**BASE_KIND_NAMES, **importlib.import_module(path).KIND_NAMES}
+
+
 # "공정 줄"로 보는 종류: 공정 공수 구조의 임률·외주, 견적 구조의 제작 작업
 PROCESS_KINDS = ("labor", "outsource", "fabrication")
 
@@ -462,6 +465,7 @@ PROCESS_KINDS = ("labor", "outsource", "fabrication")
 def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     """도면번호 또는 견적번호 → 견적서의 원가 구성(줄별 금액·비중)과 가장 큰 줄."""
     assert isinstance(args, NumberArgs)
+    kind_names = _kind_names(_settings(ctx))
     document = db.scalars(
         select(QuoteDocument).where(QuoteDocument.quote_no == args.number)
     ).one_or_none()
@@ -537,7 +541,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
         # 금액 권한이 없으면 금액·단가·비중·순위를 주지 않는다. 어떤 줄이 있는지만 준다.
         payload["prices_hidden"] = True
         payload["lines"] = [
-            {"kind": KIND_NAMES.get(line.kind, line.kind), "description": line.description}
+            {"kind": kind_names.get(line.kind, line.kind), "description": line.description}
             for line in lines
         ]
     else:
@@ -565,7 +569,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                 "share_basis": "합계에 들어가는 줄 가운데 금액이 있는 줄의 합에서 차지하는 비율(%)",
                 "by_kind": [
                     {
-                        "kind": KIND_NAMES.get(kind, kind),
+                        "kind": kind_names.get(kind, kind),
                         "amount": str(amount),
                         "share_percent": share(amount),
                     }
@@ -577,7 +581,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                     None
                     if not ranked
                     else {
-                        "kind": KIND_NAMES.get(ranked[0].kind, ranked[0].kind),
+                        "kind": kind_names.get(ranked[0].kind, ranked[0].kind),
                         "description": ranked[0].description,
                         "amount": str(ranked[0].amount),
                         "share_percent": share(ranked[0].amount),
@@ -588,7 +592,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                     None
                     if not process_lines
                     else {
-                        "kind": KIND_NAMES.get(process_lines[0].kind, process_lines[0].kind),
+                        "kind": kind_names.get(process_lines[0].kind, process_lines[0].kind),
                         "description": process_lines[0].description,
                         "amount": str(process_lines[0].amount),
                         "share_percent": share(process_lines[0].amount),
@@ -596,7 +600,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                 ),
                 "lines": [
                     {
-                        "kind": KIND_NAMES.get(line.kind, line.kind),
+                        "kind": kind_names.get(line.kind, line.kind),
                         "description": line.description,
                         "amount": None if line.amount is None else str(line.amount),
                         "share_percent": share(line.amount) if line.in_total else None,

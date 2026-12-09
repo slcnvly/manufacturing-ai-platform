@@ -119,6 +119,13 @@ PROFILE = CompanyProfile(
     overhead_defaults=OVERHEAD_DEFAULTS,
     # 견적 작성 화면(값의 상태: 확실·추정·없음): 도면 BOM에서 견적서를 만든다
     estimate_module="app.companies.kyungdong.estimate",
+    # 견적 구조 원가의 줄 계산과 이 회사만 쓰는 API(옵션 가격 기준, 작업량 기준, 자료 요청 표)
+    cost_structure_module="app.companies.kyungdong.quote_structure",
+    api_modules=(
+        "app.companies.kyungdong.request_import_api",
+        "app.companies.kyungdong.options_api",
+        "app.companies.kyungdong.work_api",
+    ),
     display_name="경동글로벌텍",
     standard_processes=STANDARD_PROCESSES,
     form_process_map=FORM_PROCESS_MAP,

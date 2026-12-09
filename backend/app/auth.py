@@ -67,6 +67,8 @@ class MeResponse(BaseModel):
     # 데이터 종류(가상 / 실제)와 이 실행 환경의 회사 표시 이름(회사 프로필). 화면 상단 표시용.
     data_kind: DataKind
     company_name: str
+    # 회사 폴더 이름(회사 프로필의 code). 프런트가 이 회사만 쓰는 화면(src/companies/<값>)을 고른다
+    company_code: str
     # 회사별 말(app/company.py TERM_KEYS)과 마지막 공정 이름. 회사 프로필에 없으면 undecided_label.
     terms: dict[str, str]
     final_process_name: str
@@ -100,6 +102,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         actions=actions_for(user.role),
         data_kind=settings.data_kind,
         company_name=profile.display_name,
+        company_code=profile.code,
         terms=company_terms(profile),
         final_process_name=final_process_name(profile),
         final_stage_label=final_stage_label(profile),

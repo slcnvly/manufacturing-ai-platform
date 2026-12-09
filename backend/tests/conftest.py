@@ -107,6 +107,26 @@ def test_engine(test_database_url: str, migrated_test_database: None) -> Iterato
     engine.dispose()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def company_apis_attached() -> None:
+    """설치된 회사 폴더의 전용 API(회사 프로필의 api_modules)를 테스트 앱에 붙인다.
+
+    실제 앱은 설정된 회사의 것만 붙인다(app/main.py). 테스트 앱은 테스트 전용 회사로 만들어지므로
+    회사 폴더의 테스트가 그 주소를 부를 수 있게 여기서 붙인다. 붙어 있어도 회사 프로필에 그 모듈이
+    없으면 404다(app.company_api.require_company_api).
+    """
+    from app.company import installed_companies, load_profile
+    from app.company_api import company_routers
+    from app.main import app
+
+    own = set(load_profile(TEST_COMPANY).api_modules)
+    for code in installed_companies():
+        modules = tuple(m for m in load_profile(code).api_modules if m not in own)
+        for router in company_routers(modules):
+            app.include_router(router)
+        own.update(modules)
+
+
 @pytest.fixture(autouse=True)
 def import_forms_open() -> Iterator[None]:
     """양식 가져오기(HUB-01) 엔진 테스트는 회사 조건을 열어 두고 돈다.
@@ -115,23 +135,29 @@ def import_forms_open() -> Iterator[None]:
     무관하게 시험하고, 회사 조건 자체는 test_company_import_forms.py가 실제 검사 함수로 확인한다
     (그 테스트는 real_import_form_guard로 이 열어 둠을 걷어 낸다).
     """
-    from app.hub_baseline import IMPORT_FORM_GUARDS
     from app.main import app
 
-    for guard in IMPORT_FORM_GUARDS.values():
+    for guard in _company_guards():
         app.dependency_overrides[guard] = lambda: None
     yield
-    for guard in IMPORT_FORM_GUARDS.values():
+    for guard in _company_guards():
         app.dependency_overrides.pop(guard, None)
+
+
+def _company_guards() -> list[Callable[..., None]]:
+    """회사 조건 검사 함수 모두: 양식(import_forms)과 회사 전용 API(api_modules)."""
+    from app.company_api import COMPANY_API_GUARDS
+    from app.hub_baseline import IMPORT_FORM_GUARDS
+
+    return [*IMPORT_FORM_GUARDS.values(), *COMPANY_API_GUARDS.values()]
 
 
 @pytest.fixture
 def real_import_form_guard(import_forms_open: None) -> None:
     """회사 조건 검사를 실제 그대로 쓴다(열어 둠을 걷어 낸다)."""
-    from app.hub_baseline import IMPORT_FORM_GUARDS
     from app.main import app
 
-    for guard in IMPORT_FORM_GUARDS.values():
+    for guard in _company_guards():
         app.dependency_overrides.pop(guard, None)
 
 
@@ -186,10 +212,14 @@ def company_drawing_attached() -> Iterator[None]:
     module: Any = importlib.import_module(f"app.companies.{TEST_COMPANY}.profile")
     original = module.PROFILE
     # 그 회사의 양식 목록도 함께 붙인다(그 회사 양식으로만 받는 학습 데이터 종류가 있다, HUB-05)
+    # 견적 구조 원가의 줄 계산과 그 회사 전용 API도 그 회사 것을 쓴다(QTE-03)
+    company = load_profile(drawing_company())
     module.PROFILE = dataclasses.replace(
         original,
         drawing=company_drawing_spec(),
-        import_forms=load_profile(drawing_company()).import_forms,
+        import_forms=company.import_forms,
+        cost_structure_module=company.cost_structure_module,
+        api_modules=company.api_modules,
     )
     try:
         yield

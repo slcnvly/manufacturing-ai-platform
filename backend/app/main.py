@@ -16,6 +16,8 @@ from app.auth_deps import (
     PASSWORD_CHANGE_REQUIRED_DETAIL,
     PasswordChangeRequiredError,
 )
+from app.company import profile_for
+from app.company_api import company_routers
 from app.config import Settings, get_settings
 from app.dsh_equipment import router as dsh_equipment_router
 from app.dsh_production import router as dsh_production_router
@@ -30,7 +32,6 @@ from app.hub_dashboard import router as hub_dashboard_router
 from app.hub_documents import router as hub_documents_router
 from app.hub_exports import router as hub_exports_router
 from app.hub_orders import router as hub_orders_router
-from app.hub_request_import import router as hub_request_import_router
 from app.hub_training_data import router as hub_training_data_router
 from app.inb_data_quality import router as inb_data_quality_router
 from app.inb_lot_history import router as inb_lot_history_router
@@ -53,14 +54,12 @@ from app.qte_bom_api import router as qte_bom_router
 from app.qte_cad import router as qte_cad_router
 from app.qte_history_api import router as qte_history_router
 from app.qte_ml import router as qte_ml_router
-from app.qte_options_api import router as qte_options_router
 from app.qte_quote_doc_api import router as qte_quote_doc_router
 from app.qte_rate_import_api import router as qte_rate_import_router
 from app.qte_site_api import router as qte_site_router
 from app.qte_site_drawing_api import router as qte_site_drawing_router
 from app.qte_site_quote_api import router as qte_site_quote_router
 from app.qte_weight_api import router as qte_weight_router
-from app.qte_work_api import router as qte_work_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
 from app.shp_lot_trace import router as shp_lot_trace_router
@@ -129,13 +128,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hub_documents_router)
     application.include_router(qte_ml_router)
     application.include_router(hub_baseline_router)
-    application.include_router(hub_request_import_router)
     application.include_router(hub_dashboard_router)
     application.include_router(qte_cad_router)
     application.include_router(qte_bom_router)
     application.include_router(qte_quote_doc_router)
-    application.include_router(qte_options_router)
-    application.include_router(qte_work_router)
     application.include_router(qte_weight_router)
     application.include_router(qte_site_router)
     application.include_router(qte_site_quote_router)
@@ -170,6 +166,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(kpi_productivity_router)
     application.include_router(kpi_quality_router)
     application.include_router(prc_process_data_router)
+    # 이 회사만 쓰는 기능의 API(회사 폴더). 다른 회사의 실행 환경에는 그 주소가 없다
+    for company_router in company_routers(profile_for(settings).api_modules):
+        application.include_router(company_router)
     return application
 
 

@@ -326,3 +326,41 @@ def test_doc_check_fails_when_reverse_doc_missing(tmp_path: Path) -> None:
     docs = _write_docs(tmp_path)
     (docs / "lead-times.md").unlink()
     assert check(docs) == ["lead-times.md: 문서가 없습니다."]
+
+
+def test_company_examples_fill_every_placeholder() -> None:
+    """HUB-01: 예시값 자리표는 설정된 회사의 예시값으로 모두 채워진다(자리표가 남지 않는다)."""
+    from data_requests.examples import TOKEN, company_examples, localized, token_names
+    from data_requests.markdown import field_table
+
+    company = get_settings().company
+    examples = company_examples(company)
+    assert token_names() and token_names() <= set(examples)
+    filled = localized(company)
+    assert not token_names(filled)
+    assert [d.key for d in filled] == [d.key for d in DATASETS]
+    for spec in filled:
+        assert not TOKEN.search(field_table(spec))
+    # 채운 정의로 만든 엑셀에도 자리표가 없고 회사 예시값이 들어 있다
+    by_key = {d.key: d for d in filled}
+    sheet = load_workbook(io.BytesIO(build_template(by_key["equipment_plc"])))[EXAMPLE_SHEET]
+    cells = [str(c.value) for row in sheet.iter_rows() for c in row if c.value is not None]
+    assert examples["equipment_code"] in cells
+    assert not any(TOKEN.search(cell) for cell in cells)
+
+
+def test_company_without_examples_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """HUB-01 실패 경로: 예시값이 없는 회사나 모자란 예시값으로는 만들지 않는다."""
+    from data_requests import examples
+    from data_requests.check_docs import check
+
+    with pytest.raises(examples.ExampleError):
+        examples.localized("no_such_company")
+    assert check(_write_docs(tmp_path), company="no_such_company") == [
+        "이 회사의 요청 템플릿 예시값이 없습니다."
+    ]
+    monkeypatch.setattr(examples, "company_examples", lambda company: {"equipment_code": "X"})
+    with pytest.raises(examples.ExampleError):
+        examples.localized(get_settings().company)

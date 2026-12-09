@@ -4,8 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Flex, Form, Input, InputNumber, Modal, Switch, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
-import { apiFetch, errorMessage } from '../api/client'
-import type { QuoteWorkStandard } from '../api/types'
+import { apiFetch, errorMessage } from '../../api/client'
+import type { QuoteWorkStandard } from '../../api/types'
 import { WORK_STANDARDS_KEY, useWorkStandards } from './qteOptionPrices'
 
 type FormValues = Omit<QuoteWorkStandard, 'id' | 'data_source' | 'updated_at'>

@@ -9,7 +9,7 @@
 # - 접속 흐름: 브라우저 → proxy(HTTPS) → frontend(nginx, 정적 파일과 /api 전달) → backend.
 #   backend가 믿는 프록시 수(TRUSTED_PROXY_HOPS)는 2다(proxy, frontend).
 #   앞단을 AWS 로드 밸런서로 바꿔도 2다(로드 밸런서, frontend).
-# - 설계와 순서: docs/kyungdong/deploy-aws.md
+# - 설계와 순서: docs/<회사>/deploy-aws.md
 
 name: ${COMPOSE_PROJECT:-mes-prod}
 
@@ -140,7 +140,7 @@ services:
 
   backup:
     # DB 자동 백업: 하루에 한 번 pg_dump(-Fc)를 백업 볼륨에 쓴다. 오래된 파일은 BACKUP_KEEP_DAYS가 지나면 지운다.
-    # 서버 밖 보관(S3)과 복원 절차는 docs/kyungdong/deploy-aws.md. 복원은 scripts/restore_db.sh
+    # 서버 밖 보관(S3)과 복원 절차는 docs/<회사>/deploy-aws.md. 복원은 scripts/restore_db.sh
     image: pgvector/pgvector:0.8.7-pg16-trixie
     restart: unless-stopped
     entrypoint: ["sh", "/backup.sh"]

@@ -34,6 +34,23 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.companies.kyungdong.request_form import (
+    ALL_SHEET_ORDER,
+    SHEET_BY_NAME,
+    RequestWorkbook,
+    mark_prefill_changes,
+    parse_workbook,
+    read_workbook,
+)
+from app.companies.kyungdong.request_import import (
+    REQUEST_CONFIRM_LOCK_KEY,
+    Context,
+    RowRejected,
+    apply_row,
+    attach_seeds,
+    preview,
+)
+from app.company_api import require_company_api
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.hub_baseline import (
@@ -63,27 +80,16 @@ from app.hub_baseline import (
 from app.models import BaselineImportBatch, BaselineImportRow, BaselineImportSheet
 from app.order_excel import FileRejected, check_file_name, inspect_container, safe_file_name
 from app.permissions import can_view_prices, require_permission
-from app.request_form import (
-    ALL_SHEET_ORDER,
-    SHEET_BY_NAME,
-    RequestWorkbook,
-    mark_prefill_changes,
-    parse_workbook,
-    read_workbook,
-)
-from app.request_import import (
-    REQUEST_CONFIRM_LOCK_KEY,
-    Context,
-    RowRejected,
-    apply_row,
-    attach_seeds,
-    preview,
-)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
-    prefix="/hub", tags=["hub"], dependencies=[Depends(require_import_form("request_table"))]
+    prefix="/hub",
+    tags=["hub"],
+    dependencies=[
+        Depends(require_company_api(__name__)),
+        Depends(require_import_form("request_table")),
+    ],
 )
 
 FORM_KIND = "request"

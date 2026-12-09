@@ -1,24 +1,3 @@
 {
- ".env.example": {"kyungdong": 1},
- "backend/app/agent_tools_trace.py": {"제어반": 1},
- "backend/app/company.py": {"제어반": 1},
- "backend/app/models.py": {"교반기": 1, "제어반": 3},
- "backend/app/qte_bom.py": {"제어반": 8},
- "backend/app/qte_bom_api.py": {"제어반": 2},
- "backend/app/qte_cost.py": {"제어반": 2},
- "backend/app/qte_options_api.py": {"교반기": 1, "제어반": 3},
- "backend/app/qte_quote_doc.py": {"제어반": 2},
- "backend/app/request_form.py": {"교반기": 2, "제어반": 6},
- "backend/app/request_import.py": {"제어반": 5},
- "backend/data_requests/markdown.py": {"onetouch": 1},
- "backend/data_requests/specs.py": {"LASER-01": 6, "노즐": 2, "동체": 5, "레이저 커팅": 4, "수압": 2},
- "docker-compose.prod.yml": {"kyungdong": 2},
- "docker-compose.yml": {"kyungdong": 1},
- "frontend/src/api/types.ts": {"제어반": 2},
- "frontend/src/pages/BaselineImportPage.tsx": {"제어반": 2},
- "frontend/src/pages/QteBomPage.tsx": {"제어반": 5},
- "frontend/src/pages/QteOptionPricesTab.tsx": {"교반기": 2, "제어반": 3},
- "frontend/src/pages/qteOptionPrices.ts": {"제어반": 1},
- "scripts/build_prod_images.sh": {"kyungdong": 1},
- "scripts/check_features_sync.py": {"onetouch": 2}
+ ".env.example": {"kyungdong": 1}
 }

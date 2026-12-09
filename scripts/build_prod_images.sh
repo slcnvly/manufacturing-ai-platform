@@ -2,8 +2,8 @@
 # 배포용 이미지 3개(api, worker, frontend)를 만들고 검사한다.
 #
 #   scripts/build_prod_images.sh <회사> <이미지 이름 접두어> [--with-simulator]
-#     예) scripts/build_prod_images.sh kyungdong kd-mes
-#         → kd-mes-api:<꼬리표>, kd-mes-worker:<꼬리표>, kd-mes-frontend:<꼬리표>
+#     예) scripts/build_prod_images.sh <회사 폴더 이름> acme-mes
+#         → acme-mes-api:<꼬리표>, acme-mes-worker:<꼬리표>, acme-mes-frontend:<꼬리표>
 #
 # - 꼬리표는 git 커밋 앞 12자다. 커밋하지 않은 변경이 있으면 -dirty가 붙는다(배포하지 않는다).
 # - --with-simulator: 가상 데이터 생성기를 넣는다(가상 데이터로 시연할 배포에만).

@@ -16,14 +16,17 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.companies.kyungdong.quote_structure import work_standards
 from app.company import cost_structure
+from app.company_api import require_company_api
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import QuoteWorkStandard
 from app.permissions import require_permission
-from app.qte_bom import work_standards
 
-router = APIRouter(prefix="/qte", tags=["qte"])
+router = APIRouter(
+    prefix="/qte", tags=["qte"], dependencies=[Depends(require_company_api(__name__))]
+)
 
 STANDARD_NOT_FOUND = "작업량 기준을 찾을 수 없습니다."
 BAD_SIZE_RANGE = "크기 구간의 끝은 시작보다 커야 합니다."

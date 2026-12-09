@@ -1,4 +1,4 @@
-"""요청 문서(docs/onetouch/data-requests/*.md)에 넣을 필드 표를 specs.py에서 생성한다.
+"""요청 문서(docs/<회사>/data-requests/*.md)에 넣을 필드 표를 specs.py에서 생성한다.
 
   python -m data_requests.markdown orders   # cad | orders | bom | quotes
 
@@ -8,6 +8,8 @@
 import sys
 from collections.abc import Sequence
 
+from app.config import get_settings
+from data_requests.examples import ExampleError, localized
 from data_requests.specs import DATASETS, DatasetSpec
 
 COLUMNS = (
@@ -57,7 +59,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(args) != 1 or args[0] not in by_key:
         print("사용법: python -m data_requests.markdown " + "|".join(by_key), file=sys.stderr)
         return 2
-    sys.stdout.write(field_table(by_key[args[0]]))
+    try:
+        # 예시값은 설정된 회사의 것으로 채운다(회사 폴더의 request_examples.py)
+        filled = {d.key: d for d in localized(get_settings().company)}
+    except ExampleError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    sys.stdout.write(field_table(filled[args[0]]))
     return 0
 
 
