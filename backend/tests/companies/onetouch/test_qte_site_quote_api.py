@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from tests.companies.onetouch.test_qte_site_api import _company, _customers, _masters, _post
-from tests.helpers import CSRF, audit_rows, audit_text
+from tests.helpers import CSRF, audit_holds_number, audit_rows, holds_number
 from tests.order_helpers import admin_client, override_settings, role_client
 
 MakeClient = Callable[[], TestClient]
@@ -170,7 +170,7 @@ def test_qte03_quote_is_saved_with_lines_and_revisions(
     assert created[0]["after"]["revision"] == 1 and created[0]["after"]["line_count"] == 5
     # 감사 로그에 금액이 남지 않는다
     for word in ("144000", "474000", "300000"):
-        assert word not in audit_text(test_engine)
+        assert not audit_holds_number(test_engine, word)
 
 
 def test_qte03_quote_rules_and_missing_inputs(
@@ -230,7 +230,7 @@ def test_qte03_saved_quote_hides_amounts_from_roles_without_price_permission(
     assert all(line["rate_source"] is None for line in body["lines"])
     assert body["notes"] == ["도면 규격 가상C-두꺼움 → 견적 규격 가상C-얇음"]
     for word in ("156000", "300000", "50000", "1300"):
-        assert word not in detail.text
+        assert not holds_number(body, word)
     listed = viewer.get(path)
     assert listed.status_code == 200 and listed.json()["items"][0]["total"] is None
     # 부재 목록은 금액이 없는 자료라 볼 수 있다

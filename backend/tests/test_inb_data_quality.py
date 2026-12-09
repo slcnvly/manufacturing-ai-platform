@@ -15,7 +15,7 @@ from app.company import profile_for, term
 from app.config import get_settings
 from app.inb_data_quality import CHECKS, LOT_LIMIT, normalize_grade
 from app.models import Inspection, MaterialUsage
-from tests.helpers import CSRF
+from tests.helpers import CSRF, holds_number
 from tests.order_helpers import admin_client, role_client
 from tests.test_inb_receipts import body as lot_body
 from tests.test_inb_receipts import supplier
@@ -142,7 +142,7 @@ def test_inb03_each_rule_flags_only_matching_lots(
     assert f"{unit} 1건" in used["lots"][0]["detail"]
     assert unit in used["description"] and "{" not in used["description"]
     # 단가·금액은 나가지 않는다
-    assert "price" not in str(body) and "4200" not in str(body)
+    assert "price" not in str(body) and not holds_number(body, "4200")
 
 
 def test_inb03_grade_spelling_groups_and_list_limit(

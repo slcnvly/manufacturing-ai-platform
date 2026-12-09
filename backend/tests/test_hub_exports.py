@@ -11,7 +11,7 @@ from sqlalchemy import Engine
 
 from app import hub_exports
 from simulator.orders import case_normal
-from tests.helpers import audit_rows, audit_text
+from tests.helpers import audit_holds_number, audit_rows
 from tests.order_helpers import (
     admin_client,
     confirm,
@@ -73,7 +73,10 @@ def test_hub04_download_matches_screen_data(make_client: MakeClient, test_engine
     logs = audit_rows(test_engine, "data.exported")
     assert len(logs) == 7 and logs[0]["after"]["dataset"] == "material_lots"
     assert logs[0]["after"]["price_included"] is True
-    assert str(first.unit_price) not in audit_text(test_engine)  # 로그에 금액 값은 없다
+    # 로그의 내용 칸에 금액 값은 없다(전체 글자에서 찾으면 id·시각의 숫자와 우연히 겹친다)
+    assert not audit_holds_number(test_engine, first.unit_price)
+    assert all(set(log["after"]) == set(logs[0]["after"]) for log in logs)
+    assert not {"unit_price", "price", "amount"} & set(logs[0]["after"])
 
 
 def test_hub04_price_columns_only_for_price_roles(

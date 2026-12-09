@@ -15,7 +15,7 @@ from app.qte_cost import QuoteInputs, overhead_amount, overhead_basis
 from tests.companies.kyungdong.company_generators import SYNTHETIC_WORK_STANDARDS
 from tests.companies.kyungdong.test_qte_bom import make_bom, ready_drawing, setup_baseline
 from tests.companies.kyungdong.test_qte_cad import MakeClient
-from tests.helpers import CSRF, audit_rows, execute
+from tests.helpers import CSRF, audit_rows, execute, holds_number
 from tests.order_helpers import admin_client, override_settings, role_client
 
 STRUCTURED = {"qte_cost_structure": "quote_structure"}
@@ -158,7 +158,8 @@ def test_structured_quote_needs_transport_then_recalculates(
         assert _count(test_engine) == 2
         assert _quote(client, bom["id"])["quote_id"] == second["quote_id"]
         audit = audit_rows(test_engine, "rule_quote.recalculated")
-        assert len(audit) == 1 and "500000" not in str(audit[0])
+        assert len(audit) == 1
+        assert not holds_number([audit[0]["before"], audit[0]["after"]], "500000")
 
 
 def test_structured_quote_zero_transport_and_zero_rates(

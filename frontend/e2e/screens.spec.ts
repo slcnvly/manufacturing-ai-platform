@@ -70,14 +70,17 @@ test.describe('관리자', () => {
     await fill(form, '단가(원/kg)', '4200')
     await save(page)
     await expect(toast(page, /저장했습니다\. 원자재 LOT RM-\d{6}-\d{3}/)).toBeVisible()
-    const created = row(page, spec)
+    // 새 입고는 두 곳에 뜬다: 위의 "오늘 입고" 카드(단가 칸 없음)와 아래 전체 목록(단가 칸 있음).
+    // 단가는 전체 목록의 줄에서 본다(첫 줄을 잡으면 어느 표가 먼저 그려졌는지에 따라 달라진다)
+    await expect(row(page.getByLabel('오늘 입고', { exact: true }), spec)).toBeVisible()
+    const created = page.locator('tr.ant-table-row').filter({ hasText: spec }).last()
     await expect(created).toContainText('검사 전')
     await expect(created).toContainText('4200')
     await created.getByRole('button', { name: '수정' }).click()
     await expect(field(dialog(page), '원자재 LOT 번호').locator('input')).toBeDisabled()
     await fill(dialog(page), '중량(kg)', '900')
     await save(page)
-    await expect(row(page, spec)).toContainText('900')
+    await expect(created).toContainText('900')
     await search(page, 'STS316L')
     await expect(row(page, spec)).toBeVisible()
   })
@@ -782,10 +785,6 @@ test.describe('관리자', () => {
     await expect(page.getByAltText(/도면 미리보기/).first()).toBeVisible()
   })
 
-  test('29c 끝까지 가는 한 건(앞) — 도면 BOM에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
-    await confirmEstimate(page, `${FLOW.drawingNo}_vessel.dxf`, CASE_TITLE, '29c', true)
-  })
-
   test('30 견적까지 추적 — LOT추적·공정이력에서 도면·견적서로', async ({ page }) => {
     await page.goto('/shp-02')
     await search(page, FLOW.orderNo)
@@ -821,6 +820,39 @@ test.describe('관리자', () => {
 })
 
 // 03은 08(검사 합격 등록)보다 먼저 돌아야 "검사 미합격 → 출하 거부"를 볼 수 있다(선언 순서 = 실행 순서).
+// 견적 담당 계정으로 견적을 직접 확정한다(29d가 이 견적으로 작업지시를 만든다)
+test.describe('영업·견적 역할', () => {
+  test.use({ storageState: stateOf('estimator') })
+
+  test('29c 끝까지 가는 한 건(앞) — 도면 BOM에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+    await confirmEstimate(page, `${FLOW.drawingNo}_vessel.dxf`, CASE_TITLE, '29c', true)
+    // 견적 담당은 금액을 본다
+    await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
+  })
+
+  test('21c 역할 확인(영업·견적) — 단가는 보이고, 입고·출하·검사·제작 건 등록 단추는 없다', async ({ page }) => {
+    await open(page, '/inb-01', '입고관리')
+    await expect(page.getByRole('columnheader', { name: /단가/ }).first()).toBeVisible()
+    const checks: [string, string, string[]][] = [
+      ['/inb-01', '입고관리', ['입고 등록', '수정']],
+      ['/shp-01', '출하관리', ['출하 등록', '수정', '출하 완료']],
+      ['/shp-03', '검사결과관리', ['검사 결과 등록']],
+      ['/shp-04', '클레임분석', ['클레임 등록', '수정']],
+      ['/prc-01', '공정실적관리', ['제작 건 등록', '작업지시 만들기']],
+    ]
+    for (const [path, title, buttons] of checks) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+      for (const name of buttons) {
+        await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.goto('/adm-01')
+    await expect(page.getByText('이 기능을 사용할 권한이 없습니다.')).toBeVisible()
+  })
+})
+
 test.describe('입고·출하 역할(검사 전)', () => {
   test.use({ storageState: stateOf('logistics') })
 
@@ -984,14 +1016,43 @@ test.describe('입고·출하 역할', () => {
     await expect(page.locator('.ant-card').filter({ hasText: '원인 공정별' }).first()).toContainText(ctx.processNames[process])
   })
 
+  test('20a 오늘 나갈 것 — 검사가 끝난 건은 한 줄의 "출하 완료"로 저장된다', async ({ page }) => {
+    await open(page, '/shp-01', '출하관리')
+    const today = page.getByLabel('오늘 나갈 것', { exact: true })
+    // 전체 목록(오늘 나갈 것 카드 밖)의 그 건. 예정일을 오늘로 고치면 "오늘 나갈 것"에 뜬다
+    const listed = page.locator('tr.ant-table-row').filter({ hasText: ctx.open.orderNo }).last()
+    await search(page, ctx.open.orderNo)
+    await expect(listed).toContainText('출하 전')
+    await listed.getByRole('button', { name: '수정' }).click()
+    await setDate(dialog(page), '출하 예정일', kst(0, false))
+    await save(page)
+    const saved = toast(page, /저장했습니다\. 출하 (SH-\d{6}-\d{3})/)
+    await expect(saved).toBeVisible()
+    const shipmentNo = /SH-\d{6}-\d{3}/.exec((await saved.textContent()) ?? '')?.[0] ?? ''
+    expect(shipmentNo).not.toBe('')
+    const line = today.locator('tr.ant-table-row').filter({ hasText: shipmentNo })
+    await line.getByRole('button', { name: '출하 완료' }).click()
+    await expect(toast(page, `출하 완료로 저장했습니다. 출하 ${shipmentNo}`)).toBeVisible()
+    // 저장됐다: 오늘 나갈 것에서 빠지고, 다시 열어도 전체 목록에 납기 판정과 완료 시각이 있다
+    await expect(line).toHaveCount(0)
+    await page.reload()
+    await search(page, ctx.open.orderNo)
+    await expect(listed).toContainText(/납기 안|납기 넘김/)
+    await expect(listed).not.toContainText('출하 전')
+    await expect(today.locator('tr.ant-table-row').filter({ hasText: shipmentNo })).toHaveCount(0)
+    await page.screenshot({ path: join(OUT, '20a.png'), fullPage: true })
+  })
+
   test('20 출하 완료 등록 — 검사 합격 뒤에는 저장된다', async ({ page }) => {
     await open(page, '/shp-01', '출하관리')
     await search(page, ctx.open.orderNo)
-    await row(page, ctx.open.orderNo).getByRole('button', { name: '수정' }).click()
+    // 전체 목록의 줄(위의 "오늘 나갈 것" 카드가 아니다)
+    const listed = page.locator('tr.ant-table-row').filter({ hasText: ctx.open.orderNo }).last()
+    await listed.getByRole('button', { name: '수정' }).click()
     await setDate(dialog(page), '출하 완료 시각', kst(0.05))
     await save(page)
     await expect(toast(page, /저장했습니다\. 출하 SH-/)).toBeVisible()
-    await expect(row(page, ctx.open.orderNo)).toContainText(/납기 안|납기 넘김/)
+    await expect(listed).toContainText(/납기 안|납기 넘김/)
   })
 
   test('21a 역할 확인(입고·출하) — 단가는 없고 검사 등록 버튼도 없다', async ({ page }) => {

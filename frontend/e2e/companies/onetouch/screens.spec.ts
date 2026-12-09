@@ -384,9 +384,39 @@ test.describe('관리자 — 견적 작성', () => {
     await page.screenshot({ path: join(OUT, '11c-2-bulk-price.png'), fullPage: true })
   })
 
+})
+
+// 견적 담당 계정으로 견적을 직접 확정한다(11e가 이 견적으로 작업지시를 만든다)
+test.describe('영업·견적 역할', () => {
+  test.use({ storageState: stateOf('estimator') })
+
   test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
     await confirmEstimate(page, LARGE_SITE, CASE_TITLE, '11d')
+    // 견적 담당은 금액을 본다
+    await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
   })
+
+  test('17 역할 확인(영업·견적) — 입고·출하·작업지시 등록 단추는 없다', async ({ page }) => {
+    const checks: [string, string, string[]][] = [
+      ['/inb-01', '입고관리', ['입고 등록', '수정']],
+      ['/shp-01', '출하관리', ['출하 등록', '수정', '출하 완료']],
+      ['/prc-01', '공정실적관리', [`${UNIT} 등록`, '작업지시 만들기']],
+    ]
+    for (const [path, title, buttons] of checks) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+      for (const name of buttons) {
+        await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+      }
+    }
+    await page.goto('/adm-01')
+    await expect(page.getByText('이 기능을 사용할 권한이 없습니다.')).toBeVisible()
+  })
+})
+
+test.describe('관리자 — 첫 화면', () => {
+  test.use({ storageState: stateOf('admin') })
 
   test('14 첫 화면(관리자) — 역할의 할 일 묶음, 현장은 단계별로 묶여 있고 한 줄을 누르면 서류가 열린다', async ({ page }) => {
     await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '진행 중', '오늘 입고', '오늘 나갈 것'])
@@ -425,6 +455,54 @@ test.describe('생산 역할 — 할 일', () => {
 
   test('11e끝까지 가는 한 건(뒤) — 확정한 견적이 할 일에 뜨고 작업지시가 된다 (PRC-01)', async ({ page }) => {
     await makeWorkOrdersFromTodo(page, CASE_TITLE, '11e')
+  })
+})
+
+test.describe('입고·출하 역할', () => {
+  test.use({ storageState: stateOf('logistics') })
+
+  test('18 오늘 나갈 것 — 검사가 끝난 건은 한 줄의 "출하 완료"로 저장된다', async ({ page }) => {
+    await open(page, '/shp-01', '출하관리')
+    // 준비 단계에서 출하에 필요한 검사에 합격해 둔 작업지시로 오늘 나갈 출하 예정을 하나 더 낸다
+    await page.getByRole('button', { name: '출하 등록' }).click()
+    // 후보는 수주번호로 찾고(작업지시 번호로는 찾지 않는다), 같은 수주의 두 작업지시 가운데 검사한 쪽을 고른다
+    const picker = field(dialog(page), `${UNIT}(수주번호)`).locator('.ant-select')
+    await picker.click()
+    await page.keyboard.type(ctx.shipped.orderNo)
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: ctx.shipped.workOrderNo }).first().click()
+    await expect(picker).toContainText(ctx.shipped.workOrderNo)
+    await fill(dialog(page), '수량', '250')
+    await setDate(dialog(page), '출하 예정일', kst(0, false))
+    await save(page)
+    const saved = toast(page, /저장했습니다\. 출하 SH-\d{6}-\d{3}, 제품 LOT FG-\d{6}-\d{3}/)
+    await expect(saved).toBeVisible()
+    const shipmentNo = /SH-\d{6}-\d{3}/.exec((await saved.textContent()) ?? '')?.[0] ?? ''
+    expect(shipmentNo).not.toBe('')
+    const today = page.getByLabel('오늘 나갈 것', { exact: true })
+    const line = today.locator('tr.ant-table-row').filter({ hasText: shipmentNo })
+    await expect(line).toContainText('250')
+    await line.getByRole('button', { name: '출하 완료' }).click()
+    await expect(toast(page, `출하 완료로 저장했습니다. 출하 ${shipmentNo}`)).toBeVisible()
+    // 저장됐다: 오늘 나갈 것에서 빠지고, 다시 열어도 전체 목록에 납기 판정이 있다
+    await expect(line).toHaveCount(0)
+    await page.reload()
+    await search(page, shipmentNo)
+    const listed = page.locator('tr.ant-table-row').filter({ hasText: shipmentNo }).last()
+    await expect(listed).toContainText(/납기 안|납기 넘김/)
+    await expect(listed).not.toContainText('출하 전')
+    await expect(today.locator('tr.ant-table-row').filter({ hasText: shipmentNo })).toHaveCount(0)
+    await page.screenshot({ path: join(OUT, '18.png'), fullPage: true })
+  })
+
+  test('19 역할 확인(입고·출하) — 단가는 없고 작업지시 등록 단추도 없다', async ({ page }) => {
+    await open(page, '/inb-01', '입고관리')
+    await expect(page.getByText('단가는 권한이 있는 역할에만 보입니다.')).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: /단가/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '입고 등록' }).first()).toBeVisible()
+    await page.goto('/prc-01')
+    await expect(page.getByRole('heading', { name: '공정실적관리' })).toBeVisible()
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: `${UNIT} 등록`, exact: true })).toHaveCount(0)
   })
 })
 

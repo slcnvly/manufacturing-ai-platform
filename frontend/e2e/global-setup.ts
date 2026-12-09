@@ -1,4 +1,4 @@
-// 준비 단계: 역할 4개로 로그인해 세션을 임시 폴더에 두고, 화면 확인에 쓸 가상 자료를 API로 한 벌 만든다.
+// 준비 단계: 역할 5개(관리자, 견적, 생산, 입고·출하, 조회)로 로그인해 세션을 임시 폴더에 두고, 화면 확인에 쓸 가상 자료를 API로 한 벌 만든다.
 // - 계정과 비밀번호는 scripts/dev.sh e2e가 만들어 환경변수(E2E_PASSWORD)로 넘긴다. 파일·로그에 쓰지 않는다.
 // - 자료는 이번 실행 전용 번호(접두어에 실행 번호)로 만든다. 다시 돌려도 앞의 자료와 겹치지 않는다.
 // - 화면에서 직접 눌러 보는 등록(입고, 제작 건, 공정, 검사, 출하, 클레임)은 테스트가 한다. 여기서는
@@ -39,6 +39,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     throw new Error('가상 데이터 환경이 아닙니다. 자동 테스트를 멈춥니다.')
   }
   const admin = await login(baseURL, 'admin', password)
+  await login(baseURL, 'estimator', password)
   const production = await login(baseURL, 'production', password)
   const logistics = await login(baseURL, 'logistics', password)
   await login(baseURL, 'viewer', password)

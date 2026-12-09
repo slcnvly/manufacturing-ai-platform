@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app.company import installed_companies, load_profile
-from tests.helpers import CSRF
+from tests.helpers import CSRF, holds_number
 from tests.order_helpers import admin_client, override_settings, role_client
 
 MakeClient = Callable[[], TestClient]
@@ -195,7 +195,7 @@ def test_qte03_api_hides_amounts_from_roles_without_price_permission(
         assert line["material_amount"] is None and line["processing_amount"] is None
     assert body["missing_inputs"] == []
     for word in ("166400", "685550", "300000", "1300"):
-        assert word not in response.text
+        assert not holds_number(body, word)
 
 
 def test_qte03_api_reports_missing_inputs(make_client: MakeClient, test_engine: Engine) -> None:

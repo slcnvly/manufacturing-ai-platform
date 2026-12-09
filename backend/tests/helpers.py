@@ -1,5 +1,7 @@
 """테스트 공통 도우미. 여기 있는 비밀번호는 테스트 DB 전용 고정값이며 비밀값이 아니다."""
 
+import re
+from decimal import Decimal
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -64,6 +66,34 @@ def audit_rows(engine: Engine, action: str | None = None) -> list[dict[str, Any]
     with engine.connect() as connection:
         rows = connection.execute(text(sql + " ORDER BY id"), params).mappings().all()
     return [dict(r) for r in rows]
+
+
+_NUMBER_TOKEN = re.compile(r"\d+(?:\.\d+)?")
+
+
+def holds_number(value: Any, number: str | int | Decimal) -> bool:
+    """JSON 값(dict·list·낱값) 안의 어느 칸에 이 숫자가 들어 있는가.
+
+    전체 글자에서 숫자 글자를 찾으면 id·시각의 숫자와 우연히 겹친다("4200"이 시각의 마이크로초에
+    들어 있는 경우 등). 그래서 칸의 값만 본다: 숫자 칸은 값이 같은지, 글자 칸은 그 안의 숫자 토막
+    (자릿수 쉼표를 뺀 것)이 같은지. 칸 이름(key)은 보지 않는다.
+    """
+    target = Decimal(str(number))
+    if isinstance(value, dict):
+        return any(holds_number(v, number) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(holds_number(v, number) for v in value)
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, (int, float, Decimal)):
+        return Decimal(str(value)) == target
+    tokens = _NUMBER_TOKEN.findall(str(value).replace(",", ""))
+    return any(Decimal(token) == target for token in tokens)
+
+
+def audit_holds_number(engine: Engine, number: str | int | Decimal) -> bool:
+    """감사 로그의 내용 칸(before, after)에 이 숫자가 남아 있는가(금액이 남지 않았는지 검사용)."""
+    return any(holds_number([row["before"], row["after"]], number) for row in audit_rows(engine))
 
 
 def audit_text(engine: Engine) -> str:
