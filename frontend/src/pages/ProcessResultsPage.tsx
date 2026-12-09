@@ -13,6 +13,7 @@ import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { manyWorkOrders, word } from '../auth/companyWords'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | ProductionState
@@ -109,7 +110,6 @@ export function ProcessResultsPage() {
     { title: '상태', render: (_, r) => <StateTag state={r.state} /> },
     { title: '끝난 공정', align: 'right', render: (_, r) => `${r.done_count} / ${r.process_count}` },
     { title: '진행 중인 공정', render: (_, r) => r.current_process_name ?? '-' },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
   ]
 
   const processColumns: TableColumnsType<ProcessResultRow> = [
@@ -151,12 +151,7 @@ export function ProcessResultsPage() {
       </Typography.Title>
       <WorkTodoCard />
       {orders.data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="이 화면의 공정 실적은 가상 데이터이며 실제 생산 실적이 아닙니다."
-        />
+        <SyntheticNote text="이 화면의 공정 실적은 가상 데이터이며 실제 생산 실적이 아닙니다." />
       )}
       <Flex gap={8} wrap align="center">
         <Input.Search

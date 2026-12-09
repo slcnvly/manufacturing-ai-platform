@@ -7,6 +7,7 @@ import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { LeadTimeTile } from '../components/LeadTimeTile'
+import { SyntheticNote } from '../components/SyntheticNote'
 import type { DashboardData, DashboardTopEntry, DataKind, DataQualityMetric } from '../api/types'
 import { useMe } from '../auth/context'
 
@@ -485,12 +486,9 @@ function DataQualitySection({ data }: { data: DashboardData }) {
   return (
     <Card title="6. 데이터 유효성" data-testid="data-quality">
       {data.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
+        <SyntheticNote
           style={{ marginBottom: 12 }}
-          title="가상 데이터"
-          description="이 값은 가상 데이터로 계산한 것이며 실제 데이터의 유효성이 아닙니다. 계산식은 모두 [가정]입니다."
+          text="이 값은 가상 데이터로 계산한 것이며 실제 데이터의 유효성이 아닙니다. 계산식은 모두 [가정]입니다."
         />
       )}
       <Table<DataQualityMetric>

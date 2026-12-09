@@ -121,6 +121,20 @@ PROFILE = CompanyProfile(
     estimate_module="app.companies.kyungdong.estimate",
     # 견적 구조 원가의 줄 계산과 이 회사만 쓰는 API(옵션 가격 기준, 작업량 기준, 자료 요청 표)
     cost_structure_module="app.companies.kyungdong.quote_structure",
+    # 왼쪽 메뉴의 개발 용어를 일하는 말로 바꾼다 [가정, 사용자 지시 2026-12-09]. 기능과 주소는
+    # 그대로이고, 메뉴에 마우스를 올리면 기능 목록의 이름이 함께 보인다.
+    feature_labels={
+        "QTE-01": "도면 올리기·분석",
+        "QTE-02": "도면에서 읽은 값 확인",
+        "QTE-03": "견적서 작성",
+        "QTE-04": "자재 목록(BOM) 만들기",
+        "QTE-05": "견적 금액 예측",
+        "QTE-06": "금액에 영향을 준 항목",
+        "PRC-02": "설비 수집 값",
+        "HUB-01": "수주·자료 올리기",
+        "HUB-02": "수주 조회",
+        "HUB-05": "학습용 자료 내보내기",
+    },
     api_modules=(
         "app.companies.kyungdong.request_import_api",
         "app.companies.kyungdong.options_api",

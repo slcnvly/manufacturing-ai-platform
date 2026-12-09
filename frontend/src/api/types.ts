@@ -37,6 +37,8 @@ export interface Me {
   // 출하 화면의 칸 순서와 머리글([칸, 머리글]). 비어 있으면 공통 기본 순서 / 출하 줄을 보이지 않음
   shipment_columns: [string, string][]
   shipment_line_columns: [string, string][]
+  // 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없으면 기능 목록의 이름
+  feature_labels: Partial<Record<string, string>>
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
@@ -1333,7 +1335,8 @@ export interface AgentScope {
   feature_id: string
   title: string
   description: string
-  tools: { name: string; description: string }[]
+  // label = 화면에 보이는 글. description은 모델이 읽는 글이라 화면에 쓰지 않는다
+  tools: { name: string; description: string; label: string }[]
   examples: string[]
   data_kind: DataKind
 }

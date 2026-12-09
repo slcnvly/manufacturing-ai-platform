@@ -154,7 +154,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
   const confirm = useMutation({
     mutationFn: () => apiFetch<ImportBatch>(`/hub/order-imports/${batchId}/confirm`, { method: 'POST' }),
     onSuccess: () => {
-      message.success('확정했습니다. 데이터조회(HUB-02)에서 수주를 볼 수 있습니다.')
+      message.success('확정했습니다. 수주 조회 화면에서 볼 수 있습니다.')
       void queryClient.invalidateQueries({ queryKey: ['hub', 'sales-orders'] })
     },
     // 재검증 실패(409)여도 서버가 오류 행을 기록했으므로 목록을 다시 읽는다.

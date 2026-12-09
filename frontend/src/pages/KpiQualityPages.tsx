@@ -8,6 +8,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { KpiTargetHistoryRow, KpiTargetItem, KpiTargets, QualityKpis, RateKpi } from '../api/types'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^\d+(\.\d{1,2})?$/
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -55,7 +56,7 @@ export function QualityKpiPage() {
         품질 KPI 조회
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
+        <SyntheticNote text="이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
       )}
       <Flex gap={8} align="center" wrap>
         <Typography.Text>기간(검사일·클레임 접수일·출하 완료일)</Typography.Text>

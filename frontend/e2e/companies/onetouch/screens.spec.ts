@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import {
   FIXTURES,
   OUT,
+  auditShots,
   choose,
   confirmEstimate,
   dialog,
@@ -181,9 +182,14 @@ test.describe('관리자', () => {
       await expect(page.getByText('견적이 식으로 계산되어 금액 예측을 쓰지 않습니다.')).toBeVisible()
     }
     await page.getByRole('menuitem', { name: '수주견적AI관리' }).click()
-    await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toBeVisible()
+    // 메뉴 이름은 이 회사의 말(화면 제목과 같다). 기능 목록의 이름은 마우스를 올리면 보인다
+    await expect(page.getByRole('menuitem', { name: '견적', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '현장 · 현장 도면' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '부재 목록 검토' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'ML분석' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: '영향요인분석' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: '견적 금액 예측' })).toHaveCount(0)
   })
 
   // 09~11은 이어진 흐름이다(scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름의 현장: 도면 2장, 초안 6줄).
@@ -629,5 +635,14 @@ test.describe('조회 역할', () => {
     await expect(page.getByText('단가 출처')).toHaveCount(0)
     await expect(page.getByText('협의 단가')).toHaveCount(0)
     await expect(page.getByText('새 견적 만들기')).toHaveCount(0)
+  })
+})
+
+test.describe('관리자(마무리)', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('50 점검 그림 — 기능 45개의 화면을 메뉴 순서대로 한 장씩 남긴다(점검표 45줄과 대조)', async ({ page }) => {
+    test.setTimeout(300_000)
+    expect(await auditShots(page, { 'QTE-03-rule': '/qte-03?view=rule' })).toBe(46)
   })
 })

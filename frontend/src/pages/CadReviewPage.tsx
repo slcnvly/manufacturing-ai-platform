@@ -422,7 +422,7 @@ export function CadReviewPage() {
             label: `#${item.id} ${item.file_name}${item.drawing_no ? ` · ${item.drawing_no}` : ''} (${JOB_STATUS[item.job_status].text})`,
           }))}
         />
-        {fileId === null && <Alert type="info" showIcon title="검토할 도면을 고르세요. CAD도면분석(QTE-01)에서 업로드합니다." />}
+        {fileId === null && <Alert type="info" showIcon title="검토할 도면을 고르세요. 도면은 도면 올리기 화면에서 올립니다." />}
         {detail.isError && <Alert type="error" showIcon title={errorMessage(detail.error)} />}
         {f && (
           <>

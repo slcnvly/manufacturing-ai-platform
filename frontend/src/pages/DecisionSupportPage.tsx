@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DeliveryRiskRow, DeliveryRisks } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const COLUMNS: TableColumnsType<DeliveryRiskRow> = [
   { title: '수주번호', dataIndex: 'order_no' },
@@ -41,7 +42,7 @@ export function DecisionSupportPage() {
         의사결정 지원 — 납기 위험
       </Typography.Title>
       {data?.data_source === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description={`이 화면의 ${word('production_order')}과 납기는 가상 데이터입니다.`} />
+        <SyntheticNote text={`이 화면의 ${word('production_order')}과 납기는 가상 데이터입니다.`} />
       )}
       <Typography.Text type="secondary">
         [가정] 먼저 손봐야 할 {word('production_order')}을 규칙으로 골라 근거와 함께 보여 줍니다. 위험 = 납기가 지난 미출하 건 + 납기까지 정한 일수 이내인데

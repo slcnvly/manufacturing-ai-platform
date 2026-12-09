@@ -10,7 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { InboundPlan, InboundPlanList, MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 const DECIMAL = /^\d+(\.\d+)?$/
@@ -142,7 +142,6 @@ export function ReceiptsPage() {
     { title: '성적서 번호', dataIndex: 'mill_cert_no', render: (_, r) => r.mill_cert_no ?? '-' },
     { title: '입고검사', render: (_, r) => <InspectionTag result={r.latest_inspection} /> },
     { title: `사용한 ${word('production_order')}`, dataIndex: 'used_order_count', align: 'right' },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {
@@ -184,12 +183,7 @@ export function ReceiptsPage() {
         입고관리
       </Typography.Title>
       {lots.data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다."
-        />
+        <SyntheticNote text="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다." />
       )}
       {/* 오늘 들어올 것(입고 예정)이 맨 위다. 들어오면 그 줄에서 입고를 등록한다. 칸 순서는 아래 "오늘 입고"와 같다 */}
       <Card size="small" title={`오늘 들어올 것 ${plans.data?.items.length ?? 0}건`} aria-label="오늘 들어올 것">

@@ -91,6 +91,8 @@ class MeResponse(BaseModel):
     # 출하 줄 쪽이 비어 있으면 출하 줄을 보여 주지 않는다
     shipment_columns: list[list[str]]
     shipment_line_columns: list[list[str]]
+    # 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없는 기능은 기능 목록의 이름
+    feature_labels: dict[str, str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -120,6 +122,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         closed_features=dict(profile.closed_features),
         shipment_columns=[list(pair) for pair in profile.shipment_columns],
         shipment_line_columns=[list(pair) for pair in profile.shipment_line_columns],
+        feature_labels=dict(profile.feature_labels),
     )
 
 

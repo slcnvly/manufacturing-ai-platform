@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.agent_model import ModelClient, OpenAIModelClient
 from app.agent_runner import QuestionRejected, QuestionRunner, availability, start_question
 from app.agent_runner import stop_message as stop_message_for
-from app.agent_scopes import SCOPES, Scope
+from app.agent_scopes import SCOPES, TOOL_LABELS, Scope
 from app.agent_scopes import examples as scope_examples
 from app.agent_tools import tool_definitions
 from app.agent_tools_trace import delivery_risk_payload
@@ -73,7 +73,9 @@ class QuestionIn(BaseModel):
 
 class ScopeToolOut(BaseModel):
     name: str
+    # 모델이 읽는 도구 설명(인자 이름이 섞여 있다). 화면에는 label을 쓴다
     description: str
+    label: str
 
 
 class ScopeOut(BaseModel):
@@ -251,7 +253,14 @@ def get_scope(
         feature_id=scope.feature_id,
         title=scope.title,
         description=scope.description.format(**words),
-        tools=[ScopeToolOut(name=name, description=descriptions[name]) for name in scope.tools],
+        tools=[
+            ScopeToolOut(
+                name=name,
+                description=descriptions[name],
+                label=TOOL_LABELS[name].format(**words),
+            )
+            for name in scope.tools
+        ],
         examples=scope_examples(db, scope, words),
         data_kind=settings.data_kind,
     )

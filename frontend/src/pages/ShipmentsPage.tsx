@@ -10,7 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'planned' | 'shipped'
@@ -233,7 +233,6 @@ export function ShipmentsPage() {
       dataIndex: 'claim_count',
       render: (_, r) => (r.claim_count > 0 ? <Tag color="red">{r.claim_count}건</Tag> : '없음'),
     },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {
@@ -264,12 +263,7 @@ export function ShipmentsPage() {
         출하관리
       </Typography.Title>
       {shipments.data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다."
-        />
+        <SyntheticNote text="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다." />
       )}
       <TodayShipments canWrite={canWrite} />
       <Flex gap={8} wrap align="center">

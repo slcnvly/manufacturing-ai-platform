@@ -33,6 +33,23 @@ class Scope:
     tools: tuple[str, ...]
 
 
+# 화면에 보여 주는, 도구가 찾아보는 것의 한 줄 설명. 도구 정의의 description은 모델이 읽는 글이라
+# (인자 이름·기본값이 섞여 있다) 화면에는 이 글을 쓴다. {낱말}은 회사 프로필의 말로 바뀐다.
+TOOL_LABELS: dict[str, str] = {
+    "trace_material_lot": (
+        "원자재 LOT 하나의 입고·입고검사와, 그 LOT을 쓴 {production_order}·출하·클레임"
+    ),
+    "lookup_master": "품목·거래처 기준정보(코드나 이름의 일부로 찾기)",
+    "search_documents": (
+        "등록된 사내 문서의 내용(기준·절차·허용값). 답에 문서번호와 절 제목을 적는다"
+    ),
+    "trace_lot": "제품 LOT·출하번호·수주번호 하나의 출하, 공정 실적, 검사, 쓴 원자재 LOT, 클레임",
+    "search_claims": "클레임 목록(고객사, 제품 LOT, 유형, 원인 공정, 상태)",
+    "summarize_claims": "클레임 집계(고객사·유형·원인 공정·월별 건수와 클레임률)",
+    "list_delivery_risks": "납기가 지났거나 가까운데 아직 출하하지 않은 {production_order}",
+    "get_lead_time_kpis": "리드타임과 납기 준수율",
+}
+
 SCOPES: dict[str, Scope] = {
     "INB-05": Scope(
         "INB-05",

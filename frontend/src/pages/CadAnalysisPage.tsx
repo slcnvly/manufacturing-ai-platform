@@ -35,7 +35,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
       return apiFetch<CadFileDetail>('/qte/cad-files', { method: 'POST', body: form })
     },
     onSuccess: (body) => {
-      message.success(`업로드했습니다(도면 #${body.id}). cad-worker가 처리하면 상태가 바뀝니다.`)
+      message.success(`업로드했습니다(도면 #${body.id}). 도면을 다 읽으면 상태가 바뀝니다.`)
       setFile(null)
       onUploaded()
     },
@@ -45,9 +45,8 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
     <Card size="small" title="도면 업로드">
       <Flex vertical gap={8}>
         <Typography.Text type="secondary">
-          .dwg, .dxf 또는 .pdf, 20MB 이하(PDF는 10쪽 이하). DWG는 LibreDWG로 DXF 변환 후 추출합니다(변환한 DXF는
-          저장하지 않음). PDF는 글자 층이 있으면 글자를 읽고, 쪽을 그림으로 바꿔 Vision이 읽습니다. 처리는
-          cad-worker(docker compose --profile cad)가 합니다.
+          도면 파일(.dwg, .dxf, .pdf)을 올립니다. 20MB 이하, PDF는 10쪽 이하입니다. 올리면 시스템이 도면에서 값을 읽고,
+          다 읽으면 아래 목록의 상태가 바뀝니다(보통 몇 분 안). PDF는 글자를 읽고 그림도 함께 봅니다.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
           <Select

@@ -267,6 +267,9 @@ class CompanyProfile:
     # 출하 줄(출하 서류의 줄) 표의 칸 순서와 머리글. 칸: line_no, name, spec, length, quantity,
     # bundle. 비우면 출하 화면에 줄을 보여 주지 않는다.
     shipment_line_columns: tuple[tuple[str, str], ...] = ()
+    # 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없는 기능은 기능 목록의
+    # 이름 그대로 나온다. 기능(45개)과 주소는 그대로이고 메뉴에 보이는 이름만 바뀐다.
+    feature_labels: Mapping[str, str] = field(default_factory=dict)
     # 이 회사만 쓰는 기능의 API 모듈 경로(각 모듈은 router를 내놓는다, app/company_api.py).
     # 다른 회사의 실행 환경에는 그 주소가 없다(404).
     api_modules: tuple[str, ...] = ()

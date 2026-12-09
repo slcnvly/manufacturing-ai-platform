@@ -185,3 +185,44 @@ def test_prc04_prc05_permissions(make_client: MakeClient, test_engine: Engine) -
     assert viewer.get("/prc/analysis").status_code == 200
     assert viewer.post("/prc/analysis", headers=CSRF).status_code == 405
     assert viewer.post("/prc/history", params={"q": "x"}, headers=CSRF).status_code == 405
+
+
+def test_prc04_number_candidates_by_part(make_client: MakeClient, test_engine: Engine) -> None:
+    """번호의 일부만 넣어도 후보(수주·작업지시·제품 LOT·출하·원자재 LOT)를 준다 (PRC-04, SHP-02)."""
+    data = seed_generated(test_engine)
+    client = admin_client(make_client, test_engine)
+    source = next(o for o in data.orders if o.shipment_no and o.work_order_no and o.lot_nos)
+    assert source.product_lot_no is not None
+    url = "/prc/number-candidates"
+    by_order = client.get(url, params={"q": source.order_no[2:]}).json()["items"]
+    assert {"kind": "order", "number": source.order_no, "label": source.product_name} in by_order
+    kinds = {
+        "work_order": source.work_order_no,
+        "product_lot": source.product_lot_no,
+        "shipment": source.shipment_no,
+        "material_lot": source.lot_nos[0],
+    }
+    for kind, number in kinds.items():
+        assert number is not None
+        found = client.get(url, params={"q": f" {number[1:]} "}).json()["items"]
+        assert (kind, number) in {(c["kind"], c["number"]) for c in found}
+    # 종류마다 5개까지만 준다. 원자재 LOT은 빼 달라고 할 수 있다
+    wide = client.get(url, params={"q": "RM-"}).json()["items"]
+    assert 1 <= len([c for c in wide if c["kind"] == "material_lot"]) <= 5
+    narrow = client.get(url, params={"q": "RM-", "material_lots": "false"}).json()["items"]
+    assert [c for c in narrow if c["kind"] == "material_lot"] == []
+
+
+def test_prc04_number_candidates_rejects_and_empty(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """실패 경로: 로그인 필요(401), 한 글자는 거부(422), 맞는 번호가 없으면 빈 목록 (PRC-04)."""
+    make_order(test_engine, "VSO-T-0001")
+    url = "/prc/number-candidates"
+    assert make_client().get(url, params={"q": "VSO"}).status_code == 401
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    assert viewer.get(url, params={"q": "V"}).status_code == 422
+    assert viewer.get(url, params={"q": "없는번호"}).json() == {"items": []}
+    assert [c["number"] for c in viewer.get(url, params={"q": "T-00"}).json()["items"]] == [
+        "VSO-T-0001"
+    ]

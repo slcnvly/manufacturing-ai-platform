@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   FIXTURES,
   OUT,
+  auditShots,
   choose,
   clearDate,
   confirmEstimate,
@@ -291,7 +292,10 @@ test.describe('관리자', () => {
       ['/agt-02', '생산/품질 분석', 'get_lead_time_kpis'],
     ]) {
       await open(page, path, title)
-      await expect(page.locator('.ant-card').filter({ hasText: '이 화면에서 쓰는 조회 도구' }).first()).toContainText(tool)
+      // 도구의 영문 이름은 화면 글에 나오지 않는다(무엇을 찾아보는지만 적는다)
+      const tools = page.locator('.ant-card').filter({ hasText: '이 화면에서 찾아볼 수 있는 것' }).first()
+      await expect(tools.locator(`[data-tool="${tool}"]`)).toBeVisible()
+      await expect(tools).not.toContainText(tool)
       await expect(page.getByRole('button', { name: '질문하기' })).toBeVisible()
       // 예시 질문을 누르면 입력 칸에 채워진다(보내지 않는다)
       const example = page.locator('.ant-card button.ant-btn-sm').first()
@@ -363,6 +367,11 @@ test.describe('관리자', () => {
     for (const type of ctx.requiredInspections) {
       await expect(inspections).toContainText(type.name)
     }
+    // 수주번호의 일부만 넣어도 후보에서 골라 추적한다(출하 전인 건도 이렇게 찾는다)
+    await search(page, ctx.shipped.orderNo.slice(2))
+    await page.getByLabel('번호 후보').getByText(ctx.shipped.orderNo).first().click()
+    await expect(page.locator('.ant-card').filter({ hasText: '공정 실적' }).last()).toBeVisible()
+    await expect(page.getByText(ctx.shipped.productLotNo).first()).toBeVisible()
     await search(page, `NO-SUCH-${ctx.runId}`)
     await page.getByText('번호 그대로 조회').click()
     await expect(page.getByText('일치하는 것이 없습니다').first()).toBeVisible()
@@ -459,8 +468,14 @@ test.describe('관리자', () => {
     await expect(page.getByText('작업지시번호로 찾음')).toBeVisible()
     await search(page, ctx.shipped.productLotNo)
     await expect(page.getByText('제품 LOT 번호로 찾음')).toBeVisible()
-    await search(page, ctx.shipped.orderNo.slice(0, 6))
-    await expect(page.getByText('일치하는 번호가 없습니다')).toBeVisible()
+    // 번호의 일부만 넣으면 후보가 나오고, 누르면 그 번호로 조회한다
+    await search(page, ctx.shipped.orderNo.slice(2))
+    const candidates = page.getByLabel('번호 후보')
+    await expect(candidates).toContainText('정확히 같은 번호는 없습니다')
+    await candidates.locator('tr.ant-table-row').filter({ hasText: ctx.shipped.orderNo }).filter({ hasText: '수주번호' }).first().click()
+    await expect(page.getByText('수주번호로 찾음 · 제작 건 1건')).toBeVisible()
+    await search(page, `없는번호-${ctx.runId}`)
+    await expect(page.getByLabel('번호 후보').getByText('일치하는 번호가 없습니다')).toBeVisible()
   })
 
   test('17 공정데이터 분석 — 공정별 소요 시간', async ({ page }) => {
@@ -1131,5 +1146,15 @@ test.describe('관리자(마무리)', () => {
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     const body = page.locator('.ant-table-tbody').first()
     await expect(body).toContainText(/입고 등록|입고 수정|출하 등록|출하 수정|검사 결과 등록|클레임 등록|클레임 수정|공정 실적 저장|제작 건 등록|작업지시 확정|KPI 기준·목표 설정|데이터 다운로드/)
+  })
+
+  test('50 점검 그림 — 기능 45개의 화면과 탭을 메뉴 순서대로 한 장씩 남긴다', async ({ page }) => {
+    test.setTimeout(300_000)
+    const count = await auditShots(page, {
+      'QTE-03-estimate': '/qte-03',
+      'QTE-03-rule': '/qte-03?view=rule',
+      'HUB-01-orders': '/hub-01?tab=orders',
+    })
+    expect(count).toBe(48)
   })
 })

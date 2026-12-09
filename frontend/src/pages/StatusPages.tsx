@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다(수주번호만으로는 구분되지 않는다)
 function workOrderColumn(): { title: string; render: (_: unknown, r: { work_order_no: string | null }) => string }[] {
@@ -33,7 +34,7 @@ function Frame({
         {title}
       </Typography.Title>
       {kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 화면의 숫자는 가상 데이터 집계이며 실제 실적이 아닙니다." />
+        <SyntheticNote text="이 화면의 숫자는 가상 데이터 집계이며 실제 실적이 아닙니다." />
       )}
       <Typography.Text type="secondary">{note}</Typography.Text>
       {error ? <Alert type="error" showIcon title={errorMessage(error)} /> : null}

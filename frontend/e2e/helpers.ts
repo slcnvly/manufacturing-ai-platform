@@ -387,6 +387,29 @@ export function row(scope: Locator | Page, text: string): Locator {
   return scope.locator('tr.ant-table-row').filter({ hasText: text }).first()
 }
 
+// 점검 그림: 기능 목록(45개)의 화면을 메뉴 순서대로 열어 한 장씩 남긴다(파일 이름 = ux-<요구사항 ID>).
+// 자료를 다 만든 뒤(맨 끝)에 돌려, 빈 화면이 아니라 값이 든 화면을 사람이 점검표와 대조할 수 있게 한다.
+// 닫아 둔 기능은 "쓰지 않는 화면" 안내가 찍힌다. extra는 탭처럼 주소가 따로 있는 화면이다.
+export async function auditShots(page: Page, extra: Record<string, string> = {}): Promise<number> {
+  const features = JSON.parse(readFileSync(join(process.cwd(), 'src', 'features.json'), 'utf-8')) as {
+    id: string
+    path: string
+  }[]
+  const targets: [string, string][] = [...features.map((f): [string, string] => [f.id, f.path]), ...Object.entries(extra)]
+  for (const [name, path] of targets) {
+    await page.goto(path)
+    await expect(page.locator('.ant-layout-content').first()).toBeVisible()
+    // 표·카드가 값을 받아 그려질 때까지 기다린다(돌고 있는 표시가 없어질 때까지)
+    await page.waitForLoadState('networkidle')
+    await expect(page.locator('.ant-spin-spinning')).toHaveCount(0)
+    // 표가 값을 받은 뒤 흐린 상태가 풀리고 메뉴가 펼쳐지는 움직임이 끝날 때까지 잠깐 둔다
+    await page.waitForTimeout(400)
+    await expect(page.locator('.ant-spin-spinning')).toHaveCount(0)
+    await page.screenshot({ path: join(OUT, `ux-${name}.png`), fullPage: true })
+  }
+  return targets.length
+}
+
 // 화면 열기: 제목이 보이고, 가상 데이터 환경이면 "가상 데이터" 안내가 보여야 한다.
 export async function open(page: Page, path: string, title: string, synthetic = true): Promise<void> {
   await page.goto(path)

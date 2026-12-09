@@ -6,6 +6,7 @@ import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { InboundCheck, InboundCheckLot, InboundDataQuality, InboundGradeGroup } from '../api/types'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const LOT_COLUMNS: TableColumnsType<InboundCheckLot> = [
   { title: '입고일', dataIndex: 'received_on' },
@@ -63,7 +64,7 @@ export function InboundDataQualityPage() {
         입고 데이터관리
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 화면의 LOT과 점검 결과는 가상 데이터 기준입니다." />
+        <SyntheticNote text="이 화면의 LOT과 점검 결과는 가상 데이터 기준입니다." />
       )}
       <Typography.Text type="secondary">
         [가정] 입고 LOT의 기록이 서로 맞는지 규칙 6개로 점검합니다. 이 화면은 확인할 LOT을 찾아 주기만 하고, 고치는 일은{' '}
