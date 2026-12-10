@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { ProcessAnalysis, ProcessHistory, ProcessStat } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
@@ -32,7 +33,21 @@ function span(seconds: number | null): string {
   return days > 0 ? `${days}일 ${hours % 24}시간` : `${hours}시간 ${Math.floor((seconds % 3600) / 60)}분`
 }
 
+interface NumberCandidate {
+  kind: string
+  number: string
+  label: string
+}
+const CANDIDATE_KIND: Partial<Record<string, string>> = {
+  order: '수주번호',
+  work_order: '작업지시번호',
+  product_lot: '제품 LOT',
+  shipment: '출하번호',
+  material_lot: '원자재 LOT',
+}
+
 export function ProcessHistoryPage() {
+  const [text, setText] = useState('')
   const [key, setKey] = useState('')
   const history = useQuery({
     queryKey: ['prc', 'history', key],
@@ -42,6 +57,13 @@ export function ProcessHistoryPage() {
   })
   const notFound = history.error instanceof ApiError && history.error.status === 404
   const data = history.data
+  // 번호 전체가 맞지 않으면 그 글자가 들어간 번호를 후보로 보여 주고 고르게 한다(두 글자부터)
+  const candidates = useQuery({
+    queryKey: ['prc', 'number-candidates', key],
+    queryFn: () => apiFetch<{ items: NumberCandidate[] }>('/prc/number-candidates', { query: { q: key } }),
+    enabled: notFound && key.length >= 2,
+  })
+  const found = candidates.data?.items ?? []
   return (
     <Flex vertical gap={12}>
       <Typography.Title level={4} style={{ margin: 0 }}>
@@ -49,18 +71,47 @@ export function ProcessHistoryPage() {
       </Typography.Title>
       <Input.Search
         allowClear
-        placeholder="수주번호·작업지시번호·제품 LOT·출하번호·원자재 LOT(정확히 일치)"
-        style={{ maxWidth: 520 }}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder="수주번호·작업지시번호·제품 LOT·출하번호·원자재 LOT(일부만 넣으면 후보에서 고릅니다)"
+        style={{ maxWidth: 560 }}
         onSearch={(value) => setKey(value.trim())}
       />
       {key === '' && <Empty description={`번호를 넣고 Enter를 누르세요. 원자재 LOT 번호를 넣으면 그 LOT을 쓴 ${word('production_order')}이 모두 나옵니다.`} />}
-      {notFound && <Alert type="warning" showIcon title="일치하는 번호가 없습니다(번호 전체를 정확히 넣어야 합니다)." />}
+      {notFound && (
+        <Card size="small" title={`"${key}"와 정확히 같은 번호는 없습니다. 이 글자가 들어간 번호 ${found.length}건`} aria-label="번호 후보">
+          {candidates.isError ? (
+            <Alert type="error" showIcon title={errorMessage(candidates.error)} />
+          ) : found.length === 0 ? (
+            <Typography.Text>{candidates.isFetching ? '찾는 중입니다.' : '일치하는 번호가 없습니다. 번호를 두 글자 이상 넣어 다시 찾아 주세요.'}</Typography.Text>
+          ) : (
+            <Table<NumberCandidate>
+              size="small"
+              rowKey={(row) => `${row.kind}|${row.number}`}
+              pagination={false}
+              dataSource={found}
+              onRow={(row) => ({
+                onClick: () => {
+                  setText(row.number)
+                  setKey(row.number)
+                },
+                style: { cursor: 'pointer' },
+              })}
+              columns={[
+                { title: '번호(눌러서 조회)', dataIndex: 'number' },
+                { title: '종류', key: 'kind', render: (_, row) => CANDIDATE_KIND[row.kind] ?? row.kind },
+                { title: '내용', dataIndex: 'label' },
+              ]}
+            />
+          )}
+        </Card>
+      )}
       {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
       {history.isFetching && <Spin />}
       {data && (
         <>
           {data.data_kind === 'synthetic' && (
-            <Alert type="warning" showIcon title="가상 데이터" description="이 공정 이력은 가상 데이터이며 실제 생산 실적이 아닙니다." />
+            <SyntheticNote text="이 공정 이력은 가상 데이터이며 실제 생산 실적이 아닙니다." />
           )}
           <Typography.Text>
             {MATCHED[data.matched_by]()}로 찾음 · {word('production_order')} {data.orders.length}건{data.truncated ? ' (50건까지만 표시)' : ''}
@@ -155,7 +206,7 @@ export function ProcessAnalysisPage() {
         공정데이터 분석
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 화면의 소요 시간은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
+        <SyntheticNote text="이 화면의 소요 시간은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
       )}
       <Flex gap={8} align="center" wrap>
         <Typography.Text>기간(공정 종료일)</Typography.Text>

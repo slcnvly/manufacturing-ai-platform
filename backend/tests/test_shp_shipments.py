@@ -85,6 +85,12 @@ def test_shp01_only_passed_orders_can_be_shipped(
     with override_settings(company=scenario_company()):
         options = client.get("/shp/shippable-orders").json()
         assert len(options) == 1 and len(options[0]["missing_inspections"]) == len(codes)
+        # 품명의 일부만 넣어도 찾는다. 맞는 것이 없으면 빈 목록이다
+        part = {"q": options[0]["product_name"][1:]}
+        assert [o["id"] for o in client.get("/shp/shippable-orders", params=part).json()] == [
+            order_id
+        ]
+        assert client.get("/shp/shippable-orders", params={"q": "없는-이름"}).json() == []
         refused = client.post(
             "/shp/shipments",
             json={"production_order_id": order_id, "shipped_at": shipped_at},
@@ -218,3 +224,16 @@ def test_shp01_generated_shipments_are_listed(make_client: MakeClient, test_engi
     assert {r["on_time"] for r in page["items"]} == {True, False}
     assert sum(r["claim_count"] for r in page["items"]) == sum(1 for o in shipped if o.claim_no)
     assert "price" not in str(page)  # 금액은 이 화면에 없다
+    # 출하 줄을 쓰지 않는 출하는 줄 수가 0이다
+    assert {r["line_count"] for r in page["items"]} == {0}
+
+
+def test_shp01_screen_columns_are_empty_without_company_setting(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """실패 경로: 프로필에 출하 칸 순서가 없는 회사는 빈 값을 받는다(화면은 기본 순서) (SHP-01)."""
+    company = scenario_company()
+    assert load_profile(company).shipment_columns == ()
+    with override_settings(company=company):
+        me = admin_client(make_client, test_engine).get("/auth/me").json()
+    assert me["shipment_columns"] == [] and me["shipment_line_columns"] == []

@@ -246,7 +246,7 @@ export function CodesPage() {
         <Alert
           type="info"
           showIcon
-          title="V0.5 범위: 수주가 참조하는 품목·거래처만 관리합니다. 공정·설비·창고 코드는 이후 작업입니다."
+          title="수주에 쓰는 품목과 거래처를 관리합니다. 공정·설비·창고 코드는 아직 이 화면에서 다루지 않습니다."
         />
         <Tabs
           items={[

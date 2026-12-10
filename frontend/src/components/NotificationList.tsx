@@ -37,24 +37,20 @@ export function NotificationList({ withAgent = false }: { withAgent?: boolean })
         <Flex vertical>
           <Typography.Text strong={!r.read}>{r.title}</Typography.Text>
           <Typography.Text type="secondary">{r.body}</Typography.Text>
+          {/* 단추는 글 아래에 둔다. 오른쪽 끝 열에 두면 글이 긴 줄에서 화면 밖으로 밀려 잘린다 */}
+          <Flex gap={12} wrap align="center">
+            {r.link_path && <Link to={r.link_path}>관련 화면</Link>}
+            {withAgent && <Link to={explainLink(r)}>Agent에게 설명 요청</Link>}
+            {!r.read && (
+              <Button size="small" loading={read.isPending && read.variables === r.id} onClick={() => read.mutate(r.id)}>
+                읽음
+              </Button>
+            )}
+          </Flex>
         </Flex>
       ),
     },
-    { title: '만든 시각', render: (_, r) => new Date(r.created_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) },
-    {
-      title: '',
-      render: (_, r) => (
-        <Flex gap={8} wrap>
-          {r.link_path && <Link to={r.link_path}>관련 화면</Link>}
-          {withAgent && <Link to={explainLink(r)}>Agent에게 설명 요청</Link>}
-          {!r.read && (
-            <Button size="small" loading={read.isPending && read.variables === r.id} onClick={() => read.mutate(r.id)}>
-              읽음
-            </Button>
-          )}
-        </Flex>
-      ),
-    },
+    { title: '만든 시각', width: 140, render: (_, r) => new Date(r.created_at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' }) },
   ]
   return (
     <Card

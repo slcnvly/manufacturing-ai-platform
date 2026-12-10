@@ -43,6 +43,7 @@ EXPECTED_TABLES = [
     "estimates",
     "generated_bom_lines",
     "generated_boms",
+    "inbound_plans",
     "inspections",
     "iot_rejected_messages",
     "items",

@@ -34,6 +34,11 @@ export interface Me {
   can_view_prices: boolean
   // 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
   closed_features: Partial<Record<string, string>>
+  // 출하 화면의 칸 순서와 머리글([칸, 머리글]). 비어 있으면 공통 기본 순서 / 출하 줄을 보이지 않음
+  shipment_columns: [string, string][]
+  shipment_line_columns: [string, string][]
+  // 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없으면 기능 목록의 이름
+  feature_labels: Partial<Record<string, string>>
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
@@ -1002,6 +1007,26 @@ export interface MaterialLotPage extends Page<MaterialLot> {
   price_visible: boolean
 }
 
+// 입고 예정(아직 들어오지 않은 것). 단가는 없다
+export interface InboundPlan {
+  id: number
+  plan_no: string
+  expected_on: string
+  supplier_id: number
+  supplier_name: string
+  material_grade: string
+  spec: string
+  weight_kg: string
+  remarks: string | null
+  data_source: DataKind
+}
+
+export interface InboundPlanList {
+  data_kind: DataKind
+  today: string
+  items: InboundPlan[]
+}
+
 // INB-02 원자재 이력조회 (backend/app/inb_lot_history.py)
 export interface LotHistory {
   data_kind: DataKind
@@ -1071,9 +1096,21 @@ export interface Shipment {
   // 납기 준수. 출하 전이거나 납기일이 없으면 null
   on_time: boolean | null
   claim_count: number
+  // 이 출하에 든 출하 줄(출하 서류의 줄) 수
+  line_count: number
   remarks: string | null
   data_source: DataKind
   created_at: string
+}
+
+// 출하 줄(출하 서류의 줄). GET /shp/shipments/{id}/lines
+export interface ShipmentLine {
+  line_no: number
+  name: string
+  spec_code: string | null
+  length_mm: string
+  quantity: string
+  bundle_no: string | null
 }
 
 export interface ShipmentPage extends Page<Shipment> {
@@ -1298,7 +1335,8 @@ export interface AgentScope {
   feature_id: string
   title: string
   description: string
-  tools: { name: string; description: string }[]
+  // label = 화면에 보이는 글. description은 모델이 읽는 글이라 화면에 쓰지 않는다
+  tools: { name: string; description: string; label: string }[]
   examples: string[]
   data_kind: DataKind
 }

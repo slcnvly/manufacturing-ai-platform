@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const MATCHED: Record<LotTrace['matched_by'], string> = {
   product_lot: '제품 LOT 번호',
@@ -60,6 +61,15 @@ export function LotTracePage() {
     queryFn: () => apiFetch<ShipmentPage>('/shp/shipments', { query: { q: keyword, page_size: 10 } }),
     enabled: keyword !== '' && key === '',
   })
+  const numbers = useQuery({
+    queryKey: ['prc', 'number-candidates', 'trace', keyword],
+    queryFn: () =>
+      apiFetch<{ items: { kind: string; number: string; label: string }[] }>('/prc/number-candidates', {
+        query: { q: keyword, material_lots: 'false' },
+      }),
+    enabled: keyword.length >= 2 && key === '',
+  })
+  const unshipped = (numbers.data?.items ?? []).filter((c) => c.kind === 'order' || c.kind === 'work_order')
   const trace = useQuery({
     queryKey: ['shp', 'lot-trace', key],
     queryFn: () => apiFetch<LotTrace>('/shp/lot-trace', { query: { q: key } }),
@@ -95,9 +105,22 @@ export function LotTracePage() {
           pagination={false}
           locale={{ emptyText: `일치하는 출하가 없습니다. 출하 전인 ${word('production_order')}은 아래 버튼으로 수주번호를 그대로 조회하세요.` }}
           footer={() => (
-            <Typography.Link onClick={() => setKey(keyword)}>
-              "{keyword}"을(를) 번호 그대로 조회(제품 LOT·출하번호·수주번호가 정확히 일치해야 함)
-            </Typography.Link>
+            <Flex vertical gap={4}>
+              {/* 출하 전인 건은 출하 목록에 없다. 수주번호·작업지시번호의 일부로 찾은 후보를 여기서 고른다 */}
+              {unshipped.length > 0 && (
+                <Flex gap={8} wrap align="center" aria-label="번호 후보">
+                  <Typography.Text type="secondary">이 글자가 들어간 수주·작업지시 번호:</Typography.Text>
+                  {unshipped.map((c) => (
+                    <Typography.Link key={`${c.kind}|${c.number}`} onClick={() => setKey(c.number)}>
+                      {c.number} ({c.label})
+                    </Typography.Link>
+                  ))}
+                </Flex>
+              )}
+              <Typography.Link onClick={() => setKey(keyword)}>
+                "{keyword}"을(를) 번호 그대로 조회(제품 LOT·출하번호·수주번호가 정확히 일치해야 함)
+              </Typography.Link>
+            </Flex>
           )}
           onRow={(row) => ({ onClick: () => setKey(row.product_lot_no), style: { cursor: 'pointer' } })}
           columns={[
@@ -115,12 +138,7 @@ export function LotTracePage() {
       {data && (
         <>
           {data.data_kind === 'synthetic' && (
-            <Alert
-              type="warning"
-              showIcon
-              title="가상 데이터"
-              description="이 추적 결과는 가상 데이터이며 실제 생산·출하 실적이 아닙니다."
-            />
+            <SyntheticNote text="이 추적 결과는 가상 데이터이며 실제 생산·출하 실적이 아닙니다." />
           )}
           <Card size="small" title={`출하와 ${word('production_order')} (${MATCHED[data.matched_by]}로 찾음)`}>
             <Descriptions size="small" column={{ xs: 1, md: 3 }}>

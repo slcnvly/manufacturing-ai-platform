@@ -51,6 +51,7 @@ PM 지시(2026-11-09): 원터치에 CAD 도면, 수주, BOM, 견적서 데이터
 | 기성 부품 블록 이름 | [part-blocks.md](part-blocks.md) | `원터치_데이터요청_부품블록.xlsx` | QTE-01, QTE-04 |
 | 도면 표 라벨 | [table-labels.md](table-labels.md) | `원터치_데이터요청_도면표라벨.xlsx` | QTE-01 |
 | 입고·원자재 LOT | [inbound.md](inbound.md) | `원터치_데이터요청_입고.xlsx` | INB-01·02·04·05 |
+| 입고 예정(발주한 자재가 들어올 날) — 아직 요청하지 않음, 가상 자료로 먼저 만듦 | [inbound-plans.md](inbound-plans.md) | `원터치_데이터요청_입고예정.xlsx` | INB-01 |
 | 출하 | [shipments.md](shipments.md) | `원터치_데이터요청_출하.xlsx` | SHP-01·02, DSH-04, PERF-04 |
 | 공정 실적(공정별 시작·종료 시각) | [process-results.md](process-results.md) | `원터치_데이터요청_공정실적.xlsx` | PRC-01, KPI-01 |
 | 검사 결과 | [inspections.md](inspections.md) | `원터치_데이터요청_검사결과.xlsx` | SHP-03, DSH-02, KPI-02 |

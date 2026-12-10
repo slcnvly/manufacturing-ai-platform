@@ -79,6 +79,18 @@ class GenLot:
 
 
 @dataclass
+class GenPlan:
+    """입고 예정 한 줄(발주한 자재가 들어오기로 한 날). 아직 들어오지 않은 것만 만든다."""
+
+    plan_no: str
+    expected_on: date
+    supplier_code: str
+    material_grade: str
+    spec: str
+    weight_kg: Decimal
+
+
+@dataclass
 class GenProcess:
     process_code: str
     started_at: datetime | None
@@ -141,6 +153,37 @@ class EtoData:
     partners: list[tuple[str, str, str]]
     lots: list[GenLot]
     orders: list[GenOrder]
+    plans: list[GenPlan] = field(default_factory=list)
+
+
+# 입고 예정을 만드는 날(기준일에서 며칠 뒤). 음수는 지났는데 아직 들어오지 않은 것. 0은 오늘.
+PLAN_DAY_OFFSETS = (-1, 0, 0, 0, 1, 2, 3)
+
+
+def generate_plans(scenario: Scenario, *, anchor: date, seed: int = SEED) -> list[GenPlan]:
+    """기준일 앞뒤의 입고 예정. 같은 (scenario, anchor, seed)이면 같은 결과.
+
+    번호에 날짜가 들어가므로 날이 바뀌어 다시 돌리면 그날의 예정이 더해진다. 수주·입고를 만드는
+    난수와는 따로 뽑는다(입고 예정을 더해도 있던 가상 자료의 값이 바뀌지 않는다).
+    """
+    rng = random.Random(seed + anchor.toordinal())  # noqa: S311 (가상 데이터, 보안 용도 아님)
+    plans: list[GenPlan] = []
+    counts: dict[date, int] = {}
+    for offset in PLAN_DAY_OFFSETS:
+        day = anchor + timedelta(days=offset)
+        counts[day] = counts.get(day, 0) + 1
+        grade, spec = rng.choice(scenario.materials)
+        plans.append(
+            GenPlan(
+                plan_no=f"{KEY_PREFIX}PO-{day:%y%m%d}-{counts[day]:02d}",
+                expected_on=day,
+                supplier_code=f"{KEY_PREFIX}S-{rng.randrange(1, 5):02d}",
+                material_grade=grade,
+                spec=spec,
+                weight_kg=Decimal(rng.randrange(120, 2400)),
+            )
+        )
+    return plans
 
 
 def _span(rng: random.Random, days: Decimal, low: float, high: float) -> timedelta:
@@ -327,7 +370,57 @@ def generate(
             order.work_order_confirmed_at = None  # 작업지시 확정 시각 누락
         if number % 31 == 9:
             order.order_confirmed_at = None  # 수주 확정 시각 누락
-    return EtoData(partners=partners, lots=lots, orders=orders)
+    return EtoData(
+        partners=partners,
+        lots=lots,
+        orders=orders,
+        plans=generate_plans(scenario, anchor=anchor, seed=seed),
+    )
+
+
+def load_plans(db: Session, data: EtoData, data_source: str) -> int:
+    """입고 예정을 넣고 넣은 줄 수를 돌려준다. 같은 번호가 이미 있으면 건너뛴다(덮어쓰지 않음)."""
+    from app.models import Customer, InboundPlan
+
+    names = {code: (name, kind) for code, name, kind in data.partners}
+    existing = set(
+        db.scalars(
+            select(InboundPlan.plan_no).where(
+                InboundPlan.plan_no.in_([p.plan_no for p in data.plans])
+            )
+        )
+    )
+    added = 0
+    for plan in data.plans:
+        if plan.plan_no in existing:
+            continue
+        supplier = db.scalars(
+            select(Customer).where(Customer.customer_code == plan.supplier_code)
+        ).one_or_none()
+        if supplier is None:
+            name, kind = names[plan.supplier_code]
+            supplier = Customer(
+                customer_code=plan.supplier_code,
+                customer_name=name,
+                partner_type=kind,
+                data_source=data_source,
+            )
+            db.add(supplier)
+            db.flush()
+        db.add(
+            InboundPlan(
+                plan_no=plan.plan_no,
+                expected_on=plan.expected_on,
+                supplier_id=supplier.id,
+                material_grade=plan.material_grade,
+                spec=plan.spec,
+                weight_kg=plan.weight_kg,
+                data_source=data_source,
+            )
+        )
+        added += 1
+    db.flush()
+    return added
 
 
 def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
@@ -482,6 +575,7 @@ def clear_generated(db: Session) -> dict[str, int]:
 
     from app.models import (
         Claim,
+        InboundPlan,
         Inspection,
         MaterialLot,
         MaterialUsage,
@@ -494,6 +588,7 @@ def clear_generated(db: Session) -> dict[str, int]:
     lots = select(MaterialLot.id).where(MaterialLot.lot_no.like(f"{KEY_PREFIX}RM-%"))
     shipments = select(Shipment.id).where(Shipment.production_order_id.in_(orders))
     steps = (
+        ("plans", delete(InboundPlan).where(InboundPlan.plan_no.like(f"{KEY_PREFIX}PO-%"))),
         ("claims", delete(Claim).where(Claim.shipment_id.in_(shipments))),
         ("shipments", delete(Shipment).where(Shipment.production_order_id.in_(orders))),
         (
@@ -562,6 +657,8 @@ def main() -> int:
         if args.replace:
             print({"removed": clear_generated(db)})
         print(load(db, data, settings.data_kind))
+        # 입고 예정은 날마다 더한다(수주가 이미 있어 위에서 건너뛴 날에도)
+        print({"plans": load_plans(db, data, settings.data_kind)})
     return 0
 
 

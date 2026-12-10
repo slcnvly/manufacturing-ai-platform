@@ -10,6 +10,7 @@ import type { WorkCondition, WorkConditionList, WorkConditionOutlier } from '../
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^\d+(\.\d{1,4})?$/
 const NEEDS_EQUIPMENT = ['job_seconds', 'job_count']
@@ -160,7 +161,7 @@ export function WorkConditionsPage() {
         작업조건관리
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 작업 조건과 실제 값은 가상 데이터입니다." />
+        <SyntheticNote text="이 환경의 작업 조건과 실제 값은 가상 데이터입니다." />
       )}
       <Typography.Text type="secondary">
         [가정] 조건마다 표준값과 "실제 값을 어디서 가져올지"를 정합니다. 차이(%) = (실제 − 표준) ÷ 표준. 차이가 기준 비율

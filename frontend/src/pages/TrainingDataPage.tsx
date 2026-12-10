@@ -6,6 +6,7 @@ import { Alert, Button, Card, Flex, Progress, Spin, Table, Tag, Tooltip, Typogra
 import type { TableColumnsType } from 'antd'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { TrainingData, TrainingExportRecord, TrainingKind } from '../api/types'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
@@ -112,7 +113,7 @@ export function TrainingDataPage() {
         AI학습 데이터관리
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 학습 데이터는 가상 데이터로 만든 것입니다. 실제 성능을 뜻하지 않습니다." />
+        <SyntheticNote text="이 환경의 학습 데이터는 가상 데이터로 만든 것입니다. 실제 성능을 뜻하지 않습니다." />
       )}
       <Typography.Text type="secondary">
         [가정] 사람이 확정하거나 고친 값이 쌓여 학습 데이터가 됩니다. 도면 값은 "객체 인식 결과 관리"에서 확정·수정한 칸, 견적·원가 짝은 실제 원가가

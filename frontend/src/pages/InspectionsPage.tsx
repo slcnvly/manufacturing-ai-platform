@@ -10,7 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type ResultFilter = 'all' | 'pass' | 'fail'
@@ -97,7 +97,6 @@ export function InspectionsPage() {
     { title: '결과', render: (_, r) => <ResultTag result={r.result} /> },
     { title: '검사자', render: (_, r) => r.inspector ?? '-' },
     { title: '내용', render: (_, r) => r.details ?? '-' },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
   ]
 
   return (
@@ -106,12 +105,7 @@ export function InspectionsPage() {
         검사결과관리
       </Typography.Title>
       {inspections.data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다."
-        />
+        <SyntheticNote text="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다." />
       )}
       {required.length > 0 && (
         <Typography.Text type="secondary">

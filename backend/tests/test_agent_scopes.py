@@ -51,6 +51,11 @@ def test_inb05_shp05_agt02_scope_info_and_examples_from_data(
         assert inbound["title"] == "입고 AI Agent" and inbound["data_kind"] == "synthetic"
         assert [t["name"] for t in inbound["tools"]] == list(SCOPES["INB-05"].tools)
         assert all(t["description"] for t in inbound["tools"])
+        # 화면에 보이는 글에는 도구의 영문 이름과 채우지 않은 낱말 자리가 없다
+        assert all(
+            t["label"] and t["name"] not in t["label"] and "{" not in t["label"]
+            for t in inbound["tools"]
+        )
         lot_no = scalar(
             test_engine,
             "SELECT l.lot_no FROM material_lots l JOIN material_usages u"

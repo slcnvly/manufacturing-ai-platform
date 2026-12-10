@@ -154,11 +154,41 @@ PROFILE = CompanyProfile(
     weight_quote_module="app.companies.onetouch.weight_quote",
     # 견적 작성 화면(값의 상태: 확실·추정·없음): 현장의 부재 목록에서 견적서를 만든다
     estimate_module="app.companies.onetouch.estimate",
+    # 받은 송장(인수증) 4건의 칸 순서와 말 그대로다(사용자 결정 2026-12-09): 위쪽에 날짜·납품처,
+    # 줄은 NO·품명·규격·길이·수량·비고. 출하번호·제품 LOT은 송장에 없는 시스템 번호라 뒤에 둔다.
+    shipment_columns=(
+        ("date", "날짜"),
+        ("to", "납품처"),
+        ("item", "품명"),
+        ("quantity", "수량"),
+        ("remarks", "비고"),
+        ("shipment_no", "출하번호"),
+        ("lot", "제품 LOT"),
+    ),
+    # [가정] 송장 줄의 비고 칸에는 다발 번호를 보인다(출하 줄에 비고가 따로 없다)
+    shipment_line_columns=(
+        ("line_no", "NO"),
+        ("name", "품명"),
+        ("spec", "규격"),
+        ("length", "길이"),
+        ("quantity", "수량"),
+        ("bundle", "비고"),
+    ),
     # 금액 예측 화면은 닫아 둔다(사용자 결정 2026-12-02). 견적 금액은 식으로 나온다.
     # [가정] 다시 정의할 방향: QTE-05 = 거래처·규격·시기별 kg당 단가 추천, QTE-06 = 단가 근거 설명.
     closed_features={
         "QTE-05": _CLOSED_PREDICTION,
         "QTE-06": _CLOSED_PREDICTION,
+    },
+    # 왼쪽 메뉴의 이름을 그 화면의 제목(이 회사가 쓰는 말)과 맞춘다 [가정, 사용자 지시 2026-12-09].
+    # 기능과 주소는 그대로다. QTE-04는 QTE-02와 같은 화면(부재 목록)이라 이름으로 구분한다.
+    feature_labels={
+        "QTE-01": "현장 · 현장 도면",
+        "QTE-02": "부재 목록 검토",
+        "QTE-03": "견적",
+        "QTE-04": "부재 목록(자재 목록)",
+        "HUB-01": "수주·자료 올리기",
+        "HUB-02": "수주 조회",
     },
     # 큰 현장 도면 [가정, 사용자 결정 2026-12-01]: 올리기 150MB, 변환 300초, 추출 600초·3GB.
     # 멈춘 작업으로 보는 시간은 변환 + 추출보다 길게 둔다.

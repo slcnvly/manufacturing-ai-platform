@@ -206,7 +206,7 @@ export function QteBomPage() {
       <Typography.Title level={4}>BOM자동생성</Typography.Title>
       <Flex vertical gap={16}>
         {select}
-        {fileId === null && <Alert type="info" showIcon title="도면을 고르세요. 객체 인식 결과 관리(QTE-02)에서 BOM 필수 Feature를 확정해야 만들 수 있습니다." />}
+        {fileId === null && <Alert type="info" showIcon title="도면을 고르세요. 도면에서 읽은 값을 먼저 확인(확정)해야 자재 목록을 만들 수 있습니다." />}
         {detail.data && !detail.data.bom_ready && (
           <Alert type="warning" showIcon title={`BOM 생성 전에 확정할 Feature: ${detail.data.missing_for_bom.join(', ') || '도면 처리 완료'}`} />
         )}
@@ -378,7 +378,7 @@ export function QteCostPage() {
       <Flex vertical gap={16}>
         {select}
         {bom.data && !pricesVisible && <Alert type="warning" showIcon title="단가·원가는 관리자·생산·견적 역할만 볼 수 있습니다." />}
-        {fileId === null && <Alert type="info" showIcon title="도면을 고르세요. BOM자동생성(QTE-04)에서 BOM을 먼저 만듭니다." />}
+        {fileId === null && <Alert type="info" showIcon title="도면을 고르세요. 자재 목록(BOM)을 먼저 만들어야 합니다." />}
         {bom.data === null && <Alert type="info" showIcon title="이 도면으로 만든 BOM이 없습니다. BOM자동생성에서 먼저 만드세요." />}
         {bom.isError && <Alert type="error" showIcon title={errorMessage(bom.error)} />}
         {quote.isError && <Alert type="error" showIcon title={errorMessage(quote.error)} />}

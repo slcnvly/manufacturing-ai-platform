@@ -260,6 +260,16 @@ class CompanyProfile:
     # 견적 구조 원가(cost_structure = "quote_structure")의 줄을 계산하는 회사 모듈 경로.
     # 줄의 구성과 이름은 회사마다 다르므로 회사 폴더에 둔다(app.qte_bom.structure_kit이 읽는다).
     cost_structure_module: str = ""
+    # 출하 화면 "오늘 나갈 것"의 칸 순서와 머리글: (칸, 머리글). 회사가 쓰는 출하 서류(송장 등)의
+    # 순서와 말을 따른다. 칸: date(출하 예정일), to(받는 곳), item(품명), quantity(수량),
+    # remarks(비고), shipment_no(출하번호), lot(제품 LOT). 비우면 공통 기본 순서다.
+    shipment_columns: tuple[tuple[str, str], ...] = ()
+    # 출하 줄(출하 서류의 줄) 표의 칸 순서와 머리글. 칸: line_no, name, spec, length, quantity,
+    # bundle. 비우면 출하 화면에 줄을 보여 주지 않는다.
+    shipment_line_columns: tuple[tuple[str, str], ...] = ()
+    # 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없는 기능은 기능 목록의
+    # 이름 그대로 나온다. 기능(45개)과 주소는 그대로이고 메뉴에 보이는 이름만 바뀐다.
+    feature_labels: Mapping[str, str] = field(default_factory=dict)
     # 이 회사만 쓰는 기능의 API 모듈 경로(각 모듈은 router를 내놓는다, app/company_api.py).
     # 다른 회사의 실행 환경에는 그 주소가 없다(404).
     api_modules: tuple[str, ...] = ()

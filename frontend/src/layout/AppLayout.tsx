@@ -33,7 +33,12 @@ export function AppLayout() {
     ...visibleGroups.map((group) => ({
       key: group.code,
       label: group.name,
-      children: group.features.map((f) => ({ key: f.path, label: f.name })),
+      // 메뉴에는 이 회사의 말로 보이고(회사 프로필), 마우스를 올리면 기능 목록의 이름이 나온다
+      children: group.features.map((f) => ({
+        key: f.path,
+        label: me.feature_labels[f.id] ?? f.name,
+        title: me.feature_labels[f.id] ? `${me.feature_labels[f.id]} (${f.name})` : f.name,
+      })),
     })),
   ]
   const openGroup = visibleGroups.find((g) => g.features.some((f) => f.path === location.pathname))

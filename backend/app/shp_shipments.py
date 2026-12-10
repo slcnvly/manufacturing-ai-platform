@@ -26,7 +26,7 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
-from app.models import Claim, Customer, ProductionOrder, Shipment
+from app.models import Claim, Customer, ProductionOrder, Shipment, ShipmentLine
 from app.numbering import next_day_number
 from app.permissions import require_action, require_permission
 from app.trace import inspection_gaps, local_date
@@ -99,6 +99,8 @@ class ShipmentOut(BaseModel):
     # 납기 준수(출하 완료일 ≤ 납기일). 출하 전이거나 납기일이 없으면 null
     on_time: bool | None
     claim_count: int
+    # 이 출하에 든 출하 줄(출하 서류의 줄) 수. 줄을 쓰지 않는 출하는 0
+    line_count: int
     remarks: str | None
     data_source: str
     created_at: datetime
@@ -142,6 +144,11 @@ def _query() -> Select[Any]:
         .group_by(Claim.shipment_id)
         .subquery()
     )
+    lines = (
+        select(ShipmentLine.shipment_id, func.count().label("line_count"))
+        .group_by(ShipmentLine.shipment_id)
+        .subquery()
+    )
     return (
         select(
             Shipment,
@@ -152,11 +159,13 @@ def _query() -> Select[Any]:
             ProductionOrder.data_source,
             Customer.customer_name,
             func.coalesce(claims.c.claim_count, 0).label("claim_count"),
+            func.coalesce(lines.c.line_count, 0).label("line_count"),
             (local_date(Shipment.shipped_at) <= ProductionOrder.due_date).label("on_time"),
         )
         .join(ProductionOrder, ProductionOrder.id == Shipment.production_order_id)
         .join(Customer, Customer.id == ProductionOrder.customer_id)
         .outerjoin(claims, claims.c.shipment_id == Shipment.id)
+        .outerjoin(lines, lines.c.shipment_id == Shipment.id)
     )
 
 
@@ -177,6 +186,7 @@ def _out(row: Any) -> ShipmentOut:
         shipped_at=shipment.shipped_at,
         on_time=row.on_time,
         claim_count=row.claim_count,
+        line_count=row.line_count,
         remarks=shipment.remarks,
         data_source=row.data_source,
         created_at=shipment.created_at,
@@ -292,8 +302,14 @@ def list_shippable_orders(
         statement = statement.where(ProductionOrder.id.not_in(select(Shipment.production_order_id)))
     if q and q.strip():
         like = f"%{q.strip()}%"
+        # 수주번호·작업지시번호·품명·고객사 이름의 일부로 찾는다
         statement = statement.where(
-            or_(ProductionOrder.order_no.ilike(like), Customer.customer_name.ilike(like))
+            or_(
+                ProductionOrder.order_no.ilike(like),
+                ProductionOrder.work_order_no.ilike(like),
+                ProductionOrder.product_name.ilike(like),
+                Customer.customer_name.ilike(like),
+            )
         )
     rows = db.execute(
         statement.order_by(ProductionOrder.order_no, ProductionOrder.work_order_seq).limit(

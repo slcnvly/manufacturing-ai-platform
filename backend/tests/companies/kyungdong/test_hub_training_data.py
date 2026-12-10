@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 from sqlalchemy import Engine
 
 from tests.companies.kyungdong.test_quote_flow import generate
-from tests.helpers import CSRF, audit_rows, execute
+from tests.helpers import CSRF, audit_rows, execute, holds_number
 from tests.order_helpers import admin_client, count, role_client
 from tests.trace_helpers import scalar
 
@@ -149,7 +149,7 @@ def test_hub05_quote_cost_pairs_need_actual_cost_and_price_permission(
     assert seen["ready_count"] == 2 and seen["exportable"] is False
     assert "금액 열람 권한" in seen["blocked_reason"]
     assert viewer.get(f"{URL}/quote_cost_pairs/export").status_code == 403
-    assert "800000" not in viewer.get(URL).text
+    assert not holds_number(viewer.get(URL).json(), "800000")
     assert count(test_engine, "training_exports") == 1
 
 

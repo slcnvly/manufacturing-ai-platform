@@ -10,6 +10,7 @@ import type { QualityStandard, QualityStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^-?\d+(\.\d{1,4})?$/
 
@@ -157,7 +158,7 @@ export function QualityStandardsPage() {
         품질기준 관리
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert type="warning" showIcon title="가상 데이터" description="이 환경의 품질기준은 가상 데이터이며 실제 검사 기준이 아닙니다." />
+        <SyntheticNote text="이 환경의 품질기준은 가상 데이터이며 실제 검사 기준이 아닙니다." />
       )}
       <Typography.Text type="secondary">
         [가정] 기준 1줄 = 검사 종류 × {word('product_model')} × 검사 항목. {word('product_model')}을 비우면 모든 제품에 공통인 기준입니다. 이 기준으로 검사 결과를 자동

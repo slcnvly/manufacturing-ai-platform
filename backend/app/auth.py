@@ -87,6 +87,12 @@ class MeResponse(BaseModel):
     can_view_prices: bool
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
     closed_features: dict[str, str]
+    # 출하 화면의 칸 순서와 머리글([칸, 머리글]의 목록, 회사 프로필). 비어 있으면 공통 기본 순서,
+    # 출하 줄 쪽이 비어 있으면 출하 줄을 보여 주지 않는다
+    shipment_columns: list[list[str]]
+    shipment_line_columns: list[list[str]]
+    # 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없는 기능은 기능 목록의 이름
+    feature_labels: dict[str, str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -114,6 +120,9 @@ def _me(user: User, settings: Settings) -> MeResponse:
         estimates=bool(profile.estimate_module),
         can_view_prices=can_view_prices(user.role),
         closed_features=dict(profile.closed_features),
+        shipment_columns=[list(pair) for pair in profile.shipment_columns],
+        shipment_line_columns=[list(pair) for pair in profile.shipment_line_columns],
+        feature_labels=dict(profile.feature_labels),
     )
 
 

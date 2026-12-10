@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import {
   FIXTURES,
   OUT,
+  auditShots,
   choose,
   confirmEstimate,
   dialog,
@@ -17,6 +18,7 @@ import {
   kst,
   makeWorkOrdersFromTodo,
   open,
+  receiveFromPlan,
   row,
   runContext,
   save,
@@ -65,7 +67,7 @@ test.describe('관리자', () => {
   test('01 입고관리 — 코일 입고 등록·수정·입력 거부', async ({ page, watch }) => {
     watch.allow(422)
     await open(page, '/inb-01', '입고관리')
-    await page.getByRole('button', { name: '입고 등록' }).click()
+    await page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' }).click()
     const form = dialog(page)
     await choose(page, form, '공급처', ctx.supplierName)
     await fill(form, '재질', 'SS400')
@@ -180,9 +182,14 @@ test.describe('관리자', () => {
       await expect(page.getByText('견적이 식으로 계산되어 금액 예측을 쓰지 않습니다.')).toBeVisible()
     }
     await page.getByRole('menuitem', { name: '수주견적AI관리' }).click()
-    await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toBeVisible()
+    // 메뉴 이름은 이 회사의 말(화면 제목과 같다). 기능 목록의 이름은 마우스를 올리면 보인다
+    await expect(page.getByRole('menuitem', { name: '견적', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '현장 · 현장 도면' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '부재 목록 검토' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'ML분석' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: '영향요인분석' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: '견적 금액 예측' })).toHaveCount(0)
   })
 
   // 09~11은 이어진 흐름이다(scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름의 현장: 도면 2장, 초안 6줄).
@@ -329,6 +336,46 @@ test.describe('관리자', () => {
 test.describe('관리자 — 견적 작성', () => {
   test.use({ storageState: stateOf('admin') })
 
+  test('11a 출하관리 — 칸 순서와 말은 받은 송장과 같다(날짜·납품처, 줄은 NO·품명·규격·길이·수량·비고) (SHP-01)', async ({ page }) => {
+    // 앞의 11에서 만든 현장 작업지시로 오늘 나갈 출하와 출하 줄 두 개를 API로 넣는다(출하 줄을 넣는 화면은 없다)
+    const sites = (await (await page.request.get('/api/qte/sites')).json()) as { items: { name: string; site_no: string }[] }
+    const siteNo = sites.items.find((s) => s.name === SEED_SITE)?.site_no ?? ''
+    expect(siteNo).not.toBe('')
+    const options = (await (await page.request.get(`/api/shp/shippable-orders?q=${encodeURIComponent(siteNo)}`)).json()) as { id: number }[]
+    expect(options.length).toBeGreaterThan(0)
+    const headers = { 'X-CSRF-Protection': '1' }
+    const made = await page.request.post('/api/shp/shipments', {
+      headers,
+      data: { production_order_id: options[0].id, planned_ship_date: kst(0, false), quantity: '14', remarks: '1차 출하' },
+    })
+    expect(made.status()).toBe(201)
+    const shipment = (await made.json()) as { id: number; shipment_no: string }
+    const lines = await page.request.put(`/api/shp/shipments/${shipment.id}/lines`, {
+      headers,
+      data: {
+        lines: [
+          { name: '가상 포스트 1', length_mm: '2400', quantity: '8', bundle_no: '가상 다발 1' },
+          { name: '가상 거더 1', length_mm: '4900', quantity: '6' },
+        ],
+      },
+    })
+    expect(lines.status()).toBe(200)
+    await open(page, '/shp-01', '출하관리')
+    const today = page.getByLabel('오늘 나갈 것', { exact: true })
+    const line = today.locator('tr.ant-table-row').filter({ hasText: shipment.shipment_no })
+    await expect(line).toContainText('1차 출하')
+    // 머리글의 순서(펼침 단추 칸처럼 글자가 없는 칸은 뺀다)
+    const titles = async (scope: typeof today) => (await scope.locator('thead').first().locator('th').allTextContents()).map((t) => t.trim()).filter(Boolean)
+    expect(await titles(today)).toEqual(['날짜', '납품처', '품명', '수량', '비고', '출하번호', '제품 LOT', '처리'])
+    await line.locator('.ant-table-row-expand-icon').click()
+    const detail = page.getByLabel(`출하 줄 ${shipment.shipment_no}`).first()
+    await expect(detail.locator('tr.ant-table-row').first()).toBeVisible()
+    expect(await titles(detail)).toEqual(['NO', '품명', '규격', '길이', '수량', '비고'])
+    await expect(detail.locator('tr.ant-table-row').first()).toContainText('가상 포스트 1')
+    await expect(detail.locator('tr.ant-table-row').first()).toContainText('가상 다발 1')
+    await page.screenshot({ path: join(OUT, '11a-invoice.png'), fullPage: true })
+  })
+
   test('11b 견적 작성 — 추정·없음 표시, 값 넣기, 추정 한꺼번에 확인, 확정, 새 판', async ({ page }) => {
     // 가상 현장의 부재 목록에서 시작한다
     await estimateFlow(page, SEED_SITE, '11b')
@@ -391,6 +438,8 @@ test.describe('영업·견적 역할', () => {
   test.use({ storageState: stateOf('estimator') })
 
   test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+    // 부재 100줄짜리 현장이라 없는 값을 하나씩 넣는 데 오래 걸린다(느린 날 3분을 넘겨 중간에 끊겼다)
+    test.setTimeout(420_000)
     await confirmEstimate(page, LARGE_SITE, CASE_TITLE, '11d')
     // 견적 담당은 금액을 본다
     await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
@@ -494,11 +543,16 @@ test.describe('입고·출하 역할', () => {
     await page.screenshot({ path: join(OUT, '18.png'), fullPage: true })
   })
 
+  test('18b 오늘 들어올 것 — 입고 예정의 줄에서 입고를 등록하면 줄이 빠진다 (INB-01)', async ({ page }) => {
+    await homeScreen(page, 'home-logistics', ['오늘 들어올 것', '오늘 입고', '오늘 나갈 것'])
+    await receiveFromPlan(page, '18b')
+  })
+
   test('19 역할 확인(입고·출하) — 단가는 없고 작업지시 등록 단추도 없다', async ({ page }) => {
     await open(page, '/inb-01', '입고관리')
     await expect(page.getByText('단가는 권한이 있는 역할에만 보입니다.')).toBeVisible()
     await expect(page.getByRole('columnheader', { name: /단가/ })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '입고 등록' }).first()).toBeVisible()
+    await expect(page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' })).toBeVisible()
     await page.goto('/prc-01')
     await expect(page.getByRole('heading', { name: '공정실적관리' })).toBeVisible()
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
@@ -581,5 +635,14 @@ test.describe('조회 역할', () => {
     await expect(page.getByText('단가 출처')).toHaveCount(0)
     await expect(page.getByText('협의 단가')).toHaveCount(0)
     await expect(page.getByText('새 견적 만들기')).toHaveCount(0)
+  })
+})
+
+test.describe('관리자(마무리)', () => {
+  test.use({ storageState: stateOf('admin') })
+
+  test('50 점검 그림 — 기능 45개의 화면을 메뉴 순서대로 한 장씩 남긴다(점검표 45줄과 대조)', async ({ page }) => {
+    test.setTimeout(300_000)
+    expect(await auditShots(page, { 'QTE-03-rule': '/qte-03?view=rule' })).toBe(46)
   })
 })

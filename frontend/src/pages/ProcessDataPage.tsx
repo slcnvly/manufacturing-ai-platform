@@ -64,8 +64,8 @@ function sampleColumns(samples: ProcessSample[]): TableColumnsType<ProcessSample
 const REJECTED_COLUMNS: TableColumnsType<RejectedMessage> = [
   { title: '받은 시각', dataIndex: 'received_at', render: (value: string) => formatTime(value) },
   { title: '사유', dataIndex: 'reason_label' },
-  { title: '주제', dataIndex: 'topic' },
-  { title: '크기(바이트)', dataIndex: 'payload_bytes', align: 'right' },
+  { title: '보낸 경로', dataIndex: 'topic' },
+  { title: '자료 크기', dataIndex: 'payload_bytes', align: 'right' },
 ]
 
 export function ProcessDataPage() {

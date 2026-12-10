@@ -6,6 +6,7 @@ import { Alert, App, Button, Flex, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { ExportInfo, ExportList } from '../api/types'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
@@ -63,12 +64,7 @@ export function DataDownloadPage() {
         데이터 다운로드
       </Typography.Title>
       {data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="내려받는 파일은 가상 데이터입니다. 파일의 '안내' 시트와 '출처' 열에도 표시됩니다."
-        />
+        <SyntheticNote text="내려받는 파일은 가상 데이터입니다. 파일의 '안내' 시트와 '출처' 열에도 표시됩니다." />
       )}
       <Typography.Text type="secondary">
         화면에서 조회하는 자료 전체를 엑셀로 내려받습니다(화면의 검색 조건은 적용되지 않습니다). 금액 열은 단가·금액 열람 권한이 있는 역할의 파일에만

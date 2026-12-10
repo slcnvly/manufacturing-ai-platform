@@ -37,6 +37,7 @@ DOC_FILES = {
     "table_labels": "table-labels.md",
     "inventory": "inventory.md",
     "inbound": "inbound.md",
+    "inbound_plans": "inbound-plans.md",
     "shipments": "shipments.md",
     "inspections": "inspections.md",
     "claims": "claims.md",

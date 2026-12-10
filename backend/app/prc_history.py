@@ -2,7 +2,8 @@
 
 번호 하나로 제작 건의 공정 진행 이력을 찾는다: 수주번호·작업지시번호(제작 건 1건),
 제품 LOT·출하번호(그 출하의 제작 건 1건), 원자재 LOT 번호(그 LOT을 쓴 제작 건 여러 건).
-번호는 정확히 일치해야 한다. 공정 줄은 공정실적관리(PRC-01)와 같은 모양이고, 앞 공정이 끝난 뒤
+번호는 정확히 일치해야 한다(일부만 알면 /prc/number-candidates로 후보를 고른다).
+공정 줄은 공정실적관리(PRC-01)와 같은 모양이고, 앞 공정이 끝난 뒤
 이 공정을 시작할 때까지의 대기 시간을 더한다(두 시각이 모두 있을 때만, 없으면 null).
 권한: PRC 읽기. 금액은 다루지 않는다.
 """
@@ -33,6 +34,7 @@ NOT_FOUND_DETAIL = (
     "수주번호·작업지시번호·제품 LOT·출하번호·원자재 LOT 가운데 일치하는 것이 없습니다."
 )
 MAX_ORDERS = 50
+CANDIDATES_PER_KIND = 5
 
 
 class HistoryProcess(ProcessOut):
@@ -95,6 +97,80 @@ def _find(db: Session, key: str) -> tuple[str, list[ProductionOrder]]:
         .order_by(ProductionOrder.order_no)
     ).all()
     return "material_lot", list(orders)
+
+
+class NumberCandidate(BaseModel):
+    # order(수주번호) / work_order(작업지시번호) / product_lot(제품 LOT) / shipment(출하번호) /
+    # material_lot(원자재 LOT)
+    kind: str
+    number: str
+    # 그 번호가 무엇의 번호인지 알아보게 하는 짧은 글(품명·고객사 또는 재질·규격)
+    label: str
+
+
+class NumberCandidates(BaseModel):
+    items: list[NumberCandidate]
+
+
+@router.get("/number-candidates")
+def list_number_candidates(
+    _: Reader,
+    db: Db,
+    settings: AppSettings,
+    q: Annotated[str, Query(min_length=2, max_length=50)],
+    material_lots: bool = True,
+) -> NumberCandidates:
+    """번호의 일부로 후보를 찾는다(PRC-04 공정이력조회, SHP-02 LOT추적관리).
+
+    번호 전체를 기억하지 못해도 고를 수 있게, 일부가 들어간 번호를 종류마다 최대 5개씩 준다.
+    material_lots=false면 원자재 LOT은 뺀다(LOT추적관리는 원자재 LOT으로 찾지 않는다).
+    """
+    like = f"%{q.strip()}%"
+    kind = settings.data_kind
+    items: list[NumberCandidate] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(name: str, number: str | None, label: str) -> None:
+        if number and (name, number) not in seen:
+            seen.add((name, number))
+            items.append(NumberCandidate(kind=name, number=number, label=label))
+
+    for name, column in (
+        ("order", ProductionOrder.order_no),
+        ("work_order", ProductionOrder.work_order_no),
+    ):
+        rows = db.execute(
+            select(column, ProductionOrder.product_name)
+            .where(column.ilike(like), ProductionOrder.data_source == kind)
+            .distinct()
+            .order_by(column)
+            .limit(CANDIDATES_PER_KIND)
+        ).all()
+        for number, product_name in rows:
+            add(name, number, product_name)
+    for name, column in (
+        ("product_lot", Shipment.product_lot_no),
+        ("shipment", Shipment.shipment_no),
+    ):
+        rows = db.execute(
+            select(column, ProductionOrder.product_name)
+            .join(ProductionOrder, ProductionOrder.id == Shipment.production_order_id)
+            .where(column.ilike(like), ProductionOrder.data_source == kind)
+            .order_by(column)
+            .limit(CANDIDATES_PER_KIND)
+        ).all()
+        for number, product_name in rows:
+            add(name, number, product_name)
+    if material_lots:
+        lots = db.execute(
+            select(MaterialLot.lot_no, MaterialLot.material_grade, MaterialLot.spec)
+            .where(MaterialLot.lot_no.ilike(like), MaterialLot.data_source == kind)
+            .order_by(MaterialLot.lot_no)
+            .limit(CANDIDATES_PER_KIND)
+        ).all()
+        for lot_no, grade, spec in lots:
+            add("material_lot", lot_no, f"{grade} {spec}")
+    return NumberCandidates(items=items)
 
 
 @router.get("/history")

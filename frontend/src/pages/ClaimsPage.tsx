@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
+import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'open' | 'closed'
@@ -112,7 +112,6 @@ export function ClaimsPage() {
     { title: '내용', dataIndex: 'description' },
     { title: '원인 공정', render: (_, r) => r.cause_process_name ?? '미정' },
     { title: '상태', render: (_, r) => (r.status === 'open' ? <Tag color="red">처리 중</Tag> : <Tag>종결</Tag>) },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {
@@ -144,12 +143,7 @@ export function ClaimsPage() {
         클레임분석
       </Typography.Title>
       {claims.data?.data_kind === 'synthetic' && (
-        <Alert
-          type="warning"
-          showIcon
-          title="가상 데이터"
-          description="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다."
-        />
+        <SyntheticNote text="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다." />
       )}
       {analysis.isError && <Alert type="error" showIcon title={errorMessage(analysis.error)} />}
       {stats && (

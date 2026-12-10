@@ -52,7 +52,8 @@ def test_home_sections_follow_role(make_client: MakeClient, test_engine: Engine)
 
     logistics = role_client(make_client, test_engine, "logi1", "logistics")
     seen = _sections(logistics)
-    assert list(seen) == ["received_today", "ship_today"]
+    assert list(seen) == ["arriving_today", "received_today", "ship_today"]
+    assert seen["arriving_today"]["rows"] == [] and seen["arriving_today"]["empty"]
     assert seen["received_today"]["button_label"] == "입고 등록"
     viewer = role_client(make_client, test_engine, "view1", "viewer")
     seen = _sections(viewer)
