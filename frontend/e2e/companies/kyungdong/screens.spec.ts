@@ -90,6 +90,9 @@ test.describe('관리자', () => {
   test('02 원자재 이력조회 — LOT 검색과 영향 범위', async ({ page }) => {
     await page.goto('/inb-02')
     await expect(page.getByRole('heading', { name: '원자재 이력조회' })).toBeVisible()
+    // 찾기 전에도 빈 화면이 아니다: 최근 입고한 LOT이 보인다
+    await expect(page.getByText('최근 입고한 원자재 LOT')).toBeVisible()
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     await search(page, ctx.materialLotNo)
     await row(page, ctx.materialLotNo).click()
     await expect(page.getByText('가상 데이터').first()).toBeVisible()
@@ -274,7 +277,7 @@ test.describe('관리자', () => {
   })
 
   test('39 의사결정 지원 — 납기 위험 건과 근거', async ({ page }) => {
-    await open(page, '/agt-03', '의사결정 지원 — 납기 위험')
+    await open(page, '/agt-03', '의사결정 지원')
     await expect(page.getByText('납기 지남').first()).toBeVisible()
     const first = page.locator('tr.ant-table-row').first()
     await expect(first).toBeVisible()
@@ -305,7 +308,7 @@ test.describe('관리자', () => {
   })
 
   test('41 AI학습 데이터관리 — 종류별 현황과 내보내기(버전 기록)', async ({ page }) => {
-    await open(page, '/hub-05', 'AI학습 데이터관리')
+    await open(page, '/hub-05', '학습용 자료 내보내기')
     for (const name of ['사람이 확정한 도면 값', '견적과 실제 원가의 짝', '도면 확인표 정답']) {
       await expect(row(page, name).first()).toBeVisible()
     }
@@ -323,14 +326,14 @@ test.describe('관리자', () => {
   })
 
   test('42 ML분석·영향요인분석 — 가상 학습 표시, 검증 지표, 도면별 예측과 기여 입력', async ({ page }) => {
-    await open(page, '/qte-05', 'ML분석 — 원가 예측')
+    await open(page, '/qte-05', '견적 금액 예측')
     await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
     await expect(page.getByText('평균 오차율(검증)')).toBeVisible()
     await expect(page.getByText('±5% 안에 든 비율(검증)')).toBeVisible()
     const predicted = row(page, `VQD-${YEAR}-0001`).first()
     await expect(predicted).toBeVisible()
     await expect(predicted).toContainText('원')
-    await open(page, '/qte-06', '영향요인분석')
+    await open(page, '/qte-06', '금액에 영향을 준 항목')
     await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
     const importance = page.locator('.ant-card').filter({ hasText: '입력별 비중(모델 전체)' }).first()
     await expect(importance.locator('tr.ant-table-row').first()).toContainText('%')
@@ -340,8 +343,10 @@ test.describe('관리자', () => {
   })
 
   test('06 생산성 KPI 조회 — 기준·목표·현재값과 빠진 건수', async ({ page }) => {
-    await open(page, '/kpi-01', '생산성 KPI 조회 — 리드타임')
-    for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율 [가정]']) {
+    await open(page, '/kpi-01', '생산성 KPI 조회')
+    // [가정] 표시는 화면에 늘 보이지 않고 도움말(물음표) 안에 있다
+    await expect(page.locator('.ant-layout-content').getByText('[가정]')).toHaveCount(0)
+    for (const name of ['제조 리드타임', '수주출하 리드타임', '납기 준수율']) {
       await expect(page.locator('.ant-card').filter({ hasText: name }).first()).toBeVisible()
     }
     const card = page.locator('.ant-card').filter({ hasText: '현재값(평균)' }).first()
@@ -356,6 +361,9 @@ test.describe('관리자', () => {
     watch.allow(404)
     await page.goto('/shp-02')
     await expect(page.getByRole('heading', { name: 'LOT추적관리' })).toBeVisible()
+    // 찾기 전에도 빈 화면이 아니다: 최근 출하가 보인다
+    await expect(page.getByText('최근 출하(눌러서 추적)')).toBeVisible()
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     await search(page, ctx.shipped.productLotNo)
     await row(page, ctx.shipped.productLotNo).click()
     await expect(page.getByText('제품 LOT 번호로 찾음')).toBeVisible()
@@ -399,7 +407,7 @@ test.describe('관리자', () => {
 
   test('12 출하현황 분석 — 납기 준수와 미출하 건', async ({ page }) => {
     await open(page, '/dsh-04', '출하현황 분석')
-    await expect(page.getByText('납기 준수율 [가정]')).toBeVisible()
+    await expect(page.getByText('납기 준수율').first()).toBeVisible()
     await expect(page.getByText(/아직 출하하지 않은 제작 건 \d+건/)).toBeVisible()
     await expect(page.getByText('납기 7일 이내')).toBeVisible()
     await expect(page.getByText('월별 출하(출하 완료일 기준)')).toBeVisible()
@@ -458,6 +466,8 @@ test.describe('관리자', () => {
     watch.allow(404)
     await page.goto('/prc-04')
     await expect(page.getByRole('heading', { name: '공정이력조회' })).toBeVisible()
+    // 찾기 전에도 빈 화면이 아니다: 최근 건이 보인다
+    await expect(page.getByLabel('최근 건').locator('tr.ant-table-row').first()).toBeVisible()
     await search(page, ctx.shipped.orderNo)
     await expect(page.getByText('수주번호로 찾음 · 제작 건 1건')).toBeVisible()
     const card = page.locator('.ant-card').filter({ hasText: ctx.shipped.orderNo }).first()
@@ -534,7 +544,7 @@ test.describe('관리자', () => {
     await expect(detail).toContainText('완료')
 
     // 견적 이력: 가져온 견적에 도면·최종·수주·실제 원가가 붙어 있다
-    await open(page, '/qte-05', 'ML분석 — 원가 예측')
+    await open(page, '/qte-05', '견적 금액 예측')
     await page.getByRole('tab', { name: '견적 이력' }).click()
     const first = row(page, 'VQ-R-01').first()
     await expect(first).toContainText('최종')
@@ -742,11 +752,12 @@ test.describe('관리자', () => {
     await expect(page.locator('.ant-tag').filter({ hasText: /^확정$/ }).first()).toBeVisible()
     await expect(page.getByText(FLOW.drawingNo).first()).toBeVisible()
     await page.goto(`/qte-04?file=${fileId}`)
-    await expect(page.getByRole('heading', { name: 'BOM자동생성' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '자재 목록(BOM) 만들기' })).toBeVisible()
     await expect(page.getByText(/BOM #\d+ · /).first()).toBeVisible()
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     await page.goto(`/qte-03?file=${fileId}`)
-    await expect(page.getByRole('heading', { name: '견적자동산출(규칙 원가)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '견적서 작성' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: '규칙 원가·기준' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText(/규칙 원가 · 단가 기준일/).first()).toBeVisible()
     await expect(page.getByText('가상 데이터: 가상 단가·임률로 계산한 원가입니다.').first()).toBeVisible()
     // 견적 구조(QTE-03): 운반·설치, 일반관리비·기업이윤 줄과 견적별 입력. 값을 바꿔 다시 계산한다
@@ -812,7 +823,8 @@ test.describe('관리자', () => {
     await expect(header.getByRole('link', { name: '도면 보기' })).toBeVisible()
     await header.getByRole('link', { name: '견적 원가 보기' }).click()
     await expect(page).toHaveURL(/\/qte-03\?file=\d+/)
-    await expect(page.getByRole('heading', { name: '견적자동산출(규칙 원가)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '견적서 작성' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: '규칙 원가·기준' })).toHaveAttribute('aria-selected', 'true')
     await page.goto('/prc-04')
     await search(page, FLOW.orderNo)
     const card = page.locator('.ant-card').filter({ hasText: FLOW.orderNo }).first()
@@ -821,7 +833,14 @@ test.describe('관리자', () => {
   })
 
   test('46 첫 화면(관리자) — 역할의 할 일 묶음과 지금 처리할 것', async ({ page }) => {
-    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '납기 지남', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    // 한 건은 한 묶음에만 나온다: 납기 지남·납기 임박·진행 중의 줄(번호)이 겹치지 않는다
+    const shown: string[] = []
+    for (const label of ['납기 지남', '진행 중']) {
+      shown.push(...(await page.getByLabel(label, { exact: true }).locator('.ant-typography').allInnerTexts()).filter((t) => /^V?SO-|^[A-Z]+-\d/.test(t)))
+    }
+    shown.push(...(await page.locator('[aria-label^="납기 임박"] .ant-typography').allInnerTexts()).filter((t) => /^V?SO-|^[A-Z]+-\d/.test(t)))
+    expect(new Set(shown).size).toBe(shown.length)
     // 확인 필요한 견적의 줄에서 바로 그 견적으로 간다
     await page.getByLabel('확인 필요한 견적', { exact: true }).getByRole('button', { name: '확인하기' }).first().click()
     await expect(page).toHaveURL(/\/qte-03\?estimate=\d+/)
@@ -844,6 +863,16 @@ test.describe('영업·견적 역할', () => {
     await confirmEstimate(page, `${FLOW.drawingNo}_vessel.dxf`, CASE_TITLE, '29c', true)
     // 견적 담당은 금액을 본다
     await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
+  })
+
+  test('46b 첫 화면(영업·견적) — 견적 묶음만, 작업지시·실적·출하 단추와 처리할 것 표가 없다 (HUB-02)', async ({ page }) => {
+    await homeScreen(page, 'home-estimator', ['확인 필요한 견적', '최근 확정'], false)
+    for (const section of ['만들 작업지시', '진행 중', '오늘 들어올 것', '오늘 나갈 것']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    for (const name of ['작업지시 만들기', '공정 실적 넣기', '입고 등록', '출하 처리']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
   })
 
   test('21c 역할 확인(영업·견적) — 단가는 보이고, 입고·출하·검사·제작 건 등록 단추는 없다', async ({ page }) => {
@@ -875,7 +904,11 @@ test.describe('입고·출하 역할(검사 전)', () => {
   test('03 출하관리 — 검사 미합격 건은 출하 완료 거부, 예정 등록은 된다', async ({ page, watch }) => {
     watch.allow(409)
     await open(page, '/shp-01', '출하관리')
+    // 출하 조건 설명은 도움말 단추 뒤에 있다
+    await page.locator('.ant-layout-content').getByRole('button', { name: '도움말' }).first().click()
     await expect(page.getByText('[가정] 출하 완료는')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('heading', { name: '출하관리' }).click()
     await page.getByRole('button', { name: '출하 등록' }).click()
     await choose(page, dialog(page), '제작 건(수주번호)', ctx.open.orderNo)
     await setDate(dialog(page), '출하 완료 시각', kst(0.1))
@@ -944,7 +977,12 @@ test.describe('생산·품질 역할', () => {
   })
 
   test('47 첫 화면(생산) — 만들 작업지시의 줄에서 그 건의 서류로 간다', async ({ page }) => {
-    await homeScreen(page, 'home-production', ['만들 작업지시', '진행 중'])
+    await homeScreen(page, 'home-production', ['만들 작업지시', '납기 지남', '진행 중'])
+    // 생산 담당의 첫 화면: 입고·출하·견적 묶음이 없고, 처리할 것에 출하 대기 단계가 없다
+    for (const section of ['오늘 들어올 것', '오늘 나갈 것', '확인 필요한 견적']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    await expect(page.locator('.ant-layout-content').getByRole('button', { name: '출하 등록·완료', exact: true })).toHaveCount(0)
     await page.getByLabel('만들 작업지시', { exact: true }).getByRole('button', { name: '작업지시 만들기' }).first().click()
     await expect(page).toHaveURL(/\/prc-01\?todo=\d+/)
     await expect(page.locator('.ant-drawer').getByLabel('이어진 서류')).toBeVisible()
@@ -994,6 +1032,14 @@ test.describe('입고·출하 역할', () => {
 
   test('48 첫 화면(입고·출하) — 오늘 입고에서 입고 등록 창까지, 출하는 오늘 나갈 것이 먼저', async ({ page }) => {
     await homeScreen(page, 'home-logistics', ['오늘 들어올 것', '오늘 입고', '오늘 나갈 것'])
+    // 입고·출하 담당의 첫 화면: 작업지시·실적·견적 묶음과 그 단추가 없다. 처리할 것은 출하 대기만
+    for (const section of ['만들 작업지시', '진행 중', '확인 필요한 견적']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    for (const name of ['작업지시 만들기', '공정 실적 넣기']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
+    await expect(page.getByLabel('지금 처리할 것', { exact: true }).getByText(/작업지시 만들기 전|생산 시작 전|생산 중/)).toHaveCount(0)
     await page.getByLabel('오늘 입고', { exact: true }).getByRole('button', { name: '입고 등록' }).click()
     await expect(page).toHaveURL(/\/inb-01\?new=1/)
     await expect(dialog(page)).toBeVisible()
@@ -1013,7 +1059,7 @@ test.describe('입고·출하 역할', () => {
   test('09 클레임분석 — 등록·수정과 집계, 출하 전 LOT 거부', async ({ page, watch }) => {
     watch.allow(409, 422)
     await open(page, '/shp-04', '클레임분석')
-    await expect(page.getByText('클레임률 [가정]')).toBeVisible()
+    await expect(page.getByText('클레임률').first()).toBeVisible()
     for (const title of ['유형별', '원인 공정별', '고객사별', '접수 월별']) {
       await expect(page.locator('.ant-card').filter({ hasText: title }).first()).toBeVisible()
     }
@@ -1111,9 +1157,17 @@ test.describe('조회 역할', () => {
   test.use({ storageState: stateOf('viewer') })
 
   test('49 첫 화면(조회) — 진행 중과 오늘 나갈 것만, 처리 단추는 "보기"', async ({ page }) => {
-    await homeScreen(page, 'home-viewer', ['진행 중', '오늘 나갈 것'])
+    await homeScreen(page, 'home-viewer', ['납기 지남', '진행 중', '오늘 나갈 것'])
     await expect(page.getByLabel('확인 필요한 견적', { exact: true })).toHaveCount(0)
     await expect(page.getByLabel('만들 작업지시', { exact: true })).toHaveCount(0)
+    // 조회는 읽기만: 처리할 것 목록에 다음 할 일은 글로만 있고 단추가 없다
+    const board = page.getByLabel('지금 처리할 것', { exact: true })
+    await expect(board.locator('tr.ant-table-row').first()).toBeVisible()
+    for (const name of ['작업지시 만들기', '공정 실적 넣기', '출하 등록·완료']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
+    // 납기가 지난 건은 "납기 임박"에 없다
+    await expect(page.locator('[aria-label^="납기 임박"]')).not.toContainText('지남')
   })
 
   test('21b 역할 확인(조회) — 등록·수정·설정 버튼이 없다', async ({ page }) => {
@@ -1146,6 +1200,9 @@ test.describe('관리자(마무리)', () => {
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     const body = page.locator('.ant-table-tbody').first()
     await expect(body).toContainText(/입고 등록|입고 수정|출하 등록|출하 수정|검사 결과 등록|클레임 등록|클레임 수정|공정 실적 저장|제작 건 등록|작업지시 확정|KPI 기준·목표 설정|데이터 다운로드/)
+    // 동작과 대상은 우리말 이름으로 보인다(영문 코드가 표에 그대로 나오지 않는다)
+    const cells = await body.locator('td').allInnerTexts()
+    expect(cells.filter((text) => /^[a-z_]+(\.[a-z_]+)+$|^[a-z_]+ #\d+$/.test(text.trim()))).toEqual([])
   })
 
   test('50 점검 그림 — 기능 45개의 화면과 탭을 메뉴 순서대로 한 장씩 남긴다', async ({ page }) => {
