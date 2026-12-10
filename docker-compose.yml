@@ -423,6 +423,8 @@ volumes:
   pgdata_kd_real:
   pgdata_ot_synthetic:
   pgdata_ot_real:
+  # 공통만 있는 main의 .env.example 값(테스트 전용 회사). compose 설정 검사에만 쓰이고 DB는 뜨지 않는다.
+  pgdata_testco_synthetic:
   # 2026-11-21 이전 구조의 볼륨(이전 확인 뒤 사용자 승인을 받아 정리한다. 그 전에는 지우지 않는다).
   #   pgdata           → pgdata_ot_synthetic 로 옮김
   #   pgdata_reference → pgdata_kd_real 로 옮김
