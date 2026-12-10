@@ -13,6 +13,7 @@
 #   scripts/dev.sh doc-eval list|run ...       문서 검색 평가(테스트 전용 스택, run은 OpenAI 비용 발생)
 #   scripts/dev.sh iot up|stop|status          설비 수집(가상 설비 → 수집기 → 브로커 → 수집 서비스, 가상 환경만)
 #   scripts/dev.sh e2e-readonly                지금 떠 있는 환경에서 45개 화면을 열어만 보는 점검(실제 환경은 본인 계정)
+#   scripts/dev.sh role-shots [폴더 이름]        지금 떠 있는 가상 환경에서 역할 계정마다 첫 화면을 열어 그림 남기기(읽기 전용)
 #   scripts/dev.sh e2e-prod [playwright 인자]   배포용 이미지로 전체를 띄워 브라우저 자동 테스트(운영 설정 그대로)
 #   scripts/dev.sh restore-check               백업·복원 연습: 가상 DB를 백업해 새 DB로 복원하고 행 수를 견준다
 #   scripts/dev.sh deliverables                산출물 초안(추적표·기능대비표·테스트 결과서) 다시 만들기
@@ -410,6 +411,40 @@ e2e_readonly() {
   return "$code"
 }
 
+deactivate_test_accounts() {
+  local entry login
+  for entry in "${TEST_ACCOUNTS[@]}"; do
+    login="${entry%%:*}"
+    docker compose exec -T backend python -m app.cli deactivate-user --login-id "$login" >/dev/null 2>&1 ||
+      echo "${login} 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2
+  done
+}
+
+role_shots() {
+  # 역할별 첫 화면 점검(읽기 전용): 지금 떠 있는 가상 환경에서 역할 계정마다 첫 화면을 열어 그림을 남긴다.
+  # 자료를 만들지 않는다. 테스트 계정(역할마다 하나)을 잠깐 켰다가 끈다(계정은 CLI로 만들어 감사 로그에 남는다).
+  #   $1 = 결과 폴더 이름(기본 role-home-<실행 번호>). 결과는 ~/e2e-results/<회사>/<폴더 이름>/home-<역할>.png
+  require_synthetic
+  local company run_id out password accounts="" entry login role name code=0
+  company="$(running_env | tr ' ' '\n' | sed -n 's/^COMPANY=//p')"
+  run_id="$(date +%m%d%H%M%S)"
+  out="$HOME/e2e-results/${company:?회사 값이 없습니다}/${1:-role-home-${run_id}}"
+  mkdir -p "$out"
+  password="$(new_test_password)"
+  trap deactivate_test_accounts EXIT
+  ensure_test_accounts "$password"
+  for entry in "${TEST_ACCOUNTS[@]}"; do
+    IFS=: read -r login role name <<<"$entry"
+    accounts="${accounts}${accounts:+,}${login}:${role}"
+  done
+  E2E_LOGIN_ID="e2e_admin" E2E_PASSWORD="$password" E2E_EXPECT_KIND="synthetic" E2E_OUT_DIR="$out" \
+    E2E_ROLE_ACCOUNTS="$accounts" \
+    docker compose --profile e2e-readonly run --rm --no-deps -T e2e-readonly \
+    ./node_modules/.bin/playwright test -c playwright.readonly.config.ts roles.spec.ts || code=$?
+  echo "역할별 첫 화면 그림: ${out}/home-<역할>.png"
+  return "$code"
+}
+
 prod_compose() {
   docker compose -p mes-prod-e2e -f docker-compose.prod.yml -f docker-compose.prod-e2e.yml "$@"
 }
@@ -606,6 +641,7 @@ case "${1:-status}" in
   doc-eval) shift; doc_eval "$@" ;;
   iot) shift; iot "$@" ;;
   e2e-readonly) shift; e2e_readonly "$@" ;;
+  role-shots) shift; role_shots "$@" ;;
   e2e-prod) shift; e2e_prod "$@" ;;
   restore-check) restore_check ;;
   deliverables) deliverables ;;
