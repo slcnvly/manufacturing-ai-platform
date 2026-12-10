@@ -1,7 +1,7 @@
 // PRC-04 공정이력조회(번호 하나로 제작 건의 공정 진행 이력), PRC-05 공정데이터 분석(공정별 소요 시간·병목). 읽기 전용.
 // 소요·대기 시간은 두 시각이 모두 있을 때만 서버가 계산한다. 없으면 "없음"이다(0이 아니다).
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, DatePicker, Empty, Flex, Input, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import { Alert, Card, DatePicker, Flex, Input, Spin, Statistic, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { ProcessAnalysis, ProcessHistory, ProcessStat } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -65,6 +66,11 @@ export function ProcessHistoryPage() {
     enabled: notFound && key.length >= 2,
   })
   const found = candidates.data?.items ?? []
+  const recent = useQuery({
+    queryKey: ['prc', 'recent-numbers'],
+    queryFn: () => apiFetch<{ items: NumberCandidate[] }>('/prc/recent-numbers'),
+    enabled: key === '',
+  })
   return (
     <Flex vertical gap={12}>
       <PageTitle />
@@ -76,7 +82,37 @@ export function ProcessHistoryPage() {
         style={{ maxWidth: 560 }}
         onSearch={(value) => setKey(value.trim())}
       />
-      {key === '' && <Empty description={`번호를 넣고 Enter를 누르세요. 원자재 LOT 번호를 넣으면 그 LOT을 쓴 ${word('production_order')}이 모두 나옵니다.`} />}
+      {/* 찾기 전에는 최근 건을 보여 준다(빈 화면으로 두지 않는다) */}
+      {key === '' && (
+        <Card size="small" title={`최근 ${word('production_order')}(눌러서 조회)`} aria-label="최근 건">
+          {recent.isError ? (
+            <Alert type="error" showIcon title={errorMessage(recent.error)} />
+          ) : (
+            <Table<NumberCandidate>
+              size="small"
+              rowKey={(row) => `${row.kind}|${row.number}`}
+              pagination={false}
+              loading={recent.isFetching}
+              dataSource={recent.data?.items ?? []}
+              locale={{ emptyText: `등록한 ${word('production_order')}이 아직 없습니다.` }}
+              onRow={(row) => ({
+                onClick: () => {
+                  setText(row.number)
+                  setKey(row.number)
+                },
+                style: { cursor: 'pointer' },
+              })}
+              columns={[
+                { title: '수주번호', dataIndex: 'number' },
+                { title: '내용', dataIndex: 'label' },
+              ]}
+            />
+          )}
+          <Typography.Text type="secondary">
+            다른 번호는 위에서 찾습니다. 원자재 LOT 번호를 넣으면 그 LOT을 쓴 {word('production_order')}이 모두 나옵니다.
+          </Typography.Text>
+        </Card>
+      )}
       {notFound && (
         <Card size="small" title={`"${key}"와 정확히 같은 번호는 없습니다. 이 글자가 들어간 번호 ${found.length}건`} aria-label="번호 후보">
           {candidates.isError ? (
@@ -210,10 +246,10 @@ export function ProcessAnalysisPage() {
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
         <Typography.Text type="secondary">비워 두면 전체 기간입니다. "지금 진행 중"·"시각 누락"은 기간과 무관한 지금 값입니다.</Typography.Text>
       </Flex>
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 병목은 하나로 판정하지 않고 "평균 소요 시간이 가장 긴 공정"과 "지금 진행 중인 건이 가장 많은 공정"을 각각 표시합니다. 시작·종료가
         모두 있는 실적만 평균에 넣습니다. 수율·불량률·공정 조건과의 통합 분석은 자료가 없습니다.
-      </Typography.Text>
+      </HelpNote>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (

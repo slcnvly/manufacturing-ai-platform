@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { LateSplit } from '../components/LateSplit'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
@@ -303,10 +304,10 @@ export function ShipmentsPage() {
         )}
       </Flex>
       {required.length > 0 && (
-        <Typography.Text type="secondary">
+        <HelpNote>
           [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 {word('production_order')}만 넣을 수 있습니다. 납기 준수는
           출하 완료일이 납기일 이내인지로 봅니다.
-        </Typography.Text>
+        </HelpNote>
       )}
       {shipments.isError && <Alert type="error" showIcon title={errorMessage(shipments.error)} />}
       <Table<Shipment>
@@ -350,7 +351,7 @@ export function ShipmentsPage() {
                 rules={[{ required: true, message: `${word('production_order')}을 고르세요.` }]}
                 extra={
                   manyLots()
-                    ? `[가정] ${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                    ? `${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
                     : `아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
                 }
               >
@@ -371,7 +372,7 @@ export function ShipmentsPage() {
               <Form.Item
                 label="제품 LOT 번호"
                 name="product_lot_no"
-                extra="비워 두면 등록일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+                extra="비워 두면 등록일 기준으로 자동 부여합니다."
                 rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
               >
                 <Input autoComplete="off" placeholder="자동 부여" />
@@ -381,7 +382,7 @@ export function ShipmentsPage() {
                   label="수량"
                   name="quantity"
                   rules={[{ pattern: /^\d+(\.\d{1,6})?$/, message: '0보다 큰 수를 넣으세요.' }]}
-                  extra="[가정] 이 제품 LOT의 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
+                  extra="이 제품 LOT의 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
                 >
                   <Input inputMode="decimal" autoComplete="off" />
                 </Form.Item>

@@ -8,6 +8,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { KpiTargetHistoryRow, KpiTargetItem, KpiTargets, QualityKpis, RateKpi } from '../api/types'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -62,10 +63,10 @@ export function QualityKpiPage() {
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
         <Typography.Text type="secondary">비워 두면 전체 기간입니다.</Typography.Text>
       </Flex>
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상(출하검사의 이 값을
         "출하 품질 합격률"로 봅니다). 클레임 발생률 = 클레임이 있는 출하 ÷ 출하 완료. 기준·목표는 "KPI 관리"에서 정합니다.
-      </Typography.Text>
+      </HelpNote>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (

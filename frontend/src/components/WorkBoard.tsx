@@ -20,6 +20,8 @@ interface BoardItem {
   link: string
   estimate_id: number | null
   docs: { label: string; link: string }[]
+  // 건을 열었을 때 창에 보이는 사실(견적 합계·확정일·부재 줄 수 등). 금액은 볼 수 있는 역할에게만 온다
+  facts: { label: string; value: string }[]
   // 내 역할이 다음 할 일을 할 수 있는가(아니면 단추 대신 글로만)
   can_act: boolean
   // 납기가 지난 끝나지 않은 건
@@ -75,7 +77,8 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
     for (const name of [...new Set(active.map((item) => item.customer_name))].sort()) groups.push({ name, rows: active.filter((item) => item.customer_name === name) })
   }
   const columns: TableColumnsType<BoardItem> = [
-    { title: `${unit}번호`, dataIndex: 'no', width: 170 },
+    // 긴 번호도 한 줄로(줄바꿈하지 않는다)
+    { title: `${unit}번호`, dataIndex: 'no', render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{value}</span> },
     { title: '건명', dataIndex: 'title' },
     { title: '거래처', dataIndex: 'customer_name', width: 170 },
     {
@@ -169,6 +172,15 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
             <Typography.Text>
               다음 할 일: <Typography.Text strong>{open.next_step}</Typography.Text>
             </Typography.Text>
+            {open.facts.length > 0 && (
+              <Flex gap={16} wrap aria-label="이 건의 요약">
+                {open.facts.map((fact) => (
+                  <Typography.Text key={fact.label} style={{ whiteSpace: 'nowrap' }}>
+                    <Typography.Text type="secondary">{fact.label}</Typography.Text> <Typography.Text strong>{fact.value}</Typography.Text>
+                  </Typography.Text>
+                ))}
+              </Flex>
+            )}
             <Flex gap={12} wrap>
               {open.docs.map((doc) => (
                 <Link key={doc.label} to={doc.link}>

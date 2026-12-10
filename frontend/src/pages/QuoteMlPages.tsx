@@ -9,6 +9,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import { QuoteAccuracyTab, QuoteHistoryTab } from './QuoteHistoryTabs'
 import type { MlContribution, MlInputImportance, MlModelInfo, MlPrediction, MlPredictionList } from '../api/types'
 import { word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
 function won(value: string | null): string {
@@ -91,10 +92,10 @@ export function QuoteMlPage() {
       {model.isError && <Alert type="error" showIcon title={errorMessage(model.error)} />}
       {predictions.isError && <Alert type="error" showIcon title={errorMessage(predictions.error)} />}
       {model.data && <ModelNotice model={model.data} />}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 도면 값({word('ml_input_examples')} 등)에서 원가를 예측하는 구조를 보이는 화면입니다. 견적서에는 규칙 원가가 들어가며 이 예측값은 쓰이지
         않습니다. 값이 없는 입력은 0으로 넣지 않고 "없음"으로 넣습니다.
-      </Typography.Text>
+      </HelpNote>
       {model.data && <ModelCard model={model.data} />}
       {predictions.data?.available && (
         <Card size="small" title="도면별 예측(최근 도면 50개)">
@@ -155,10 +156,10 @@ export function QuoteFactorsPage() {
       {model.isError && <Alert type="error" showIcon title={errorMessage(model.error)} />}
       {predictions.isError && <Alert type="error" showIcon title={errorMessage(predictions.error)} />}
       {model.data && <ModelNotice model={model.data} />}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 예측값이 어떤 입력 때문에 올라가거나 내려갔는지를 보여 줍니다. 예측값 = 기준값 + 입력별 기여의 합(LightGBM의 내장 계산). 모델이
         그렇게 계산했다는 뜻이며, 실제 원가의 원인이라는 뜻은 아닙니다.
-      </Typography.Text>
+      </HelpNote>
       {model.data?.available && (
         <Card size="small" title="입력별 비중(모델 전체)">
           <Table<MlInputImportance> rowKey="name" size="small" pagination={false} dataSource={model.data.inputs} columns={IMPORTANCE_COLUMNS} />

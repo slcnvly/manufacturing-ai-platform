@@ -10,6 +10,7 @@ import type { WorkCondition, WorkConditionList, WorkConditionOutlier } from '../
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -162,11 +163,11 @@ export function WorkConditionsPage() {
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 작업 조건과 실제 값은 가상 데이터입니다." />
       )}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 조건마다 표준값과 "실제 값을 어디서 가져올지"를 정합니다. 차이(%) = (실제 − 표준) ÷ 표준. 차이가 기준 비율
         {data ? ` ${data.threshold_percent}%` : ''}를 넘으면 빨간색으로 표시합니다(기준은 시스템 설정에서 바꿉니다). 시각이 빠진 공정 실적과 끝나지
         않은 설비 작업은 평균에 넣지 않습니다. 출력·속도 같은 가공 조건은 표준만 적어 둡니다(수집하지 않는 값).
-      </Typography.Text>
+      </HelpNote>
       <Flex gap={16} wrap align="center">
         {data && (
           <Card size="small">

@@ -7,6 +7,7 @@ import type { TableColumnsType } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { NotificationRule, NotificationRuleList } from '../api/types'
 import { useMe } from '../auth/context'
+import { HelpNote } from '../components/HelpNote'
 import { NotificationList } from '../components/NotificationList'
 import { PageTitle } from '../components/PageTitle'
 
@@ -63,10 +64,10 @@ export function NotificationSettingsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 알림은 화면 안에서만 보입니다(메일·메신저로 보내지 않습니다). 알림 목록을 열 때 규칙을 점검해 새 알림을 만들고, 같은 일은 한
         번만 알립니다. 규칙을 끄거나 받는 역할을 바꿔도 이미 만든 알림은 그대로입니다.
-      </Typography.Text>
+      </HelpNote>
       {rules.isPending && <Spin />}
       {rules.isError && <Alert type="error" showIcon title={errorMessage(rules.error)} />}
       {data && (

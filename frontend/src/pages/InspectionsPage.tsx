@@ -2,7 +2,7 @@
 // 검사 종류는 서버가 회사 설정에서 보낸다. 수정·삭제는 없다(재검사는 새로 등록, 가장 최근 결과로 판단).
 import { PlusOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Radio, Segmented, Select, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Radio, Segmented, Select, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -107,10 +108,10 @@ export function InspectionsPage() {
         <SyntheticNote text="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다." />
       )}
       {required.length > 0 && (
-        <Typography.Text type="secondary">
+        <HelpNote>
           [가정] {required.map((t) => t.name).join(', ')}의 가장 최근 결과가 모두 합격인 {word('production_order')}만 출하 완료를 넣을 수
           있습니다. 재검사는 새로 등록합니다(수정·삭제 없음).
-        </Typography.Text>
+        </HelpNote>
       )}
       <Card size="small" title={`출하가 막혀 있는 ${word('production_order')} ${blocked.data?.length ?? 0}건`}>
         {blocked.isError && <Alert type="error" showIcon title={errorMessage(blocked.error)} />}

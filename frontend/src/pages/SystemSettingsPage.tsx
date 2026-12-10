@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EditableSetting, SystemLimit, SystemSettings } from '../api/types'
 import { useMe } from '../auth/context'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
 const LIMIT_COLUMNS: TableColumnsType<SystemLimit> = [
@@ -86,9 +87,9 @@ export function SystemSettingsPage() {
             </Descriptions>
           </Card>
           <Card size="small" title="업무 설정 (화면에서 바꿀 수 있음)">
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-              [가정] 바꿀 수 있는 것은 아래 설정뿐입니다. 바꾼 내용은 로그 관리에 남습니다. 값을 비워 저장하면 기본값으로 돌아갑니다.
-            </Typography.Paragraph>
+            <div style={{ marginBottom: 8 }}>
+              <HelpNote>[가정] 바꿀 수 있는 것은 아래 설정뿐입니다. 바꾼 내용은 로그 관리에 남습니다. 값을 비워 저장하면 기본값으로 돌아갑니다.</HelpNote>
+            </div>
             <Table<EditableSetting> rowKey="key" size="small" pagination={false} dataSource={data.editable} columns={columns} scroll={{ x: 'max-content' }} />
           </Card>
           <Card size="small" title="한도와 번호 접두어 (읽기 전용)">

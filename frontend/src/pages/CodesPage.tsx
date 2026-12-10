@@ -124,7 +124,7 @@ function ItemsTab({ canWrite }: { canWrite: boolean }) {
           <Form.Item
             label="기본 단위"
             name="default_unit"
-            extra="수주 엑셀의 단위가 비어 있으면 이 단위를 씁니다. [가정] 단위 체계 미확정"
+            extra="수주 엑셀의 단위가 비어 있으면 이 단위를 씁니다."
             rules={[{ required: true, whitespace: true, max: 20 }]}
           >
             <Input placeholder="예: KG, EA" />

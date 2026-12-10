@@ -3,10 +3,12 @@
 - 첫 화면(/flow/home): 역할마다 지금 할 일을 묶음으로 준다. 줄마다 바로 처리하러 가는 주소가 있다.
 - 지금 처리할 것(/flow/board): 수주(현장 단위 회사는 현장)를 한 줄씩 준다. 줄마다 어느 단계인지와
   다음 할 일이 있다. 화면이 상태별·납기별·거래처별로 묶어 보여 준다.
-금액은 넣지 않는다. 이 파일에는 회사 이름·회사별 값이 없다(회사의 성질은 회사 프로필에서 읽는다).
+금액은 현장을 열었을 때의 견적 합계 하나뿐이고, 금액을 볼 수 있는 역할에게만 준다.
+이 파일에는 회사 이름·회사별 값이 없다(회사의 성질은 회사 프로필에서 읽는다).
 """
 
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
@@ -19,7 +21,7 @@ from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.estimate import kit_for
+from app.estimate import kit_for, money_text
 from app.flow_api import _made
 from app.models import (
     Customer,
@@ -28,6 +30,7 @@ from app.models import (
     Item,
     MaterialLot,
     MemberList,
+    MemberListLine,
     ProcessResult,
     ProductionOrder,
     SalesOrder,
@@ -450,7 +453,17 @@ class BoardDoc(BaseModel):
     link: str
 
 
+class BoardFact(BaseModel):
+    """건을 열었을 때 창에 보이는 사실 한 줄(이름: 값)."""
+
+    label: str
+    value: str
+    # 금액이다(금액을 볼 수 없는 역할에게는 주지 않는다)
+    price: bool = False
+
+
 class BoardItem(BaseModel):
+    facts: list[BoardFact] = []
     key: str
     no: str
     title: str
@@ -640,11 +653,17 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
             )
         )
     )
-    # 견적 작성 화면에서 확정한 최종 견적: 부재 목록 id → 견적 id
+    # 견적 작성 화면에서 확정한 최종 견적: 부재 목록 id → 견적 id (와 합계·확정일)
     estimates: dict[int, int] = {}
+    finals: dict[int, tuple[Decimal, date | None]] = {}
     if kit is not None and kit.site_source:
-        for final_id, source_id in db.execute(
-            select(Estimate.id, Estimate.source_id).where(
+        for final_id, source_id, total, confirmed_on in db.execute(
+            select(
+                Estimate.id,
+                Estimate.source_id,
+                Estimate.total_amount,
+                local_date(Estimate.confirmed_at),
+            ).where(
                 Estimate.source_type == kit.site_source,
                 Estimate.is_final.is_(True),
                 Estimate.data_source == kind,
@@ -652,6 +671,16 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
         ):
             if source_id is not None:
                 estimates[source_id] = final_id
+                finals[final_id] = (total, confirmed_on)
+    # 부재 목록의 줄 수: 부재 목록 id → 줄 수
+    line_counts: dict[int, int] = {
+        list_id: count
+        for list_id, count in db.execute(
+            select(MemberListLine.list_id, func.count())
+            .where(MemberListLine.list_id.in_([m.id for own in lists.values() for m in own]))
+            .group_by(MemberListLine.list_id)
+        )
+    }
     by_site: dict[int, list[ProductionOrder]] = {}
     for order in db.scalars(select(ProductionOrder).where(ProductionOrder.site_id.in_(ids))):
         if order.site_id is not None:
@@ -684,8 +713,22 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
             docs.append(BoardDoc(label="작업지시·공정 실적", link=f"/prc-01?q={_q(site.site_no)}"))
             docs.append(BoardDoc(label="출하", link=f"/shp-01?q={_q(site.site_no)}"))
         dues = [o.due_date for o in orders if o.due_date is not None]
+        # 창에 보여 줄 사실: 견적 합계·확정일(확정한 견적이 있을 때), 부재 줄 수(쓰는 부재 목록)
+        facts: list[BoardFact] = []
+        if estimate_id is not None:
+            total, confirmed_on = finals[estimate_id]
+            facts.append(BoardFact(label="견적 합계", value=f"{money_text(total)}원", price=True))
+            if confirmed_on is not None:
+                facts.append(BoardFact(label="견적 확정일", value=confirmed_on.isoformat()))
+        used = next(
+            (m for m in own if m.id in estimates),
+            max(own, key=lambda m: (m.status == "confirmed", m.id), default=None),
+        )
+        if used is not None:
+            facts.append(BoardFact(label="부재 줄 수", value=f"{line_counts.get(used.id, 0):,}줄"))
         items.append(
             BoardItem(
+                facts=facts,
                 key=str(site.id),
                 no=site.site_no,
                 title=site.name,
@@ -722,6 +765,7 @@ def _for_role(board: BoardOut, role: str, today: date, *, home: bool) -> BoardOu
     for item in board.items:
         can_act = _can_act(role, item.state)
         update: dict[str, Any] = {
+            "facts": [f for f in item.facts if not f.price or can_view_prices(role)],
             "can_act": can_act,
             "overdue": item.state not in done
             and item.due_date is not None

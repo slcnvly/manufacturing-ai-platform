@@ -12,6 +12,7 @@ import { useMe } from '../auth/context'
 import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { manyWorkOrders, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
@@ -98,7 +99,8 @@ export function ProcessResultsPage() {
   })
 
   const orderColumns: TableColumnsType<OrderProgress> = [
-    { title: '수주번호', dataIndex: 'order_no' },
+    // 긴 번호도 한 줄로(줄바꿈하지 않는다)
+    { title: '수주번호', dataIndex: 'order_no', render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{value}</span> },
     { title: '작업지시', dataIndex: 'work_order_no', render: (_, r) => r.work_order_no ?? '없음' },
     // 수주 1건에 여러 건을 만드는 회사만 계획 수량을 보인다
     ...(manyWorkOrders()
@@ -178,9 +180,10 @@ export function ProcessResultsPage() {
         />
         {canWrite && <RegisterOrderButton />}
       </Flex>
-      <Typography.Text type="secondary">
-        행을 누르면 공정별 실적이 열립니다. [가정] 마지막 공정의 종료 시각이 있으면 "완료"로 봅니다.
-      </Typography.Text>
+      <Flex gap={8} align="center" wrap>
+        <Typography.Text type="secondary">행을 누르면 공정별 실적이 열립니다.</Typography.Text>
+        <HelpNote>[가정] 마지막 공정의 종료 시각이 있으면 "완료"로 봅니다.</HelpNote>
+      </Flex>
       {orders.isError && <Alert type="error" showIcon title={errorMessage(orders.error)} />}
       <Table<OrderProgress>
         rowKey="id"

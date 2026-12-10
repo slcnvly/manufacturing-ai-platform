@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { LeadTimeKpi, LeadTimesData } from '../api/types'
 import { undecidedLabel } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { LeadTimeTile } from '../components/LeadTimeTile'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
@@ -80,7 +81,17 @@ export function KpiLeadTimePage() {
               </Col>
             ))}
             <Col xs={24} md={12} lg={8}>
-              <Card size="small" title="납기 준수율 [가정]">
+              <Card
+                size="small"
+                title={
+                  <>
+                    납기 준수율{' '}
+                    <HelpNote label="">
+                      납기 준수율 = 출하 완료일이 납기일 이내인 비율(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
+                    </HelpNote>
+                  </>
+                }
+              >
                 <Flex vertical gap={8}>
                   <Statistic
                     title="출하 완료일이 납기일 이내인 비율"

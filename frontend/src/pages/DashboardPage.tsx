@@ -6,6 +6,7 @@ import { Alert, Card, Col, Empty, Flex, Row, Spin, Statistic, Table, Tag, Typogr
 import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
+import { HelpNote } from '../components/HelpNote'
 import { LeadTimeTile } from '../components/LeadTimeTile'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
@@ -294,6 +295,7 @@ function CadSection({ data }: { data: DashboardData }) {
               size="small"
               pagination={false}
               dataSource={cad.feature_confidence}
+              scroll={{ x: 'max-content' }}
               locale={{ emptyText: '추출된 Feature가 없습니다.' }}
               columns={[
                 { title: 'Feature', dataIndex: 'label' },
@@ -435,7 +437,14 @@ function LeadTimeSection({ data }: { data: DashboardData }) {
           </Col>
         ))}
         <Col xs={24} md={12} lg={8}>
-          <Card size="small" title="납기 준수율 [가정]">
+          <Card
+            size="small"
+            title={
+              <>
+                납기 준수율 <HelpNote label="">계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
+              </>
+            }
+          >
             <Statistic
               title={`판단한 출하 ${data.on_time_judged_count}건`}
               value={data.on_time_rate ?? '값 없음'}

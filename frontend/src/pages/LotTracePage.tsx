@@ -1,7 +1,7 @@
 // SHP-02 LOT추적관리: 제품 LOT(또는 출하번호·수주번호)에서 거꾸로 출하 → 제작 건 → 공정 → 검사 → 원자재 LOT → 클레임. 읽기 전용.
 // 번호를 직접 넣거나 출하 검색 결과에서 고른다. 단가·금액은 이 화면에 없다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Descriptions, Empty, Flex, Input, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Descriptions, Flex, Input, Table, Tag, Typography } from 'antd'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useMe } from '../auth/context'
@@ -60,7 +60,8 @@ export function LotTracePage() {
   const candidates = useQuery({
     queryKey: ['shp', 'trace-candidates', keyword],
     queryFn: () => apiFetch<ShipmentPage>('/shp/shipments', { query: { q: keyword, page_size: 10 } }),
-    enabled: keyword !== '' && key === '',
+    // 찾기 전에는 최근 출하를 보여 준다(빈 화면으로 두지 않는다)
+    enabled: key === '',
   })
   const numbers = useQuery({
     queryKey: ['prc', 'number-candidates', 'trace', keyword],
@@ -95,15 +96,20 @@ export function LotTracePage() {
         />
       </Flex>
       {candidates.isError && <Alert type="error" showIcon title={errorMessage(candidates.error)} />}
-      {keyword !== '' && key === '' && (
+      {key === '' && (
         <Table
           rowKey="id"
           size="small"
+          aria-label={keyword === '' ? '최근 출하' : '찾은 출하'}
+          title={() => (keyword === '' ? '최근 출하(눌러서 추적). 다른 번호는 위에서 찾습니다.' : `"${keyword}"로 찾은 출하`)}
           loading={candidates.isFetching}
           dataSource={candidates.data?.items}
           pagination={false}
-          locale={{ emptyText: `일치하는 출하가 없습니다. 출하 전인 ${word('production_order')}은 아래 버튼으로 수주번호를 그대로 조회하세요.` }}
-          footer={() => (
+          locale={{
+            emptyText:
+              keyword === '' ? '등록한 출하가 아직 없습니다.' : `일치하는 출하가 없습니다. 출하 전인 ${word('production_order')}은 아래 버튼으로 수주번호를 그대로 조회하세요.`,
+          }}
+          footer={keyword === '' ? undefined : () => (
             <Flex vertical gap={4}>
               {/* 출하 전인 건은 출하 목록에 없다. 수주번호·작업지시번호의 일부로 찾은 후보를 여기서 고른다 */}
               {unshipped.length > 0 && (
@@ -131,7 +137,6 @@ export function LotTracePage() {
           ]}
         />
       )}
-      {keyword === '' && key === '' && <Empty description="제품 LOT 번호나 출하번호, 수주번호를 검색하세요." />}
       {notFound && <Alert type="warning" showIcon title="제품 LOT·출하번호·수주번호 가운데 일치하는 것이 없습니다." />}
       {trace.isError && !notFound && <Alert type="error" showIcon title={errorMessage(trace.error)} />}
       {data && (

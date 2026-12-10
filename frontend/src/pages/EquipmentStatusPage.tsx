@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Segmented, Spin, Statistic, Tag, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentState, EquipmentStatus, EquipmentStatusPage as PageData } from '../api/types'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { StateTag, SyntheticNotice } from './equipmentCommon'
 import { REFRESH_MS, formatDuration, formatTime } from './equipmentFormat'
@@ -144,10 +145,8 @@ export function EquipmentStatusPage() {
           onChange={(value) => setWindowMinutes(Number(value))}
           aria-label="집계 기간"
         />
-        <Typography.Text type="secondary">
-          {REFRESH_MS / 1000}초마다 새로 고침 · [가정] 가동률 = 가동 시간 ÷ 관측 시간(근무 시간
-          기준 아님, 확인 필요)
-        </Typography.Text>
+        <Typography.Text type="secondary">{REFRESH_MS / 1000}초마다 새로 고침</Typography.Text>
+        <HelpNote>[가정] 가동률 = 가동 시간 ÷ 관측 시간(근무 시간 기준 아님, 확인 필요)</HelpNote>
       </Flex>
       {page.equipment.length === 0 ? (
         <Empty description="수집된 설비 데이터가 없습니다. 수집 서비스가 실행 중인지 확인하세요." />

@@ -13,6 +13,7 @@ import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteBreakdown, Quote
 import { useMe } from '../auth/context'
 import { companyScreens } from '../companies'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
@@ -312,7 +313,15 @@ function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrit
                 { key: 'qty', label: '수량', children: d.quantity.toLocaleString('ko-KR') },
                 { key: 'unit', label: '단가(원)', children: d.unit_price === null ? '미확정(원가 불완전)' : formatAmount(d.unit_price) },
                 { key: 'total', label: '금액(원)', children: d.total_amount === null ? '미확정(원가 불완전)' : formatAmount(d.total_amount) },
-                { key: 'valid', label: '유효기한 [가정]', children: d.valid_until },
+                {
+                  key: 'valid',
+                  label: (
+                    <>
+                      유효기한 <HelpNote label="">유효기한을 정하는 규칙은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
+                    </>
+                  ),
+                  children: d.valid_until,
+                },
                 { key: 'by', label: '작성', children: `${dayjs(d.created_at).format('YYYY-MM-DD HH:mm')} · ${d.created_by}` },
               ]}
             />
@@ -416,7 +425,12 @@ export function QteCostPage() {
                   },
                   {
                     key: 'rules',
-                    label: '계산 규칙 [가정]',
+                    label: (
+                      <>
+                        계산 규칙{' '}
+                        <HelpNote label="">계산 규칙(반올림·금액 단위·하루 공수)은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
+                      </>
+                    ),
                     children: `반올림 ${q.settings_snapshot.amount_rounding} · 단위 ${q.settings_snapshot.amount_quantum}원 · 하루 공수 ${q.settings_snapshot.labor_hours_per_day}h`,
                   },
                 ]}

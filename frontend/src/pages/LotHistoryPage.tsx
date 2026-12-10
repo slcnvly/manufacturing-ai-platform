@@ -1,7 +1,7 @@
 // INB-02 원자재 이력조회: 원자재 LOT 하나의 입고 → 입고검사 → 사용한 제작 건 → 출하 → 클레임. 읽기 전용.
 // LOT 번호를 직접 넣거나 검색 결과에서 고른다. 단가는 이 화면에 없다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Descriptions, Empty, Flex, Input, Statistic, Table, Tag } from 'antd'
+import { Alert, Card, Descriptions, Flex, Input, Statistic, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -51,7 +51,8 @@ export function LotHistoryPage() {
     queryKey: ['inb', 'lot-candidates', keyword],
     queryFn: () =>
       apiFetch<MaterialLotPage>('/inb/material-lots', { query: { q: keyword, page_size: 10 } }),
-    enabled: keyword !== '',
+    // 찾기 전에는 최근 입고한 것을 보여 준다(빈 화면으로 두지 않는다)
+    enabled: lotNo === '',
   })
   const history = useQuery({
     queryKey: ['inb', 'lot-history', lotNo],
@@ -75,16 +76,18 @@ export function LotHistoryPage() {
         }}
       />
       {candidates.isError && <Alert type="error" showIcon title={errorMessage(candidates.error)} />}
-      {keyword !== '' && lotNo === '' && (
+      {lotNo === '' && (
         <Table
           rowKey="id"
           size="small"
+          aria-label={keyword === '' ? '최근 입고' : '찾은 원자재 LOT'}
+          title={() => (keyword === '' ? '최근 입고한 원자재 LOT(눌러서 이력 보기). 다른 LOT은 위에서 찾습니다.' : `"${keyword}"로 찾은 원자재 LOT`)}
           loading={candidates.isFetching}
           dataSource={candidates.data?.items}
           pagination={false}
-          locale={{ emptyText: '찾는 원자재 LOT이 없습니다.' }}
+          locale={{ emptyText: keyword === '' ? '입고한 원자재 LOT이 아직 없습니다.' : '찾는 원자재 LOT이 없습니다.' }}
           footer={() =>
-            (candidates.data?.total ?? 0) > 10 ? `총 ${candidates.data?.total}건 중 10건만 표시` : null
+            (candidates.data?.total ?? 0) > 10 ? `총 ${candidates.data?.total}건 중 최근 10건만 표시` : null
           }
           onRow={(row) => ({ onClick: () => setLotNo(row.lot_no), style: { cursor: 'pointer' } })}
           columns={[
@@ -96,7 +99,6 @@ export function LotHistoryPage() {
           ]}
         />
       )}
-      {keyword === '' && lotNo === '' && <Empty description="원자재 LOT 번호를 검색하세요." />}
       {notFound && <Alert type="warning" showIcon title="원자재 LOT을 찾을 수 없습니다." />}
       {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
       {data && (

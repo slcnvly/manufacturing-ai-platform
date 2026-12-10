@@ -337,7 +337,7 @@ export function ReceiptsPage() {
             <Form.Item
               label="원자재 LOT 번호"
               name="lot_no"
-              extra="비워 두면 입고일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+              extra="비워 두면 입고일 기준으로 자동 부여합니다."
               rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
             >
               <Input autoComplete="off" placeholder="자동 부여" />

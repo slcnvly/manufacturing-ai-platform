@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DeliveryRiskRow, DeliveryRisks } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -43,11 +44,11 @@ export function DecisionSupportPage() {
       {data?.data_source === 'synthetic' && (
         <SyntheticNote text={`이 화면의 ${word('production_order')}과 납기는 가상 데이터입니다.`} />
       )}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 먼저 손봐야 할 {word('production_order')}을 규칙으로 골라 근거와 함께 보여 줍니다. 위험 = 납기가 지난 미출하 건 + 납기까지 정한 일수 이내인데
         마지막 공정({data?.packing_process_name ?? finalStageLabel()})이 끝나지 않은 건. 남은 공정 수와 검사는 참고 정보이며 위험 판정에는 쓰지 않습니다.
         예측 모델이 아니고, 설비 셋업값 추천은 이 화면에 없습니다.
-      </Typography.Text>
+      </HelpNote>
       <Typography.Text type="secondary">
         건별 공정 진행은 <Link to="/prc-04">공정이력조회</Link>, 출하 예정은 <Link to="/shp-01">출하관리</Link>에서 수주번호로 찾아봅니다.
       </Typography.Text>

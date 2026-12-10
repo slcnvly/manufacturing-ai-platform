@@ -1,11 +1,12 @@
 // DSH-01 생산현황 · DSH-02 품질현황 · DSH-04 출하현황 분석. 모두 읽기 전용 집계다.
 // 숫자와 표로 보여 준다(차트 없음). 비율은 서버가 계산한 값만 쓰고, 분모가 0이면 "값 없음"이다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Flex, Spin, Statistic, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Flex, Spin, Statistic, Table, Tag } from 'antd'
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
@@ -33,7 +34,7 @@ function Frame({
       {kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 숫자는 가상 데이터 집계이며 실제 실적이 아닙니다." />
       )}
-      <Typography.Text type="secondary">{note}</Typography.Text>
+      <HelpNote>{note}</HelpNote>
       {error ? <Alert type="error" showIcon title={errorMessage(error)} /> : null}
       {loading && <Spin />}
       {children}
@@ -136,7 +137,15 @@ export function QualityStatusPage() {
               <Statistic title={`출하가 막혀 있는 ${word('production_order')}`} value={data.blocked_order_count} suffix="건" />
               <Statistic title="클레임" value={data.claim_count} suffix="건" />
               <Statistic title="처리 중인 클레임" value={data.open_claim_count} suffix="건" />
-              <Statistic title={`클레임 발생률 [가정] (출하 완료 ${data.shipped_count}건)`} value={rate(data.claim_rate)} />
+              <Statistic
+                title={
+                  <>
+                    클레임 발생률 (출하 완료 {data.shipped_count}건){' '}
+                    <HelpNote label="">계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
+                  </>
+                }
+                value={rate(data.claim_rate)}
+              />
             </Flex>
           </Card>
           <Card size="small" title="검사 종류별">
@@ -196,7 +205,17 @@ export function ShippingStatusPage() {
               <Statistic title="출하 완료" value={data.shipped_count} suffix="건" />
               <Statistic title="납기 안" value={data.on_time_count} suffix="건" />
               <Statistic title="납기 넘김" value={data.late_count} suffix="건" />
-              <Statistic title="납기 준수율 [가정]" value={rate(data.on_time_rate)} />
+              <Statistic
+                title={
+                  <>
+                    납기 준수율{' '}
+                    <HelpNote label="">
+                      납기 준수 = 출하 완료일이 납기일 이내(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
+                    </HelpNote>
+                  </>
+                }
+                value={rate(data.on_time_rate)}
+              />
               <Statistic title="출하 예정만 등록" value={data.planned_count} suffix="건" />
             </Flex>
           </Card>
