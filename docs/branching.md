@@ -1,117 +1,101 @@
-# 회사별 브랜치 나누기 — 분류표와 설계안 (2026-12-08)
+# 회사별 브랜치 (2026-12-10에 나눴다)
 
-두 회사를 함께 다루는 내부 문서다. **아직 브랜치를 만들지 않았다.** 아래 "지금 나누지 않은 까닭"이 풀리면 "순서"대로 한다.
+두 회사를 함께 다루는 내부 문서다. main에만 있고 회사 브랜치에는 없다.
+나누기 전의 분류표·준비 과정(SPLIT-1 ~ SPLIT-3)은 태그 `before-company-split`의 이 파일에 있다.
 
-## 목표
+## 지금 구조
 
-| 브랜치 | 들어 있는 것 | 누가 쓰나 |
+| 브랜치 | 들어 있는 것 | `.env.example`의 기본 회사 | 여기서 하는 일 |
+|---|---|---|---|
+| `main` | 공통 코드만(회사 폴더 없음) + 테스트 전용 회사 | `testco`(테스트 전용) | 공통 기능 개발, 백엔드 테스트·린트·프런트 검사 |
+| `kyungdong` | main + 경동 전용 파일 | `kyungdong` | 경동 화면 확인·e2e·배포 |
+| `onetouch` | main + 원터치 전용 파일 | `onetouch` | 원터치 화면 확인·e2e·배포 |
+
+회사 전용 파일(회사 브랜치에만 있다):
+`backend/app/companies/<회사>/`, `backend/simulator/<회사>/`, `backend/tests/companies/<회사>/`, `deploy/<회사>/`,
+`docs/<회사>/`, `frontend/src/companies/<회사>/`, `frontend/e2e/companies/<회사>/`, `.claude/rules/company.md`.
+경동은 여기에 `docs/kyungdong-baseline.md`, `docs/demo/kd-*.md`, `docs/demo/qte-01-02-checklist.md`가 더 있다.
+
+main에만 있는 것(회사 브랜치에서는 지웠다): 두 회사 이름이 나오는 내부 문서 —
+`docs/agent-design.md`, `docs/branching.md`, `docs/decisions.md`, `docs/roadmap.md`, `docs/two-track-gap-analysis.md`,
+`docs/demo/`(회의 시연 순서), `docs/spikes/`, `docs/tasks/`.
+
+브랜치마다 값이 다른 파일은 둘뿐이다: `.env.example`(`COMPANY`·`POSTGRES_DB`·`DB_VOLUME` 세 줄)과
+`scripts/company_words_baseline.json`. main에서 이 줄들을 고치면 내려보낼 때 충돌하므로 고치지 않는다.
+
+## 일하는 순서
+
+### 공통 변경 (모델·migration·공통 API·공통 화면·공통 테스트·스크립트)
+
+1. `git switch main && git pull` → `git switch -c feat/<작업ID>-<이름>` → 작업 → 검사(백엔드 전체, 프런트, 스크립트 검사) → push → **main으로 가는 PR**.
+2. 회사 브랜치마다 내려보낸다(두 번 한다).
+   `git switch <회사> && git pull` → `git switch -c feat/<작업ID>-<회사>` → `scripts/sync_from_main.sh`(아직 main에 병합되지 않은 PR을 받을 때는 `scripts/sync_from_main.sh origin/feat/<작업ID>-<이름>`) → 회사 전용 변경이 있으면 그 위에 얹는다 → 검사(백엔드 전체, 그 회사 e2e) → push → **그 회사 브랜치로 가는 PR**.
+3. 병합 순서: main PR 먼저, 그다음 회사 PR. 모두 **병합 커밋**으로 합친다(아래 "지키는 것").
+
+### 회사 전용 변경 (회사 프로필·회사 모듈·회사 화면·회사 가상 데이터·회사 테스트·회사 e2e·회사 문서)
+
+`git switch <회사> && git pull` → `git switch -c feat/<작업ID>-<이름>` → 작업 → 검사 → push → 그 회사 브랜치로 가는 PR.
+
+### `scripts/sync_from_main.sh`가 하는 일
+
+- 가져올 곳(기본 `origin/main`)을 병합하되 커밋하지 않고 멈춘다.
+- 회사 브랜치에서 지운 파일(main에만 두는 내부 문서)을 main이 고쳐서 생긴 충돌은 지운 채로 정리한다. 그 밖의 충돌은 사람이 푼다.
+- 브랜치 범위 검사가 통과해야 병합 커밋을 만든다. 다른 회사의 폴더·이름이 따라 들어오면 여기서 멈춘다.
+
+## 검사
+
+| 검사 | 무엇을 막나 | 어디서 |
 |---|---|---|
-| `main` | 공통 코드만(회사 폴더 없음) + 테스트 전용 회사 | 공통 기능 개발 |
-| `kyungdong` | main + 경동 전용 파일 | 경동 배포 |
-| `onetouch` | main + 원터치 전용 파일 | 원터치 배포 |
+| `scripts/check_branch_scope.py` | 회사 브랜치에 다른 회사의 폴더·이름, main에 어느 회사 것이든 | CI `sync`, 내려받기 스크립트 |
+| `scripts/check_features_sync.py` | 이 브랜치 회사의 요구사항 문서 기능 표와 `features.json`의 차이(main은 `features.json`만) | CI `sync` |
+| `scripts/check_company_words.py` | 공통 코드에 회사 고유의 말 | CI `sync` |
+| `scripts/check_prod_image.sh` | 배포용 이미지에 다른 회사의 폴더·이름 | 이미지 만들 때 |
+| 백엔드 전체(pytest) | 회사 브랜치는 공통 + 그 회사 테스트, main은 공통 테스트(테스트 전용 회사) | CI `backend` |
+| 브라우저 테스트(e2e) | 회사 브랜치에서 그 회사 묶음 | 개발 컴퓨터(`scripts/dev.sh e2e`). CI에는 없다 |
 
-공통 변경은 main에 넣고 두 회사 브랜치로 병합한다. 회사 전용 변경은 그 회사 브랜치에만 넣는다.
+CI 파일(`.github/workflows/ci.yml`)은 세 브랜치가 같다. 브랜치마다 결과가 갈리는 것은 `.env.example`의 `COMPANY` 값과
+들어 있는 회사 폴더뿐이다.
 
-## 지금 나누지 않은 까닭
+범위 검사의 예외(더 늘리지 않는다)
+- 옛 migration 7개(0003~0007, 0010, 0011): 2026-11-21 이전의 데이터 등급 이름으로 회사 코드 문자열이 남아 있다. 이력이라 고치지 않는다.
+- 줄 끝에 `branch-scope: 옛 값` 표시가 있는 테스트 두 줄(위 migration이 다루는 옛 값을 시험한다).
+- main에서만: 위 "main에만 있는 것"의 내부 문서.
 
-1. **쌓인 PR이 병합되지 않았다.** #52 → #53 → #54 → #55가 main에 들어가기 전에 회사 브랜치를 main에서 따면 견적 작성 기능이 빠지고, 쌓인 맨 끝에서 따면 검토하지 않은 변경이 회사 브랜치에 먼저 들어간다.
-2. **한 회사 폴더를 지우면 테스트가 깨진다.** 백엔드 테스트 14개 파일이 회사를 이름이 아니라 프로필의 성질로 고른다(설치된 회사 가운데 "중량 견적을 쓰는 회사", "견적 구조 원가를 쓰는 회사"). 한 회사만 남기면 조건에 맞는 회사가 없어 그 테스트들이 실패한다. 테스트를 지우거나 건너뛰지 않고 나누려면 아래 "먼저 할 일"이 필요하다.
-3. **공통 화면에 회사 고유의 말이 남아 있다.** `scripts/check_company_words.py` 기준으로 아직 치우지 못한 곳이 22개 파일 79번이다(기준선 `scripts/company_words_baseline.json`). main을 "공통만"으로 만들려면 이것을 회사 폴더로 옮겨야 한다.
+회사 이름 목록은 `scripts/company_names.txt`에 글자를 뒤집어 적어 둔다(모든 브랜치에 있는 파일이라 그대로 적으면 회사
+브랜치에서 다른 회사 이름이 검색된다).
 
-## 분류표
+## 지키는 것
 
-### 공통 (main에 남는다)
+- **병합 커밋으로 합친다(squash·rebase 병합 금지).** 회사 브랜치는 main의 "회사 파일 삭제" 커밋(`0375ef5`)을 `-s ours`로 "받은 것으로만" 적어 두었다. 이 이력이 이어져 있어야 다음에 main을 병합할 때 회사 파일이 지워지지 않는다. main PR을 squash로 합치면 이 커밋이 main의 이력에 남지 않아, 다음 내려받기에서 회사 파일을 지우는 변경이 다시 들어온다.
+- 회사 브랜치를 main이나 다른 회사 브랜치로 병합하지 않는다(방향은 main → 회사 브랜치뿐).
+- 강제 push, 기록 다시 쓰기, 브랜치 삭제를 하지 않는다.
+- 회사가 늘면: main에서 `scripts/company_names.txt`에 한 줄을 더하고, main에서 새 브랜치를 따서 회사 폴더를 더한다.
 
-| 경로 | 내용 | 비고 |
-|---|---|---|
-| `backend/app/` (`companies/<회사>/` 제외) | API, 모델, 공통 틀(견적 작성 층 포함) | `companies/__init__.py`와 프로필 읽는 코드는 공통 |
-| `backend/alembic/` | migration 41개 | 표는 두 회사가 같다. 한 회사만 쓰는 표도 공통 migration에 있다(아래 "정할 것") |
-| `backend/tests/` | 테스트 105개 파일, 테스트 전용 회사 `company_fixtures/testco` | 회사를 성질로 고르는 14개 파일은 "먼저 할 일" |
-| `backend/simulator/` (`<회사>/` 제외) | 가상 데이터 공통 흐름, 회사 생성기로 넘기는 껍데기 | |
-| `backend/data_requests/` | 자료 요청 템플릿 생성 | 회사별 내용이 섞였는지 나눌 때 다시 본다 |
-| `frontend/src/`, `frontend/e2e/helpers.ts`, `frontend/e2e-readonly/` | 화면, e2e 도우미 | 회사 고유의 말 22개 파일은 "먼저 할 일" |
-| `scripts/`, `docker-compose*.yml`, `deploy/prod/`, `.github/workflows/ci.yml` | 실행·검사·배포 틀 | `scripts/dev.sh`는 `deploy/<회사>/`가 있는 회사만 다룬다(이미 그렇다) |
-| `docs/` 바로 아래(`decisions.md`, `agent-design.md`, `roadmap.md`, `two-track-gap-analysis.md`, `branching.md`), `docs/tasks/`, `docs/notes/`, `docs/spikes/`, `spikes/cad/` | 두 회사를 함께 다루는 내부 문서 | 회사 브랜치에 그대로 두면 상대 회사 이름이 보인다(아래 "정할 것") |
-| `CLAUDE.md`, `README.md`, `.claude/` | 작업 규칙 | 나눈 뒤 브랜치 규칙을 더한다 |
+## 처음 나눌 때 한 것 (2026-12-10, SPLIT-4)
 
-### 경동 전용 (`kyungdong` 브랜치에만)
+1. main(`3bcc807`)에 태그 `before-company-split`.
+2. 그 지점에서 `kyungdong`, `onetouch` 브랜치를 만들고 상대 회사 전용 파일을 지운 커밋을 올렸다.
+3. main용 작업 브랜치 `feat/split-4-common`: 공통 준비(범위 검사, CI, e2e 묶음을 회사 폴더로, 문서) → 회사 파일 삭제 커밋.
+4. 회사 브랜치용 작업 브랜치(`feat/split-4-kyungdong`, `feat/split-4-onetouch`): 공통 준비를 병합 → 삭제 커밋을 `-s ours`로 적기 → 내부 문서 지우기 → 회사 규칙 파일(`.claude/rules/company.md`) → 회사 브랜치의 기본 회사 값.
 
-| 경로 | 파일 수 |
-|---|---|
-| `backend/app/companies/kyungdong/` | 17 |
-| `backend/simulator/kyungdong/` | 8 |
-| `deploy/kyungdong/` | 3 |
-| `docs/kyungdong/` | 17 |
-| `docs/kyungdong-baseline.md`, `docs/tasks/07-kyungdong-baseline.md`, `docs/demo/kd-*.md` | 4 |
-| `frontend/e2e/screens.spec.ts`(e2e 바로 아래 묶음) | 지금은 "회사 폴더가 없는 회사의 기본 묶음"이다. `frontend/e2e/companies/kyungdong/`로 옮긴다 |
+잰 값(백엔드 전체): 나누기 전 1,298 통과 / main 916 통과·건너뜀 1 / 회사 브랜치의 값은 각 PR에 적었다.
+건너뜀 1건은 설비 수집 흐름 테스트다(설비 구성이 있는 회사가 없으면 대상 목록이 빈다).
 
-### 원터치 전용 (`onetouch` 브랜치에만)
+## [가정]으로 정한 것
 
-| 경로 | 파일 수 |
-|---|---|
-| `backend/app/companies/onetouch/` | 9 |
-| `backend/simulator/onetouch/` | 5 |
-| `deploy/onetouch/` | 3 |
-| `docs/onetouch/` | 36 |
-| `frontend/e2e/companies/onetouch/` | 1 |
+- 내부 문서는 main에만 둔다(회사 브랜치에서 지운다). 코드 주석이 가리키는 `docs/agent-design.md` 등은 main의 문서를 뜻한다.
+- CLAUDE.md의 회사별 규칙(자료 위치, 승인 범위, 기록 위치)은 회사 브랜치의 `.claude/rules/company.md`로 옮겼다. main의 CLAUDE.md에는 회사 이름이 없다.
+- 기능 목록의 기준: 회사 브랜치에서는 그 회사 요구사항 문서의 기능 표와 `features.json`을 견준다. main에는 견줄 문서가 없어 `features.json` 자체(45개, 중복, 경로)만 본다. 경동 계획서의 모듈 이름 "데이터관리"는 화면 메뉴 "데이터허브관리"와 달라 문서에 대응 한 줄을 적었다.
+- main의 `.env.example` 기본 회사는 테스트 전용 회사 `testco`다. 이 값으로는 화면이 뜨지 않는다(앱은 회사 폴더가 있어야 뜬다). compose 설정 검사와 테스트에만 쓴다.
+- 줄임말(DB·볼륨 이름의 `kd`/`ot`, 요구사항 번호 접두어 `KD-`)은 범위 검사 대상이 아니다. `docker-compose.yml`의 볼륨 선언에는 두 회사의 볼륨 이름이 줄임말로 남아 있다(브랜치마다 다르게 두면 내려보낼 때마다 충돌한다).
+- CI에 e2e는 넣지 않았다(이미지 3.7GB, 한 번에 6~15분).
+- 한 회사만 쓰는 표의 migration은 공통에 둔다(번호가 한 줄로 이어져야 한다).
 
-## 먼저 할 일 (나누기 전, main에서)
+## 사용자가 GitHub에서 할 설정 (Claude는 바꾸지 않았다)
 
-1. #52 ~ #55 병합.
-2. 회사를 성질로 고르는 테스트 14개 파일을 테스트 전용 회사로 돌리게 바꾼다. 방법: `tests/company_fixtures/`에 성질별 테스트 회사 프로필(중량 견적 회사, 견적 구조 회사)을 두고, 실제 회사 모듈이 필요한 테스트(도면 규칙, 견적 도구)는 회사 폴더 안 `backend/app/companies/<회사>/tests/`로 옮겨 그 회사 브랜치에서만 돈다. 테스트 수는 줄지 않는다(자리만 옮긴다).
-   - **진행 (2026-12-08, SPLIT-2)**: 재 보니 14개 파일이 아니었다. 회사 폴더를 하나씩 가리고(`app/companies/<회사>`, `simulator/<회사>`, `tests/companies/<회사>`를 빈 폴더로 덮어) 백엔드 전체를 돌린 결과다.
-
-     | | 손대기 전 | 1단계 뒤 |
-     |---|---|---|
-     | 평소(두 회사 다 있음) | 1,249 통과 | 1,249 통과 |
-     | 원터치 폴더 없음(경동 브랜치) | 14개 파일, 실패·오류 60 | 5개 파일, 실패 15 |
-     | 경동 폴더 없음(원터치 브랜치) | 43개 파일(24개는 수집부터 실패, 테스트 300여 개가 돌지 못함) | 14개 파일, 실패 22(수집 오류 없음) |
-
-   - **1단계에서 한 것**: 회사 전용 테스트의 자리를 `backend/tests/companies/<회사>/`로 정했다(위에 적은 `app/companies/<회사>/tests/`가 아니다 — 공용 fixture인 `tests/conftest.py`가 그대로 적용되게 하려는 것이다. 회사 브랜치를 만들 때 이 폴더도 함께 지운다). 경동 22개 파일(도면·BOM·원가·견적서·자료 요청 표·가상 도면 흐름과 그 도우미), 원터치 8개 파일(현장·부재 목록·중량 견적·현장 작업지시)을 옮겼다. 두 회사가 섞여 있던 견적 도구 테스트와 흐름 테스트는 회사별 파일로 나눴고, 공용 도우미는 `tests/flow_helpers.py`로 뺐다. 테스트 수는 그대로다(1,249).
-   - **2단계에서 한 것 (2026-12-08)**: 남아 있던 "일부 테스트만 한 회사에 기대는" 파일을 정리했다.
-     - 테스트 전용 회사를 하나 더 두었다: `tests/company_fixtures/testplant`(공정 10개·검사 3종·리드타임 KPI·가상 생산 시나리오가 있다. 이름·일수·기준값은 모두 지어낸 것이고 어느 회사의 값도 아니다). 가상 생산 시나리오를 "설치된 첫 회사"에서 가져오던 공통 테스트 22개 파일(`scenario_company()`)은 이제 이 회사로 돈다. 기본 테스트 회사 `testco`는 그대로 "표준 공정이 없는 회사"다.
-     - 한 회사의 값을 보는 테스트는 그 회사 폴더로 옮겼다: 계획서 값 프로필 테스트, 설비 구성이 있는지(원터치), 공정 대응표·양식 가져오기 경로·가상 문서 묶음과 평가 문항·시나리오의 기준값 맞춤(경동). 가상 문서 묶음처럼 확인의 본문이 긴 것은 공통 파일에 `check_*` 함수로 두고 회사 폴더의 테스트가 부른다.
-     - 두 회사 이름을 직접 쓰던 `test_company_separation`, `test_data_environment`는 "이 실행 환경에 들어 있는 회사 가운데 둘"로 돈다. 회사가 하나만 있는 브랜치에서는 그 회사와 테스트 전용 회사가 짝이 된다.
-     - 단언 하나를 바꿨다: "시나리오가 있는 회사가 둘 이상" → "하나 이상"(`test_company_scenarios`). 회사가 하나인 브랜치에서 참일 수 없는 단언이었다.
-   - **2단계 뒤 잰 값**(백엔드 전체): 평소 1,270 통과 / 원터치 폴더 없음 1,181 통과, 건너뜀 1 / 경동 폴더 없음 983 통과 / **두 회사 폴더 모두 없음(main의 목표 모습) 896 통과, 건너뜀 1**. 실패는 없다. 테스트 수가 1,249 → 1,270으로 는 것은 회사 폴더에 새로 둔 확인(이 회사의 양식 경로, 설비 구성, 시나리오) 때문이다.
-   - **남은 것**: 건너뜀 1건은 설비 수집 흐름 테스트(`test_iot_pipeline`)다. 설비 구성이 있는 회사가 없으면 대상 목록이 비어 pytest가 건너뛴다(원터치 폴더가 없을 때). main에서도 이 흐름을 돌리려면 테스트 전용 회사에 설비 구성과 가상 설비를 둬야 한다.
-3. e2e 바로 아래의 묶음을 `frontend/e2e/companies/kyungdong/`로 옮기고, 공통 묶음(로그인, 없는 주소, 권한)은 테스트 전용 회사로 돌 수 있는지 본다.
-4. 공통 화면의 회사 고유의 말 22개 파일을 회사 프로필의 문구로 옮긴다(기준선을 0으로).
-   - **살펴본 결과 (2026-12-08, 아직 손대지 않았다)**: 79번은 세 덩어리다.
-
-     | 덩어리 | 파일 | 횟수 | 성격 |
-     |---|---|---|---|
-     | 견적 구조 기능의 말 | 15 (`app/qte_bom.py`, `qte_options_api.py`, `qte_quote_doc.py`, `request_form.py`, `request_import.py`, `models.py`, 화면 `QteBomPage.tsx`·`QteOptionPricesTab.tsx` 등) | 52 | 절반은 화면·엑셀 양식에 나가는 문구(가격 기준의 종류 이름, 양식 시트 이름, 양식 칸 값을 종류 코드로 읽는 표), 절반은 주석 |
-     | 자료 요청 템플릿의 항목 | 1 (`data_requests/specs.py`) | 19 | 한 회사 설비·도면 항목을 예로 든 템플릿 내용 |
-     | 회사 코드 기본값 | 6 (`docker-compose*.yml`, `.env.example`, `scripts/` 2개, `data_requests/markdown.py`) | 8 | 실행·배포의 기본 회사 값 |
-
-   - 첫 덩어리는 낱말만 바꿔서 될 일이 아니다. 견적 구조 원가·옵션 가격 기준·자료 요청 표는 기능 전체가 한 회사 것이고, 문구가 모듈 상수(양식 시트 이름이 곧 읽기 규칙의 열쇠)로 박혀 있다. 길은 둘이다: (가) 그 모듈들을 회사 폴더로 옮기고 경로(API)를 회사 프로필에 따라 붙인다 — 중량 견적이 이미 이 모양이다(`weight_quote_module`). (나) 모듈은 공통에 두고 문구만 회사별 말(`TERM_KEYS`)로 뺀다. (가)가 "main에는 공통만"이라는 목표에 맞지만 견적 구조 테스트 40여 개와 화면을 함께 옮기는 큰 일이다. **사용자가 정할 것**에 올린다.
-   - 셋째 덩어리(기본 회사 값)는 실행 환경에 닿는다(`.env`는 사용자가 고친다). 브랜치를 나눌 때 회사 브랜치의 기본값으로 정리하는 것이 자연스럽다.
-   - **한 것 (2026-12-09, SPLIT-3, 사용자 결정: 회사 폴더로 옮긴다)**
-     - 견적 구조 기능을 회사 폴더로 옮겼다. 백엔드 `app/companies/<회사>/`: 견적 구조 원가의 줄 계산(`quote_structure.py`), 옵션 가격 기준 API(`options_api.py`), 작업량 기준 API(`work_api.py`), 자료 요청 표 양식·넣기·API(`request_form.py`, `request_import.py`, `request_import_api.py`). 화면 `frontend/src/companies/<회사>/`: 견적별 입력, 기준 탭 둘, 자료 요청 표 가져오기. 양식의 시트 이름은 그대로다.
-     - 공통에 남은 것은 틀뿐이다: 회사 프로필의 `cost_structure_module`(줄 계산 모듈)과 `api_modules`(회사 전용 API), 그것을 앱에 붙이는 `app/company_api.py`, 화면 쪽의 `frontend/src/companies/index.ts`(로그인 정보의 `company_code`로 그 회사 화면만 읽는다). 앱은 설정된 회사의 API만 붙이고, 다른 회사에서 그 주소를 부르면 404다.
-     - 자료 요청 템플릿의 예시값은 정의(`data_requests/specs.py`)에 자리표(`{ex:이름}`)로 두고 회사 폴더의 `request_examples.py`에서 읽는다. 요청 문서의 표는 그 문서 폴더의 회사 예시값으로 만든다.
-     - 기본 회사 값: 주석·사용법의 회사 문서 경로는 `docs/<회사>/…`로 적었고, 기능 동기화 검사는 기능 목록 표가 있는 요구사항 문서를 찾아 쓴다.
-     - **남은 수: 1개 파일 1번**(`.env.example`의 `COMPANY` 기본값). 비우면 새로 받은 사람의 모든 compose 명령이 막혀 그대로 두었다. 브랜치를 나누면 회사 브랜치마다 자기 값이 된다.
-     - 기준 결과 비교(옮기기 전·후, 저장소 밖 `~/e2e-results/<회사>/golden-2026-12-09/`): API 응답 값 55개 파일이 모두 같다. 다른 곳은 API 문서뿐이다(모듈 경로에서 나오는 내부 이름 둘, 로그인 정보의 `company_code` 칸, 설명문 한 줄). e2e는 앞뒤 모두 53 통과·1 실패(같은 테스트, 옮기기 전부터 있던 실패)다. 화면 그림 66장은 실행 번호·시각·움직임이 찍힌 순간이 달라 화소로는 같지 않고, 옮긴 화면과 가장 많이 다른 그림을 눈으로 대조했을 때 문구는 같았다.
-     - 잰 값(백엔드 전체): 평소 1,277 통과 / 원터치 폴더 없음 1,188 통과, 건너뜀 1 / 경동 폴더 없음 983 통과 / 두 회사 폴더 모두 없음 896 통과, 건너뜀 1.
-     - **나눌 때 볼 것**: 기능 동기화 검사는 기능 목록 표가 있는 요구사항 문서가 하나 있어야 돈다. 그 문서가 없는 브랜치(상대 회사 문서를 지운 회사 브랜치, 두 회사 문서를 모두 지운 main)에서는 기능 목록의 기준을 어디에 둘지 먼저 정해야 한다. 기초데이터 양식(`baseline_form.py`, `hub_baseline.py`)은 공통 자리에 그대로 있다(회사 조건은 `import_forms`로 건다). 양식 내용이 한 회사 것이므로 나눌 때 회사 폴더로 옮길지 다시 본다.
-5. CI: main은 테스트 전용 회사로만, 회사 브랜치는 그 회사로 backend·e2e를 돌리게 `ci.yml`의 브랜치 조건을 더한다.
-
-## 순서 (먼저 할 일이 끝난 뒤)
-
-1. 태그 `before-company-split`을 main에 달고 push.
-2. `kyungdong`, `onetouch` 브랜치를 main에서 만들고, 각 브랜치에서 상대 회사 전용 파일을 지우는 커밋을 올려 push.
-3. main에서 두 회사 전용 파일을 지우는 PR을 만든다(병합은 사용자가). 병합 전까지 main은 지금 그대로다.
-4. `scripts/dev.sh`, `CLAUDE.md`, `README.md`, `/menu-dev`, 배포 문서에 "공통은 main, 회사 것은 회사 브랜치"를 적는다.
-5. 확인: 세 브랜치에서 각각 검사 전체, 회사 브랜치에 상대 회사 이름이 없는지(`git grep`), 두 회사 가상 환경에서 e2e.
-
-하지 않는 것: 강제 push, 기록 다시 쓰기, 브랜치 삭제. GitHub의 기본 브랜치와 보호 규칙은 사용자가 정한다.
-
-## 사용자가 정할 것
-
-- 두 회사를 함께 다루는 내부 문서(`docs/decisions.md` 등)를 회사 브랜치에도 둘지. 두면 회사 브랜치에 상대 회사 이름이 남는다. [제안] main에만 두고 회사 브랜치에서는 지운다.
-- 한 회사만 쓰는 표의 migration을 공통에 계속 둘지. [제안] 그대로 둔다(migration 번호가 한 줄로 이어져야 하고, 빈 표는 해가 없다).
-- 견적 구조 기능(원가·옵션 가격 기준·자료 요청 표)을 회사 폴더로 옮길지, 공통에 두고 문구만 회사별 말로 뺄지("먼저 할 일" 4번). [제안] 회사 폴더로 옮긴다(중량 견적과 같은 모양).
-- GitHub에서 할 설정: `kyungdong`·`onetouch` 브랜치 보호(직접 push 금지, CI 통과 필수), 기본 브랜치는 main 그대로.
-- 회사 브랜치로 나눈 뒤 공통 변경을 회사 브랜치에 넣는 방법: main → 회사 브랜치 병합 PR(사람이 병합) [제안].
+1. Settings → Branches → Add branch ruleset(또는 protection rule): 대상 `main`, `kyungdong`, `onetouch`.
+2. "Require a pull request before merging" 켜기(직접 push 금지).
+3. "Require status checks to pass" 켜고 검사 넷을 고른다: `backend`, `frontend`, `sync`, `compose`.
+4. "Block force pushes"와 "Restrict deletions" 켜기.
+5. Settings → General → Pull Requests: "Allow merge commits"만 켜고 "Allow squash merging"·"Allow rebase merging"은 끈다(위 "지키는 것").
+6. 기본 브랜치는 `main` 그대로 둔다.
