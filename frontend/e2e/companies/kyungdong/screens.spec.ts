@@ -282,7 +282,10 @@ test.describe('관리자', () => {
     const first = page.locator('tr.ant-table-row').first()
     await expect(first).toBeVisible()
     await expect(first).toContainText(/지남|일/)
+    // 위험 판단 규칙과 이 화면에 없는 것의 설명은 도움말 단추 뒤에 있다
+    await page.locator('.ant-layout-content').getByRole('button', { name: '도움말' }).first().click()
     await expect(page.getByText('설비 셋업값 추천은 이 화면에 없습니다')).toBeVisible()
+    await page.getByRole('heading', { name: '의사결정 지원' }).click()
     await page.getByLabel('납기 임박 일수').fill('30')
     await page.getByLabel('납기 임박 일수').press('Tab')
     await expect(page.getByText(/지금 30일/)).toBeVisible()
@@ -699,7 +702,8 @@ test.describe('관리자', () => {
     await page.goto('/dsh-03')
     await expect(page.locator('.ant-layout-content, main').first()).toContainText(/설비/)
     await page.goto('/prc-02')
-    await expect(page.getByText('공정 데이터 모니터링').first()).toBeVisible()
+    // 제목은 이 회사의 메뉴 이름이다
+    await expect(page.getByRole('heading', { name: '설비 수집 값' })).toBeVisible()
   })
 
   test('26 도면·BOM·원가 화면 열림 (기존 화면)', async ({ page }) => {
