@@ -39,7 +39,9 @@ def _confirmed(client: TestClient, price: str, customer_name: str) -> dict[str, 
     """받는 곳을 적고 값을 채워 확정한 견적(테스트 전용 회사의 견적 도구)."""
     made = _create(client)
     url = f"/qte/estimates/{made['id']}"
-    head = client.patch(url, json={"customer_name": customer_name}, headers=CSRF)
+    head = client.patch(
+        url, json={"customer_name": customer_name, "validity": "견적일로부터 30일"}, headers=CSRF
+    )
     assert head.status_code == 200, head.text
     assert _edit(client, made, _cell(made, "item:1", "unit_price"), value=price).status_code == 200
     fee = _cell(made, "transport", "fee")

@@ -9,6 +9,8 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/types'
 import { useMe } from '../auth/context'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -139,9 +141,7 @@ export function ClaimsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        클레임분석
-      </Typography.Title>
+      <PageTitle />
       {claims.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다." />
       )}
@@ -154,7 +154,14 @@ export function ClaimsPage() {
               <Statistic title="처리 중" value={stats.open_count} suffix="건" />
               <Statistic title="출하 완료" value={stats.shipped_count} suffix="건" />
               <Statistic
-                title="클레임률 [가정] (클레임이 있는 출하 ÷ 출하 완료)"
+                title={
+                  <>
+                    클레임률{' '}
+                    <HelpNote label="">
+                      클레임률 = 클레임이 있는 출하 ÷ 출하 완료. 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
+                    </HelpNote>
+                  </>
+                }
                 value={stats.claim_rate ?? '값 없음'}
                 suffix={stats.claim_rate === null ? undefined : '%'}
               />
@@ -253,7 +260,7 @@ export function ClaimsPage() {
               <Form.Item
                 label="클레임 번호"
                 name="claim_no"
-                extra="비워 두면 접수일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+                extra="비워 두면 접수일 기준으로 자동 부여합니다."
                 rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
               >
                 <Input autoComplete="off" placeholder="자동 부여" />

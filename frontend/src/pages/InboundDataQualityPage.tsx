@@ -6,6 +6,8 @@ import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { InboundCheck, InboundCheckLot, InboundDataQuality, InboundGradeGroup } from '../api/types'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const LOT_COLUMNS: TableColumnsType<InboundCheckLot> = [
@@ -60,17 +62,15 @@ export function InboundDataQualityPage() {
   const warnings = data?.checks.filter((c) => c.severity === 'warning').reduce((sum, c) => sum + c.count, 0)
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        입고 데이터관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 LOT과 점검 결과는 가상 데이터 기준입니다." />
       )}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 입고 LOT의 기록이 서로 맞는지 규칙 6개로 점검합니다. 이 화면은 확인할 LOT을 찾아 주기만 하고, 고치는 일은{' '}
         <Link to="/inb-01">입고관리</Link>와 <Link to="/shp-03">검사결과관리</Link>에서 합니다. ERP 자동 동기화는 아직 없습니다(연계할 ERP가
         정해지지 않았습니다).
-      </Typography.Text>
+      </HelpNote>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (

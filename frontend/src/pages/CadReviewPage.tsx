@@ -27,6 +27,7 @@ import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { CadFeature, CadFeatureEdit, CadFileDetail, CadFileSummary, CadMethodChoice, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
 const STATUS: Record<string, { text: string; color: string }> = {
@@ -408,7 +409,7 @@ export function CadReviewPage() {
 
   return (
     <>
-      <Typography.Title level={4}>객체 인식 결과 관리</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         <Select
           showSearch
