@@ -388,7 +388,7 @@ services:
       # 아래 둘은 scripts/dev.sh e2e가 실행할 때 만든다(.env에 두지 않는다)
       E2E_PASSWORD: ${E2E_PASSWORD:-}
       E2E_RUN_ID: ${E2E_RUN_ID:-}
-      # 회사 폴더의 테스트 묶음(없으면 기본 묶음). scripts/dev.sh e2e가 정한다
+      # 회사 폴더의 테스트 묶음(e2e/companies/<회사>/). scripts/dev.sh e2e가 정한다
       E2E_SPEC: ${E2E_SPEC:-}
     volumes:
       - ./frontend:/app

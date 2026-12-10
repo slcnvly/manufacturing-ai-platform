@@ -12,7 +12,7 @@
 #   3) tests/, data_requests/ 가 없고 pytest·ruff·mypy가 설치돼 있지 않다
 #   4) 이 회사의 프로필은 있고 root가 아닌 사용자로 실행한다
 #   5) frontend 이미지에 원본 소스(src/, node_modules/)가 없고 정적 파일이 있다
-# 다른 회사의 코드·표시 이름은 저장소의 회사 폴더(backend/app/companies/*/profile.py)에서 읽는다.
+# 다른 회사의 코드·이름은 회사 목록(scripts/company_names.txt)에서 읽는다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,17 +26,23 @@ LEGACY_MIGRATIONS="0003_v05_orders|0004_agent_questions|0005_baseline_form|0006_
 bad() { echo "  [실패] $*" >&2; fail=1; }
 ok() { echo "  [통과] $*"; }
 
-# 다른 회사의 코드와 표시 이름
+# 다른 회사의 코드와 이름. 회사 브랜치에는 다른 회사의 폴더가 없으므로 회사 목록에서 읽는다
+# (scripts/company_names.txt, 글자를 뒤집어 적혀 있다. 첫 칸이 회사 코드, 나머지가 이름).
 others=()
 names=()
-for profile in backend/app/companies/*/profile.py; do
-  code="$(basename "$(dirname "$profile")")"
-  [ "$code" = "$company" ] && continue
+known=0
+while read -r line; do
+  case "$line" in '' | '#'*) continue ;; esac
+  # shellcheck disable=SC2046
+  set -- $(echo "$line" | rev)
+  # rev는 줄 전체를 뒤집으므로 칸 순서도 뒤집힌다: 마지막 칸이 회사 코드다
+  code="${!#}"
+  if [ "$code" = "$company" ]; then known=1; continue; fi
   others+=("$code")
-  name="$(grep -o 'display_name="[^"]*"' "$profile" | head -1 | cut -d'"' -f2)"
-  [ -n "$name" ] && names+=("$name")
-done
-[ "${#others[@]}" -gt 0 ] || { echo "다른 회사 폴더가 없어 견줄 것이 없습니다." >&2; exit 2; }
+  while [ "$#" -gt 1 ]; do names+=("$1"); shift; done
+done <scripts/company_names.txt
+[ "$known" -eq 1 ] || { echo "회사 목록(scripts/company_names.txt)에 없는 회사입니다: ${company}" >&2; exit 2; }
+[ "${#others[@]}" -gt 0 ] || { echo "회사 목록에 다른 회사가 없어 견줄 것이 없습니다." >&2; exit 2; }
 
 layer_files() {
   # 이미지의 모든 층에 들어 있는 파일 경로(지워진 파일의 원래 층 포함)
