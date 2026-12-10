@@ -252,6 +252,9 @@ class EstimateKit:
     summary_first: bool = False
     # 견적서 머리 칸의 순서와 말(회사 견적서 첫 쪽)
     head: tuple[tuple[str, str], ...] = HEAD_FIELDS
+    # 확정하려면 비어 있으면 안 되는 머리 칸(칸 이름).
+    # 비어 있으면 확인 목록에 빨강 "없음"으로 나온다
+    confirm_requires: tuple[str, ...] = ("customer_name", "validity")
     # 확정한 견적 → 작업지시. 만든 제작 건(app.models.ProductionOrder, flush한 것) 목록을 돌려준다.
     # 없으면 공통 방식(견적 한 건 = 작업지시 한 건)으로 만든다
     to_work: Callable[[WorkRequest], Sequence[Any]] | None = None
@@ -309,8 +312,21 @@ CONFIRM_BLOCKED_MISSING = '없음(빨강) 항목은 값을 넣거나 "0이 맞�
 CONFIRM_BLOCKED_ESTIMATED = '추정(노랑) 항목은 "추천값 그대로 씀"을 확인해야 확정됩니다.'
 
 
-def confirm_blockers(counts: Counts) -> list[str]:
+def head_missing(kit: EstimateKit, row: Any) -> list[tuple[str, str]]:
+    """확정하려면 있어야 하는데 비어 있는 머리 칸: (칸 이름, 화면에 보이는 말)."""
+    labels = dict(kit.head)
+    return [
+        (name, labels[name])
+        for name in kit.confirm_requires
+        if name in labels and not (getattr(row, name, None) or "").strip()
+    ]
+
+
+def confirm_blockers(counts: Counts, missing_head: Sequence[tuple[str, str]] = ()) -> list[str]:
     blockers: list[str] = []
+    if missing_head:
+        names = ", ".join(label for _, label in missing_head)
+        blockers.append(f"{names} 칸이 비어 있습니다. 적어야 확정됩니다.")
     if counts.open_missing:
         blockers.append(f"{CONFIRM_BLOCKED_MISSING} (남은 것 {counts.open_missing}건)")
     if counts.open_estimated:

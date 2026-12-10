@@ -39,6 +39,8 @@ export interface Me {
   shipment_line_columns: [string, string][]
   // 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없으면 기능 목록의 이름
   feature_labels: Partial<Record<string, string>>
+  // 한 메뉴 줄로 합친 기능(합쳐진 요구사항 ID → 남는 요구사항 ID). 합쳐진 쪽은 메뉴에 없고 주소는 남는 쪽으로 간다
+  merged_features: Partial<Record<string, string>>
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)

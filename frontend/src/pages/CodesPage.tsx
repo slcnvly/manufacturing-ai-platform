@@ -1,13 +1,14 @@
 // MST-03 코드관리(V0.5 최소): 수주가 참조하는 품목·거래처의 등록·조회·사용 여부 변경. 삭제 대신 사용 중지.
 import { PlusOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Flex, Form, Input, Modal, Switch, Table, Tabs, Typography } from 'antd'
+import { Alert, App, Button, Flex, Form, Input, Modal, Switch, Table, Tabs } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { CustomerRow, ItemRow, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 
 const PAGE_SIZE = 20
 
@@ -123,7 +124,7 @@ function ItemsTab({ canWrite }: { canWrite: boolean }) {
           <Form.Item
             label="기본 단위"
             name="default_unit"
-            extra="수주 엑셀의 단위가 비어 있으면 이 단위를 씁니다. [가정] 단위 체계 미확정"
+            extra="수주 엑셀의 단위가 비어 있으면 이 단위를 씁니다."
             rules={[{ required: true, whitespace: true, max: 20 }]}
           >
             <Input placeholder="예: KG, EA" />
@@ -241,7 +242,7 @@ export function CodesPage() {
   const canWrite = me.permissions.MST === 'write'
   return (
     <>
-      <Typography.Title level={4}>코드관리</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={12}>
         <Alert
           type="info"

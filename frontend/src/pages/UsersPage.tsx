@@ -13,7 +13,6 @@ import {
   Switch,
   Table,
   Tag,
-  Typography,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
@@ -21,6 +20,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Role, UserRow } from '../api/types'
 import { useMe } from '../auth/context'
+import { PageTitle } from '../components/PageTitle'
 import { PASSWORD_HINT, passwordLengthRule } from './passwordRules'
 
 const USERS_KEY = ['admin', 'users'] as const
@@ -141,9 +141,7 @@ export function UsersPage() {
   return (
     <>
       <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 16 }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          사용자 관리
-        </Typography.Title>
+        <PageTitle />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ kind: 'create' })}>
           사용자 추가
         </Button>

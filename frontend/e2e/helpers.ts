@@ -155,7 +155,8 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await expect(side.locator('.estimate-group[data-open="true"]')).toHaveCount(1)
   // 없음(빨강): 첫 묶음은 "해당 없음(0이 맞음)"으로, 나머지는 값을 넣는다. 넣을 때마다 줄어든다
   const before = await missing.count()
-  await side.locator('.estimate-group[data-state="missing"]').first().click()
+  // (머리 칸의 "없음" 줄은 펼치는 묶음이 아니다. 값 묶음만 고른다)
+  await side.locator('.estimate-group[data-state="missing"][data-open]').first().click()
   await side.getByRole('button', { name: '해당 없음(0이 맞음)' }).click()
   await expect(page.locator('.estimate-cell[data-origin="zero_ok"]').first()).toContainText('해당 없음(확인함)')
   let left = await missing.count()
@@ -167,6 +168,8 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
     await expect(missing).toHaveCount(left - 1)
     left -= 1
   }
+  // 받는 곳·유효기간이 비어 있으면 확인 목록에 빨강 "없음"으로 남고 확정되지 않는다. 적으면 사라진다
+  await fillRequiredHead(page)
   await expect(summary).toHaveText(/없음 0 · 추정 \d+/)
   await page.screenshot({ path: join(OUT, `${shot}-2-filled.png`), fullPage: true })
   // 추정(노랑)은 한꺼번에 확인한다
@@ -180,12 +183,36 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await expect(page.locator('.ant-steps').first()).toContainText('확정(최종)')
   // 확정한 뒤: 확인한 추정은 작은 "추천값" 표시만, 고친 기록은 무엇을 고쳤는지 보인다
   await expect(estimated.first().locator('.ant-tag')).toHaveText('추천값')
+  // 상태 띠와 목록은 "추정 n" 대신 확인이 끝났다고 말한다
+  await expect(summary).toHaveText(/^확인 끝(\(추천값 \d+칸\))?$/)
   await expect(page.getByText(/: 없음 → /).first()).toBeVisible()
   await page.screenshot({ path: join(OUT, `${shot}-3-confirmed.png`), fullPage: true })
   // 확정한 판은 고치지 않고 새 판을 만든다
   await page.getByRole('button', { name: '새 판 만들기' }).click()
   await expect(toast(page, '판 2을 만들었습니다.')).toBeVisible()
   await expect(page.getByText(/ES-\d{6}-\d+ · 판 2/)).toBeVisible()
+}
+
+// 확정에 필요한 머리 칸(받는 곳, 유효기간)을 채운다. 비어 있는 칸은 확인 목록에 빨강 "없음"으로 나와 있고,
+// 적으면 그 줄이 사라진다. 이미 차 있는 칸은 그대로 둔다.
+export async function fillRequiredHead(page: Page): Promise<void> {
+  const head = page.getByLabel('견적서 머리 칸')
+  const side = page.getByLabel('확인 필요')
+  for (const [label, text] of [
+    ['받는 곳', '가상 거래처'],
+    ['유효기간', '견적일로부터 30일'],
+  ]) {
+    const line = side.locator('.estimate-group[data-state="missing"]').filter({ hasText: `${label} · 적어야 확정됩니다` })
+    if ((await head.getByLabel(label).inputValue()) !== '') {
+      await expect(line).toHaveCount(0)
+      continue
+    }
+    await expect(line).toBeVisible()
+    await head.getByLabel(label).fill(text)
+    await head.getByLabel(label).press('Tab')
+    await expect(line).toHaveCount(0)
+    await expect(head.getByLabel(label)).toHaveValue(text)
+  }
 }
 
 // 끝까지 가는 한 건의 앞쪽(QTE-03): 자료에서 견적을 만들어 건명을 적고(필요하면 받는 곳도 고르고)
@@ -207,6 +234,7 @@ export async function confirmEstimate(page: Page, sourceText: string, title: str
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
     await expect(head.getByLabel('받는 곳')).not.toHaveValue('')
   }
+  await fillRequiredHead(page)
   const missing = page.locator('.estimate-cell[data-state="missing"]')
   for (let left = await missing.count(); left > 0; left -= 1) {
     const input = missing.first().locator('input')
@@ -247,13 +275,14 @@ export async function makeWorkOrdersFromTodo(page: Page, title: string, shot: st
 }
 
 // 역할별 첫 화면: 그 역할의 할 일 묶음과 "지금 처리할 것"이 보인다. 화면 그림은 home-<역할>.png.
-export async function homeScreen(page: Page, shot: string, sections: string[]): Promise<void> {
+// board: 이 역할의 첫 화면에 "지금 처리할 것" 표가 있는가(자기 단계가 없는 역할에게는 표가 없다)
+export async function homeScreen(page: Page, shot: string, sections: string[], board = true): Promise<void> {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /님이 지금 할 일/ })).toBeVisible()
   for (const section of sections) {
     await expect(page.getByLabel(section, { exact: true })).toBeVisible()
   }
-  await expect(page.getByLabel('지금 처리할 것', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('지금 처리할 것', { exact: true })).toHaveCount(board ? 1 : 0)
   await page.screenshot({ path: join(OUT, `${shot}.png`), fullPage: true })
 }
 

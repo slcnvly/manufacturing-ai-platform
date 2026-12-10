@@ -75,8 +75,8 @@ export function RegisterOrderButton() {
             rules={[{ required: true, message: '수주를 고르세요.' }]}
             extra={
               manyWorkOrders()
-                ? `[가정] 수주 1건에 ${word('production_order')}을 여러 건 만들 수 있습니다. 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
-                : `[가정] 수주 1건에 제작 1건. 아직 ${word('production_order')}이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
+                ? `수주 1건에 ${word('production_order')}을 여러 건 만들 수 있습니다. 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
+                : `수주 1건에 제작 1건. 아직 ${word('production_order')}이 없는 확정 수주를 50건까지 보여 줍니다. 수주번호나 고객사를 치면 다시 찾습니다. 수주는 데이터허브관리에서 엑셀로 올립니다.`
             }
           >
             <Select
@@ -107,7 +107,7 @@ export function RegisterOrderButton() {
               label="계획 수량"
               name="planned_quantity"
               rules={[{ pattern: /^\d+(\.\d{1,6})?$/, message: '0보다 큰 수를 넣으세요.' }]}
-              extra="[가정] 이 건으로 만들 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
+              extra="이 건으로 만들 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
             >
               <Input inputMode="decimal" autoComplete="off" />
             </Form.Item>
@@ -182,7 +182,7 @@ export function WorkOrderButton({ order }: { order: OrderProgress }) {
             <Form.Item
               label="작업지시번호"
               name="work_order_no"
-              extra="비워 두면 확정일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+              extra="비워 두면 확정일 기준으로 자동 부여합니다."
               rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
             >
               <Input autoComplete="off" placeholder="자동 부여" />

@@ -10,6 +10,8 @@ import type { WorkStandard, WorkStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 interface StandardForm {
@@ -135,16 +137,14 @@ export function WorkStandardsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        작업표준관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 작업 표준은 가상 데이터이며 실제 작업표준서가 아닙니다." />
       )}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 작업 표준 1줄 = 공정 × {word('product_model')} × 순서(단계). {word('product_model')}을 비우면 모든 제품에 공통인 절차입니다. 온도·압력처럼 숫자로 관리하는
         작업 조건은 이 화면에 두지 않습니다(작업조건관리에서 다룰 예정).
-      </Typography.Text>
+      </HelpNote>
       <Flex gap={8} wrap align="center">
         <Select
           allowClear
