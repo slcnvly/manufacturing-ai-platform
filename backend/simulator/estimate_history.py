@@ -18,6 +18,8 @@ from simulator.company_modules import run as run_company
 from simulator.flow_api import Api, Caller, FlowError
 
 DEFAULT_COUNT = 4
+# 확정에 필요한 머리 칸이 비어 있을 때 넣는 가상 값(칸 이름 → 글)
+HEAD_TEXT = {"customer_name": "가상 거래처", "validity": "견적일로부터 30일"}
 # 지난 견적 사이의 간격(일). 추천 기간(설정값) 안에 들어가게 짧게 둔다
 STEP_DAYS = 45
 # 건마다 값을 조금씩 다르게 한다(추천 근거의 최소~최대가 보이게)
@@ -66,7 +68,14 @@ def run(api: Caller, values: Values, today: date, count: int = DEFAULT_COUNT) ->
             }
             _, estimate = api.call("POST", "/qte/estimates", body)
             _fill(api, estimate, values, 1 + STEP_PERCENT * index / 100)
-            api.call("POST", f"/qte/estimates/{estimate['id']}/accept-estimated")
+            _, now = api.call("POST", f"/qte/estimates/{estimate['id']}/accept-estimated")
+            # 확정에 필요한 머리 칸(받는 곳, 유효기간 등)이 비어 있으면 가상 값으로 채운다
+            head = {
+                missing["key"]: HEAD_TEXT.get(missing["key"], "가상 값")
+                for missing in now.get("head_missing") or []
+            }
+            if head:
+                api.call("PATCH", f"/qte/estimates/{estimate['id']}", head)
             code, _ = api.call("POST", f"/qte/estimates/{estimate['id']}/confirm", allow=(409, 422))
             if code != 200:
                 raise FlowError("가상 견적을 확정하지 못했습니다(확인이 남은 칸이 있습니다).")
