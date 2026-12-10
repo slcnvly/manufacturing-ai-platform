@@ -1278,7 +1278,7 @@ export function SiteQuotePage() {
   ]
   return (
     <>
-      <PageTitle spaced />
+      {/* 화면 제목은 이 화면을 감싸는 틀(QuoteWorkspacePage)이 그린다 */}
       <Flex vertical gap={16}>
         <SitePicker state={state} />
         {site && (

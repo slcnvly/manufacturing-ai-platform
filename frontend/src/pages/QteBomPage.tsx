@@ -444,9 +444,7 @@ export function QteCostPage() {
       </Flex>
   )
   return (
-    <>
-      <PageTitle spaced />
-      {structure ? <structure.CostTabs costTab={costTab} canWrite={me.permissions.QTE === 'write'} /> : costTab}
-    </>
+    // 화면 제목은 이 화면을 감싸는 틀(QuoteWorkspacePage)이 그린다
+    <>{structure ? <structure.CostTabs costTab={costTab} canWrite={me.permissions.QTE === 'write'} /> : costTab}</>
   )
 }
