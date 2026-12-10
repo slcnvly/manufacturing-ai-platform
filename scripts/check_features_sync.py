@@ -1,10 +1,11 @@
 """요구사항 동기화 검사.
 
-요구사항 문서(docs/<회사>/requirements.md 가운데 "기능 목록" 표가 있는 것)와
+이 브랜치에 들어 있는 회사의 요구사항 문서(docs/<회사>/requirements.md의 기능 표)와
 frontend/src/features.json이 다음을 만족하는지 검사한다.
   - 기능 ID 집합이 정확히 같다(45개, 중복 없음)
   - 같은 ID의 상위 메뉴와 기능명이 같다
   - features.json의 경로가 비어 있지 않고 중복되지 않는다
+회사가 없는 브랜치(공통만 있는 main)에서는 견줄 문서가 없어 features.json 자체만 본다.
 
 실행: python scripts/check_features_sync.py   (저장소 루트에서, 표준 라이브러리만 사용)
 """
@@ -16,29 +17,30 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FEATURES_PATH = REPO_ROOT / "frontend" / "src" / "features.json"
 
 EXPECTED_COUNT = 45
-SECTION_HEADING = "## 기능 목록"
-
-
-def requirements_path(docs_dir: Path = REPO_ROOT / "docs") -> Path:
-    """기능 목록 표가 있는 요구사항 문서(docs/<회사>/requirements.md 가운데 하나뿐이어야 한다)."""
-    found = [
-        path
-        for path in sorted(docs_dir.glob("*/requirements.md"))
-        if any(
-            line.startswith(SECTION_HEADING)
-            for line in path.read_text(encoding="utf-8").splitlines()
-        )
-    ]
-    if len(found) != 1:
-        raise SystemExit(f"기능 목록 표가 있는 요구사항 문서가 {len(found)}개입니다(1개여야 합니다).")
-    return found[0]
-
-
-REQUIREMENTS_PATH = requirements_path()
+# 기능 표가 있는 절의 제목: "## 기능 목록 (45개)" 또는 "## 7. 기능 45개 (…)"
+SECTION_PATTERN = re.compile(r"^## (\d+\.\s*)?기능 (목록|45개)")
 ROW_PATTERN = re.compile(r"^\|\s*([A-Z]{3}-\d{2})\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|")
+ALIAS_PATTERN = re.compile(r"^- 메뉴 이름 대응: (\S+) → (\S+)")
+
+
+def installed_companies(root: Path = REPO_ROOT) -> list[str]:
+    """이 브랜치에 들어 있는 회사(backend/app/companies/<회사>/profile.py)."""
+    return sorted(p.parent.name for p in (root / "backend/app/companies").glob("*/profile.py"))
+
+
+def requirements_paths(root: Path = REPO_ROOT) -> list[Path]:
+    """견줄 요구사항 문서: 이 브랜치에 들어 있는 회사마다 docs/<회사>/requirements.md.
+
+    회사 브랜치에는 그 회사의 문서 하나가 있고, 공통만 있는 브랜치(main)에는 회사가 없어 견줄 문서도
+    없다(features.json 자체의 개수·중복·경로만 본다). 회사는 있는데 문서가 없으면 멈춘다.
+    """
+    paths = [root / "docs" / company / "requirements.md" for company in installed_companies(root)]
+    if missing := [path for path in paths if not path.is_file()]:
+        names = ", ".join(str(path.relative_to(root)) for path in missing)
+        raise SystemExit(f"회사 폴더는 있는데 요구사항 문서가 없습니다: {names}")
+    return paths
 
 
 @dataclass(frozen=True)
@@ -49,16 +51,25 @@ class Feature:
 
 
 def parse_requirements(markdown: str) -> list[Feature]:
-    """'## 기능 목록' 절의 표 행만 읽는다(다음 '## ' 제목 전까지)."""
-    features = []
+    """기능 표가 있는 절의 표 행만 읽는다(다음 '## ' 제목 전까지).
+
+    문서가 메뉴 이름을 다른 표기로 적었으면(회사 계획서의 표기 등) 그 절에 적어 둔 대응
+    ("- 메뉴 이름 대응: 문서의 표기 → 화면 메뉴 이름")으로 바꿔 읽는다. 적어 두지 않은 차이는 불일치다.
+    """
+    rows = []
+    aliases: dict[str, str] = {}
     in_section = False
     for line in markdown.splitlines():
         if line.startswith("## "):
-            in_section = line.startswith(SECTION_HEADING)
+            in_section = SECTION_PATTERN.match(line) is not None
             continue
-        if in_section and (match := ROW_PATTERN.match(line)):
-            features.append(Feature(match[1], match[2], match[3]))
-    return features
+        if not in_section:
+            continue
+        if match := ROW_PATTERN.match(line):
+            rows.append(Feature(match[1], match[2], match[3]))
+        elif match := ALIAS_PATTERN.match(line):
+            aliases[match[1]] = match[2]
+    return [Feature(row.id, aliases.get(row.menu, row.menu), row.name) for row in rows]
 
 
 def parse_features_json(text: str) -> tuple[list[Feature], list[str]]:
@@ -102,16 +113,36 @@ def check(requirements: list[Feature], features: list[Feature], paths: list[str]
     return errors
 
 
+def check_repository(root: Path = REPO_ROOT) -> tuple[list[str], int]:
+    """(문제 목록, 견준 요구사항 문서 수). 문서가 없는 브랜치에서는 features.json만 본다."""
+    features, paths = parse_features_json(
+        (root / "frontend" / "src" / "features.json").read_text(encoding="utf-8")
+    )
+    documents = requirements_paths(root)
+    errors: list[str] = []
+    for document in documents:
+        requirements = parse_requirements(document.read_text(encoding="utf-8"))
+        label = str(document.relative_to(root))
+        errors += [f"{label} — {error}" for error in check(requirements, features, paths)]
+    if not documents:
+        errors += check(features, features, paths)
+    return errors, len(documents)
+
+
 def main() -> int:
-    requirements = parse_requirements(REQUIREMENTS_PATH.read_text(encoding="utf-8"))
-    features, paths = parse_features_json(FEATURES_PATH.read_text(encoding="utf-8"))
-    errors = check(requirements, features, paths)
+    errors, documents = check_repository()
     if errors:
         print("요구사항 동기화 검사 실패:", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
         return 1
-    print(f"요구사항 동기화 검사 통과: 기능 {len(features)}개 (ID·상위 메뉴·기능명 일치)")
+    if documents:
+        print(f"요구사항 동기화 검사 통과: 기능 {EXPECTED_COUNT}개 (ID·상위 메뉴·기능명 일치)")
+    else:
+        print(
+            f"요구사항 동기화 검사 통과: 기능 {EXPECTED_COUNT}개 "
+            "(이 브랜치에는 회사가 없어 features.json의 개수·중복·경로만 봤다)"
+        )
     return 0
 
 

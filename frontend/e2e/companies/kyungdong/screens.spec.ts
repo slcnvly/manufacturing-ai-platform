@@ -26,7 +26,7 @@ import {
   stateOf,
   test,
   toast,
-} from './helpers.ts'
+} from '../../helpers.ts'
 
 const ctx = runContext()
 // scripts/dev.sh e2e가 먼저 돌리는 가상 도면·견적 흐름 생성기(simulator.quote_flow)의 첫 건

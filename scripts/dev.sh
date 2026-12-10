@@ -18,6 +18,10 @@
 #   scripts/dev.sh deliverables                산출물 초안(추적표·기능대비표·테스트 결과서) 다시 만들기
 #   scripts/dev.sh reset-synthetic <회사>       그 회사의 가상 DB를 백업한 뒤 새로 만들어 생성기로 다시 채우기
 #
+# 브랜치: 회사는 회사 브랜치에만 들어 있다(main은 공통 코드만, docs/branching.md). <회사>에는 지금
+# 브랜치에 있는 회사(deploy/ 아래 폴더)만 쓸 수 있고, main에서는 백엔드 테스트·린트만 돌린다
+# (docker compose run --rm --no-deps backend pytest — README "테스트, 린트, 타입 검사").
+#
 # 왜 필요한가: Compose는 ${COMPANY}·${DB_VOLUME} 같은 값을 "명령을 친 터미널의 환경변수 → .env" 순서로
 # 읽는다. 다른 터미널에서 deploy/<회사>/<종류>.env를 읽고 켠 컨테이너를, 아무것도 읽지 않은 터미널에서
 # `docker compose up -d`로 다시 켜면 .env 값으로 바뀐 것으로 보고 db·backend를 다시 만든다(다른 DB 볼륨이
@@ -30,6 +34,29 @@ results_dir() {
   # $1 = 회사. 회사 값이 없으면 멈춘다(다른 회사 폴더에 섞어 넣지 않는다).
   local company="${1:?결과 폴더를 정할 회사 값이 없습니다}"
   echo "$HOME/e2e-results/${company}/$(date +%Y-%m-%d)"
+}
+
+branch_companies() {
+  # 이 브랜치에 들어 있는 회사(deploy/ 아래 환경 값이 있는 폴더). 회사 브랜치에는 하나, main에는 없다.
+  local dir
+  for dir in deploy/*/; do
+    [ -f "${dir}synthetic.env" ] && basename "$dir"
+  done
+  true
+}
+
+no_such_env() {
+  # $1 = 찾은 환경 파일. 브랜치마다 들어 있는 회사가 다르므로 지금 브랜치에서 켤 수 있는 회사를 알려 준다.
+  local here
+  here="$(branch_companies | tr '\n' ' ')"
+  echo "없는 환경입니다: $1" >&2
+  if [ -n "$here" ]; then
+    echo "  이 브랜치($(git branch --show-current 2>/dev/null))에서 켤 수 있는 회사: ${here}" >&2
+  else
+    echo "  이 브랜치($(git branch --show-current 2>/dev/null))에는 회사가 없습니다(공통 코드만)." >&2
+    echo "  화면·브라우저 테스트는 회사 브랜치로 바꿔서 합니다: git switch <회사 브랜치> (docs/branching.md)" >&2
+  fi
+  exit 2
 }
 
 running_env() {
@@ -56,7 +83,7 @@ up() {
   local company="${1:?회사 이름이 필요합니다(deploy/ 아래 폴더 이름)}"
   local kind="${2:?데이터 종류가 필요합니다(synthetic 또는 real)}"
   local file="deploy/${company}/${kind}.env"
-  [ -f "$file" ] || { echo "없는 환경입니다: $file" >&2; exit 2; }
+  [ -f "$file" ] || no_such_env "$file"
   if [ "$kind" = "real" ]; then
     echo "실제 데이터 환경입니다. backend가 뜨면서 migration이 자동 적용됩니다."
     echo "먼저 pg_dump 백업을 ~/backups/${company}/ 에 만들었는지 확인하세요(README \"데이터 환경 전환\")."
@@ -89,7 +116,7 @@ backup() {
   local company="${1:?회사 이름이 필요합니다(deploy/ 아래 폴더 이름)}"
   local kind="${2:?데이터 종류가 필요합니다(synthetic 또는 real)}"
   local file="deploy/${company}/${kind}.env"
-  [ -f "$file" ] || { echo "없는 환경입니다: $file" >&2; exit 2; }
+  [ -f "$file" ] || no_such_env "$file"
   set -a
   # shellcheck disable=SC1090
   . "$file"
@@ -149,6 +176,15 @@ load_test_env() {
   # shellcheck disable=SC1090
   . "deploy/${company}/synthetic.env"
   set +a
+}
+
+company_spec() {
+  # 이 회사의 브라우저 테스트 묶음(frontend/e2e/companies/<회사>/). 묶음은 회사 폴더에만 있다.
+  [ -d "frontend/e2e/companies/${COMPANY}" ] || {
+    echo "이 회사의 브라우저 테스트 묶음이 없습니다: frontend/e2e/companies/${COMPANY}/" >&2
+    exit 2
+  }
+  echo "companies/${COMPANY}/*.spec.ts"
 }
 
 test_stack_down() {
@@ -223,7 +259,8 @@ e2e() {
   # 추가 인자는 playwright에 그대로 넘긴다(예: scripts/dev.sh e2e -g "출하관리").
   # KEEP_TEST_STACK=1 이면 끝난 뒤 스택을 내리지 않는다(실패 원인을 볼 때).
   load_test_env
-  local run_id out fixtures password code=0
+  local run_id out fixtures password code=0 spec
+  spec="$(company_spec)"
   run_id="$(date +%m%d%H%M%S)"
   out="$(results_dir "$COMPANY")/${run_id}"
   fixtures="backend/.synthetic/e2e/${run_id}"
@@ -263,9 +300,6 @@ e2e() {
     echo "가상 자료 요청 표를 만들지 못했습니다(종료 코드 ${request_code})." >&2
     return 1
   fi
-  # 회사 폴더에 그 회사의 테스트 묶음이 있으면 그것을 돌린다(없으면 기본 묶음)
-  local spec=""
-  if [ -d "frontend/e2e/companies/${COMPANY}" ]; then spec="companies/${COMPANY}/*.spec.ts"; fi
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="./${fixtures}" \
     E2E_SPEC="$spec" \
     docker compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
@@ -386,7 +420,8 @@ e2e_prod() {
   # DB는 메모리에 두고 가상 데이터를 새로 채운다. 개발용 DB·개발용 스택은 건드리지 않는다.
   # 추가 인자는 playwright에 그대로 넘긴다. KEEP_TEST_STACK=1 이면 끝난 뒤 내리지 않는다.
   load_test_env
-  local run_id out fixtures password code=0 tag ready=""
+  local run_id out fixtures password code=0 tag ready="" spec
+  spec="$(company_spec)"
   run_id="$(date +%m%d%H%M%S)"
   out="$(results_dir "$COMPANY")/prod-${run_id}"
   fixtures="$(mktemp -d)"
@@ -443,6 +478,7 @@ e2e_prod() {
     --drawing "VQD-$(TZ=Asia/Seoul date +%y)-0001_vessel.dxf" >/dev/null
   prod_compose cp backend:/tmp/fixtures/. "$fixtures" >/dev/null
   E2E_PASSWORD="$password" E2E_RUN_ID="$run_id" E2E_OUT_DIR="$out" E2E_FIXTURES_DIR="$fixtures" \
+    E2E_SPEC="$spec" \
     prod_compose --profile e2e run --rm --no-deps -T e2e ./node_modules/.bin/playwright test "$@" || code=$?
   rm -rf "$fixtures"
   echo "결과표: ${out}/index.html (캡처는 같은 폴더, 배포용 이미지 꼬리표 ${tag})"
@@ -538,7 +574,7 @@ reset_synthetic() {
   # 가상 환경에만 쓴다(실제 데이터 DB는 대상이 아니다). 볼륨은 지우지 않는다(down -v를 쓰지 않는다).
   # 사용자 계정도 함께 사라지므로 끝난 뒤 scripts/dev.sh admin 으로 관리자를 다시 만든다.
   local company="${1:?회사 이름이 필요합니다(deploy/ 아래 폴더 이름)}"
-  [ -f "deploy/${company}/synthetic.env" ] || { echo "없는 환경입니다: ${company} synthetic" >&2; exit 2; }
+  [ -f "deploy/${company}/synthetic.env" ] || no_such_env "deploy/${company}/synthetic.env"
   echo "${company}의 가상 DB를 백업한 뒤 지우고 새로 만듭니다(사용자 계정 포함, 가상 데이터만 다시 채웁니다)."
   read -r -p "계속하려면 yes 를 입력: " answer
   [ "$answer" = "yes" ] || { echo "중단했습니다."; exit 1; }

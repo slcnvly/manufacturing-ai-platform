@@ -137,7 +137,10 @@ def test_upgrade_downgrade_roundtrip(test_engine: Engine, alembic_config: Config
 
 @pytest.mark.parametrize(
     ("old_marker", "company", "old_real"),
-    [("reference", "kyungdong", "reference"), ("onetouch", "onetouch", "onetouch")],
+    [
+        ("reference", "kyungdong", "reference"),  # branch-scope: 옛 값
+        ("onetouch", "onetouch", "onetouch"),  # branch-scope: 옛 값
+    ],
 )
 def test_0011_converts_marker_and_data_source(
     test_engine: Engine, alembic_config: Config, old_marker: str, company: str, old_real: str
