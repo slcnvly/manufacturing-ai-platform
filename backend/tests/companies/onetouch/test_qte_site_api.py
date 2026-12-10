@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app.company import installed_companies, load_profile
-from tests.helpers import CSRF, audit_rows, audit_text
+from tests.helpers import CSRF, audit_holds_number, audit_rows, holds_number
 from tests.order_helpers import admin_client, override_settings, role_client, seed_master
 
 MakeClient = Callable[[], TestClient]
@@ -289,9 +289,9 @@ def test_qte03_prices_are_hidden_from_roles_without_price_permission(
     assert all(line["rate_source"] is None for line in body["lines"])
     assert body["missing_inputs"] == [] and "협의 단가 없음(일반 단가 사용)" not in body["notes"]
     for word in ("144000", "1200", "300000", "50000"):
-        assert word not in response.text
+        assert not holds_number(body, word)
     # 감사 로그에 단가 값이 남지 않는다
-    assert "1000" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "1000")
 
 
 def test_qte03_rate_rules_and_validation(

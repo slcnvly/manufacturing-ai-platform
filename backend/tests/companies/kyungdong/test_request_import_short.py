@@ -38,7 +38,7 @@ from tests.companies.kyungdong.company_generators import (
 )
 from tests.companies.kyungdong.test_qte_cad import MakeClient
 from tests.companies.kyungdong.test_request_import import _all, _confirm, _rows, _sheets, _upload
-from tests.helpers import audit_text
+from tests.helpers import audit_holds_number
 from tests.order_helpers import admin_client, role_client
 
 LIMITS = UploadLimits(50_000_000, 200, 5000)
@@ -204,7 +204,7 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
         "가상 제어반": Decimal("1500000"),
     }
     assert "구매처: 가상 상사" in parts["가상 사이트 글라스"]["remarks"]
-    assert "1500000" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "1500000")
 
     # 작업량 기준 화면과 견적 이력 화면에 바로 보인다
     listing = client.get("/qte/work-standards").json()["items"]

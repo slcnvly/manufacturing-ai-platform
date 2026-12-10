@@ -20,7 +20,7 @@ from sqlalchemy import Engine
 
 from app.estimate import count_states, summary_text, won
 from app.estimate_recommend import Observation, median, recommend
-from tests.helpers import CSRF, audit_rows, audit_text, execute
+from tests.helpers import CSRF, audit_holds_number, audit_rows, execute
 from tests.order_helpers import admin_client, role_client
 
 MakeClient = Callable[[], TestClient]
@@ -155,7 +155,7 @@ def test_qte03_edit_clears_alert_and_recalculates(
     assert edits[0]["old_value"] is None and edits[0]["user_name"]
     # 감사 로그에는 금액이 없다
     assert audit_rows(test_engine, "estimate.value_edited")
-    assert "7654321" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "7654321")
 
 
 def test_qte03_confirm_conditions(make_client: MakeClient, test_engine: Engine) -> None:

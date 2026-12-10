@@ -18,7 +18,7 @@ from sqlalchemy import Engine
 
 from app.qte_rate_import_api import HEADERS
 from tests.companies.onetouch.test_qte_site_api import _company, _customers, _post, _spec
-from tests.helpers import CSRF, audit_rows, audit_text
+from tests.helpers import CSRF, audit_holds_number, audit_rows
 from tests.order_helpers import admin_client, override_settings, role_client
 
 MakeClient = Callable[[], TestClient]
@@ -89,7 +89,7 @@ def test_qte03_rate_import_preview_then_confirm(
     assert [r["after"] for r in audit_rows(test_engine, "weight_rate.imported")] == [
         {"row_count": 3}
     ]
-    assert "1100.5" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "1100.5")
     # 같은 파일을 다시 올리면 모두 "이미 있음"이고 확정은 거부된다
     again = _send(client, content, "preview").json()
     assert again["error_row_count"] == 3

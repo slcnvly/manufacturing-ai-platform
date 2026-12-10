@@ -27,7 +27,7 @@ from app.models import (
     RuleQuote,
     SalesOrder,
 )
-from tests.helpers import CSRF, create_user, login_ok
+from tests.helpers import CSRF, create_user, holds_number, login_ok
 from tests.order_helpers import override_settings
 
 MakeClient = Callable[[], TestClient]
@@ -318,7 +318,7 @@ def test_hub03_dashboard_hides_amounts_without_price_permission(
     assert len(values) == 2 + 2 + 2 + 2  # 전체 2 + 월 2 + 거래처 2 + 품목 2
     assert all(v is None for v in values)
     for amount_text in ("2616", "2001", "615", "2016", "1334.5"):
-        assert amount_text not in response.text
+        assert not holds_number(body, amount_text)
     # 금액 아닌 집계는 그대로 보인다
     assert body["orders"]["line_count"] == 5
     assert body["quotes"]["document_count"] == 3

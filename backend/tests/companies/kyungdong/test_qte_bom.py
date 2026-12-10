@@ -24,7 +24,7 @@ from tests.companies.kyungdong.company_generators import (
     workbook_bytes,
 )
 from tests.companies.kyungdong.test_qte_cad import MakeClient, detail, patch, run_worker, upload_ok
-from tests.helpers import CSRF, audit_rows, execute
+from tests.helpers import CSRF, audit_rows, execute, holds_number
 from tests.order_helpers import admin_client, override_settings, role_client
 
 REQUIRED = ("material", "shell_inner_diameter_mm", "shell_height_mm", "shell_thickness_mm")
@@ -385,7 +385,7 @@ def test_qte03_prices_only_for_price_roles(make_client: MakeClient, test_engine:
     assert not values & {Decimal("6500"), Decimal("2800000")}
     denied = viewer.get(f"/qte/boms/{bom_id}/quote")
     assert denied.status_code == 403
-    assert "amount" not in denied.text and "2800000" not in denied.text
+    assert "amount" not in denied.text and not holds_number(denied.json(), "2800000")
     # 없는 BOM 번호도 403(존재 여부를 알려주지 않음)
     assert viewer.get("/qte/boms/999999/quote").status_code == 403
     logistics = role_client(make_client, test_engine, "log1", "logistics")

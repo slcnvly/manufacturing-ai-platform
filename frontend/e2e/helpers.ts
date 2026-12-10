@@ -9,9 +9,10 @@ import { join } from 'node:path'
 export const OUT = process.env.E2E_OUT ?? '/tmp/e2e-out'
 export const STATE_DIR = join(tmpdir(), 'kd-e2e-state')
 export const FIXTURES = process.env.E2E_FIXTURES ?? '/fixtures'
-export type Role = 'admin' | 'production' | 'logistics' | 'viewer'
+export type Role = 'admin' | 'estimator' | 'production' | 'logistics' | 'viewer'
 export const LOGIN_IDS: Record<Role, string> = {
   admin: 'e2e_admin',
+  estimator: 'e2e_est',
   production: 'e2e_prod',
   logistics: 'e2e_logi',
   viewer: 'e2e_view',

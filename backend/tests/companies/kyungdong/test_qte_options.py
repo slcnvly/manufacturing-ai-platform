@@ -18,7 +18,7 @@ from tests.companies.kyungdong.test_qte_cost_structure import (
     _by_kind,
     setup_structured,
 )
-from tests.helpers import CSRF, audit_rows
+from tests.helpers import CSRF, audit_holds_number, audit_rows
 from tests.order_helpers import admin_client, override_settings, role_client
 
 PANEL = {
@@ -81,9 +81,8 @@ def test_option_price_crud_and_audit_without_amounts(
     assert response.json()["is_active"] is False
     audits = audit_rows(test_engine, "quote_option_price.updated")
     assert len(audits) == 1 and audits[0]["after"]["amount_changed"] is True
-    assert "1800000" not in str(audits) and "1500000" not in str(
-        audit_rows(test_engine, "quote_option_price.created")
-    )
+    assert not audit_holds_number(test_engine, "1800000")
+    assert not audit_holds_number(test_engine, "1500000")
 
 
 @pytest.mark.parametrize(

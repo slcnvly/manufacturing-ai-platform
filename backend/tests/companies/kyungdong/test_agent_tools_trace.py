@@ -19,7 +19,7 @@ from app.agent_tools import FORBIDDEN_OUTPUT, TOOL_DEFINITIONS, ToolContext, run
 from app.config import get_settings
 from tests.companies.kyungdong.scenario import scenario_company, seed_generated
 from tests.companies.kyungdong.test_quote_flow import NOW, generate
-from tests.helpers import create_user, execute
+from tests.helpers import create_user, execute, holds_number
 from tests.order_helpers import admin_client, override_settings
 from tests.trace_helpers import scalar
 
@@ -222,7 +222,7 @@ def test_agt02_trace_lot_matches_screen_and_hides_amount(
     hidden = _run(test_engine, viewer, "trace_lot", {"number": order_no})
     assert hidden.status == "ok" and hidden.output["order"]["prices_hidden"] is True
     assert not _keys(hidden.output) & set(PRICE_KEYS)
-    assert out["order"]["quote_total_amount"] not in json.dumps(hidden.output)
+    assert not holds_number(hidden.output, out["order"]["quote_total_amount"])
 
     missing = _run(test_engine, admin, "trace_lot", {"number": "NO-SUCH-NUMBER"})
     assert missing.status == "ok" and missing.output["count"] == 0
@@ -382,7 +382,7 @@ def test_agt02_quote_breakdown_hides_amounts_and_shares_without_price_permission
         if line["amount"] and Decimal(line["amount"]) > 0:
             assert line["amount"] not in sent
             assert line["share_percent"] not in sent
-    assert full.output["total_amount"] not in json.dumps(hidden.output)
+    assert not holds_number(hidden.output, full.output["total_amount"])
     # 어떤 줄이 있는지는 알려 준다(이름만)
     assert [x["description"] for x in hidden.output["lines"]] == [
         x["description"] for x in full.output["lines"]

@@ -36,7 +36,7 @@ from tests.companies.kyungdong.company_generators import (
     sent_workbook,
 )
 from tests.companies.kyungdong.test_qte_cad import MakeClient
-from tests.helpers import CSRF, audit_rows, audit_text
+from tests.helpers import CSRF, audit_holds_number, audit_rows
 from tests.order_helpers import XLSX_MIME, admin_client, override_settings, role_client
 
 
@@ -279,7 +279,7 @@ def test_preview_then_confirm_applies_each_sheet(
         "unchanged": 2,
         "excluded": 0,
     }
-    assert "23000000" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "23000000")
 
     # 기초데이터 양식의 업로드 이력에는 섞이지 않는다
     assert client.get("/hub/baseline-imports").json()["total"] == 0

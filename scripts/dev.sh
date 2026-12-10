@@ -111,7 +111,7 @@ backup() {
 
 # 자동 테스트·가상 데이터 생성·Agent 평가가 쓰는 테스트 계정(가상 환경에서만 만들 수 있다).
 # 함수 안의 local 배열로 두면 EXIT trap이 돌 때 이미 사라져 비활성화가 건너뛰어지므로 전역에 둔다.
-TEST_ACCOUNTS=("e2e_admin:admin:테스트 관리자" "e2e_prod:production:테스트 생산"
+TEST_ACCOUNTS=("e2e_admin:admin:테스트 관리자" "e2e_est:estimator:테스트 견적" "e2e_prod:production:테스트 생산"
   "e2e_logi:logistics:테스트 물류" "e2e_view:viewer:테스트 조회")
 
 require_synthetic() {

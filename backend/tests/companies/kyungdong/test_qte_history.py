@@ -17,7 +17,7 @@ from app.qte_history_api import TOTAL_MISMATCH, resolve_costs
 from tests.companies.kyungdong.company_generators import VesselSpec
 from tests.companies.kyungdong.test_qte_bom import make_bom, quote, ready_drawing, setup_baseline
 from tests.companies.kyungdong.test_qte_cad import MakeClient
-from tests.helpers import CSRF, audit_rows, audit_text
+from tests.helpers import CSRF, audit_holds_number, audit_rows
 from tests.order_helpers import admin_client, role_client
 
 
@@ -116,8 +116,8 @@ def test_update_flags_drawings_and_costs(make_client: MakeClient, test_engine: E
     rows = audit_rows(test_engine, "quote_history.updated")
     assert len(rows) == 2
     assert rows[0]["after"]["costs_changed"] is True and rows[1]["after"]["costs_changed"] is False
-    assert "23000000" not in audit_text(test_engine)
-    assert "9000000" not in audit_text(test_engine)
+    assert not audit_holds_number(test_engine, "23000000")
+    assert not audit_holds_number(test_engine, "9000000")
 
 
 def test_update_rejects_bad_input_and_keeps_row(
