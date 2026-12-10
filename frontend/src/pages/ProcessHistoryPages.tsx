@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { ProcessAnalysis, ProcessHistory, ProcessStat } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -66,9 +67,7 @@ export function ProcessHistoryPage() {
   const found = candidates.data?.items ?? []
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        공정이력조회
-      </Typography.Title>
+      <PageTitle />
       <Input.Search
         allowClear
         value={text}
@@ -202,9 +201,7 @@ export function ProcessAnalysisPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        공정데이터 분석
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 소요 시간은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
       )}

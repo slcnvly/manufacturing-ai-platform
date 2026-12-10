@@ -5,6 +5,7 @@ import { Alert, Card, Flex, Spin, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { AgentScope } from '../api/types'
 import { AgentAsk } from '../components/AgentAsk'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 // 서버의 문서 검색 도구 이름(backend/app/agent_tools_docs.py)
@@ -22,9 +23,7 @@ function ScopedAgentPage({ code }: { code: string }) {
       {scope.isError && <Alert type="error" showIcon title={errorMessage(scope.error)} />}
       {data && (
         <>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            {data.title}
-          </Typography.Title>
+          <PageTitle />
           {data.data_kind === 'synthetic' && (
             <SyntheticNote text="이 환경의 답은 가상 데이터를 조회한 결과입니다." />
           )}

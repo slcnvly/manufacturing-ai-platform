@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -101,9 +102,7 @@ export function InspectionsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        검사결과관리
-      </Typography.Title>
+      <PageTitle />
       {inspections.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다." />
       )}

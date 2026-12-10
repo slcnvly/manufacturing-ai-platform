@@ -9,6 +9,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import { QuoteAccuracyTab, QuoteHistoryTab } from './QuoteHistoryTabs'
 import type { MlContribution, MlInputImportance, MlModelInfo, MlPrediction, MlPredictionList } from '../api/types'
 import { word } from '../auth/companyWords'
+import { PageTitle } from '../components/PageTitle'
 
 function won(value: string | null): string {
   return value === null ? '-' : `${Number(value).toLocaleString('ko-KR')}원`
@@ -113,9 +114,7 @@ export function QuoteMlPage() {
   )
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        ML분석 — 원가 예측
-      </Typography.Title>
+      <PageTitle />
       <Tabs
         items={[
           { key: 'prediction', label: '원가 예측', children: predictionTab },
@@ -151,9 +150,7 @@ export function QuoteFactorsPage() {
   const hidden = predictions.data?.prices_hidden === true
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        영향요인분석
-      </Typography.Title>
+      <PageTitle />
       {(model.isPending || predictions.isPending) && <Spin />}
       {model.isError && <Alert type="error" showIcon title={errorMessage(model.error)} />}
       {predictions.isError && <Alert type="error" showIcon title={errorMessage(predictions.error)} />}

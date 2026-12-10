@@ -1,7 +1,7 @@
 // INB-02 원자재 이력조회: 원자재 LOT 하나의 입고 → 입고검사 → 사용한 제작 건 → 출하 → 클레임. 읽기 전용.
 // LOT 번호를 직접 넣거나 검색 결과에서 고른다. 단가는 이 화면에 없다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Descriptions, Empty, Flex, Input, Statistic, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Descriptions, Empty, Flex, Input, Statistic, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 function dateTime(value: string | null): string {
@@ -63,9 +64,7 @@ export function LotHistoryPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        원자재 이력조회
-      </Typography.Title>
+      <PageTitle />
       <Input.Search
         allowClear
         placeholder="원자재 LOT 번호(일부만 넣어도 됩니다) 또는 재질·공급처"

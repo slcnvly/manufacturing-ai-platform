@@ -8,6 +8,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { NotificationRule, NotificationRuleList } from '../api/types'
 import { useMe } from '../auth/context'
 import { NotificationList } from '../components/NotificationList'
+import { PageTitle } from '../components/PageTitle'
 
 export function NotificationSettingsPage() {
   const me = useMe()
@@ -61,9 +62,7 @@ export function NotificationSettingsPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        알림 설정
-      </Typography.Title>
+      <PageTitle />
       <Typography.Text type="secondary">
         [가정] 알림은 화면 안에서만 보입니다(메일·메신저로 보내지 않습니다). 알림 목록을 열 때 규칙을 점검해 새 알림을 만들고, 같은 일은 한
         번만 알립니다. 규칙을 끄거나 받는 역할을 바꿔도 이미 만든 알림은 그대로입니다.
@@ -83,9 +82,7 @@ export function NotificationSettingsPage() {
 export function NotificationInboxPage() {
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        알림 및 추천
-      </Typography.Title>
+      <PageTitle />
       <Typography.Text type="secondary">
         내 역할이 받는 알림입니다(납기 위험, 검사 불합격, 설비 수신 끊김, 클레임 등록, 출하가 막힌 건). "Agent에게 설명 요청"을 누르면 통합
         AI질의 화면에 질문이 채워집니다(보내기는 직접 누릅니다. 질문마다 비용이 듭니다). 개선 조건을 스스로 추천하는 기능은 없습니다.

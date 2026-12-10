@@ -279,6 +279,11 @@ class CompanyProfile:
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 화면에 보이는 안내). 메뉴에서 숨기고, 주소로 직접 열면
     # 안내만 보인다. 기능의 코드는 그대로 있다(다른 회사가 쓴다).
     closed_features: Mapping[str, str] = field(default_factory=dict)
+    # 이 회사에서 한 메뉴 줄로 합친 기능(합쳐진 요구사항 ID → 남는 요구사항 ID).
+    # 두 기능이 이 회사에서 같은 화면일 때 쓴다. 합쳐진 쪽은 메뉴에 나오지 않고 그 주소는
+    # 남는 쪽 화면으로 간다.
+    # 기능(API·권한)은 그대로다.
+    merged_features: Mapping[str, str] = field(default_factory=dict)
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

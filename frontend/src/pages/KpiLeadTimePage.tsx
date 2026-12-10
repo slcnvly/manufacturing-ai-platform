@@ -8,6 +8,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { LeadTimeKpi, LeadTimesData } from '../api/types'
 import { undecidedLabel } from '../auth/companyWords'
 import { LeadTimeTile } from '../components/LeadTimeTile'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -44,9 +45,8 @@ export function KpiLeadTimePage() {
   const synthetic = data?.data_kind === 'synthetic'
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        생산성 KPI 조회 — 리드타임
-      </Typography.Title>
+      <PageTitle />
+      <Typography.Text type="secondary">리드타임</Typography.Text>
       {synthetic && (
         <SyntheticNote
           text={`이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다. ${

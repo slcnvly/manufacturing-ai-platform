@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Segmented, Spin, Statistic, Tag, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentState, EquipmentStatus, EquipmentStatusPage as PageData } from '../api/types'
+import { PageTitle } from '../components/PageTitle'
 import { StateTag, SyntheticNotice } from './equipmentCommon'
 import { REFRESH_MS, formatDuration, formatTime } from './equipmentFormat'
 
@@ -134,9 +135,7 @@ export function EquipmentStatusPage() {
   const page = query.data
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        설비상태 모니터링
-      </Typography.Title>
+      <PageTitle />
       <SyntheticNotice kind={page.data_kind} />
       <Flex gap={12} align="center" wrap>
         <Segmented

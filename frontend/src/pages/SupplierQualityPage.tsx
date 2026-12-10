@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { MaterialLot, MaterialLotPage, SupplierQualityData, SupplierQualityRow } from '../api/types'
 import { word } from '../auth/companyWords'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -50,9 +51,7 @@ export function SupplierQualityPage() {
   const data = query.data
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        공급처 품질분석
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 공급처와 숫자는 가상 데이터이며 실제 공급처 평가가 아닙니다." />
       )}

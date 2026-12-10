@@ -13,6 +13,7 @@ import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteBreakdown, Quote
 import { useMe } from '../auth/context'
 import { companyScreens } from '../companies'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
 const BOM_KEY = ['qte', 'bom'] as const
@@ -203,7 +204,7 @@ export function QteBomPage() {
   ]
   return (
     <>
-      <Typography.Title level={4}>BOM자동생성</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         {select}
         {fileId === null && <Alert type="info" showIcon title="도면을 고르세요. 도면에서 읽은 값을 먼저 확인(확정)해야 자재 목록을 만들 수 있습니다." />}
@@ -430,7 +431,7 @@ export function QteCostPage() {
   )
   return (
     <>
-      <Typography.Title level={4}>견적자동산출(규칙 원가)</Typography.Title>
+      <PageTitle spaced />
       {structure ? <structure.CostTabs costTab={costTab} canWrite={me.permissions.QTE === 'write'} /> : costTab}
     </>
   )

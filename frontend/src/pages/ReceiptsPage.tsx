@@ -11,6 +11,7 @@ import type { InboundPlan, InboundPlanList, MaterialLot, MaterialLotPage, Suppli
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { LateSplit } from '../components/LateSplit'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -180,9 +181,7 @@ export function ReceiptsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        입고관리
-      </Typography.Title>
+      <PageTitle />
       {lots.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다." />
       )}

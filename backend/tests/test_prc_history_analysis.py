@@ -213,6 +213,25 @@ def test_prc04_number_candidates_by_part(make_client: MakeClient, test_engine: E
     assert [c for c in narrow if c["kind"] == "material_lot"] == []
 
 
+def test_prc04_recent_numbers(make_client: MakeClient, test_engine: Engine) -> None:
+    """찾기 전에 보여 줄 최근 건: 최근 것부터, 수주번호마다 한 줄 (PRC-04).
+
+    실패 경로: 로그인하지 않으면 401, 건이 없으면 빈 목록.
+    """
+    url = "/prc/recent-numbers"
+    assert make_client().get(url).status_code == 401
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    assert viewer.get(url).json() == {"items": []}
+    make_order(test_engine, "VSO-T-0001")
+    make_order(test_engine, "VSO-T-0002")
+    items = viewer.get(url).json()["items"]
+    assert [(c["kind"], c["number"]) for c in items] == [
+        ("order", "VSO-T-0002"),
+        ("order", "VSO-T-0001"),
+    ]
+    assert all(c["label"] for c in items)
+
+
 def test_prc04_number_candidates_rejects_and_empty(
     make_client: MakeClient, test_engine: Engine
 ) -> None:

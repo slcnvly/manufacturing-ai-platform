@@ -7,6 +7,7 @@ import type { TableColumnsType } from 'antd'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { LeadTimeTile } from '../components/LeadTimeTile'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 import type { DashboardData, DashboardTopEntry, DataKind, DataQualityMetric } from '../api/types'
 import { useMe } from '../auth/context'
@@ -513,9 +514,8 @@ export function DashboardPage() {
   return (
     <Flex vertical gap={16}>
       <EnvironmentHeader environment={environment} label={me.company_name} />
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        데이터시각화 — 현재 DB 데이터 집계
-      </Typography.Title>
+      <PageTitle />
+      <Typography.Text type="secondary">현재 DB 데이터 집계</Typography.Text>
       {dashboard.isError && <Alert type="error" showIcon title={errorMessage(dashboard.error)} />}
       {dashboard.isPending && <Spin />}
       {dashboard.data && (

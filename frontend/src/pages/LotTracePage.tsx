@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const MATCHED: Record<LotTrace['matched_by'], string> = {
@@ -81,9 +82,7 @@ export function LotTracePage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        LOT추적관리
-      </Typography.Title>
+      <PageTitle />
       <Flex gap={8} wrap>
         <Input.Search
           allowClear

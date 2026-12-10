@@ -93,6 +93,8 @@ class MeResponse(BaseModel):
     shipment_line_columns: list[list[str]]
     # 왼쪽 메뉴에서 기능을 부르는 이 회사의 말(요구사항 ID → 이름). 없는 기능은 기능 목록의 이름
     feature_labels: dict[str, str]
+    # 한 메뉴 줄로 합친 기능(합쳐진 요구사항 ID → 남는 요구사항 ID). 합쳐진 쪽은 메뉴에 없다
+    merged_features: dict[str, str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -123,6 +125,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         shipment_columns=[list(pair) for pair in profile.shipment_columns],
         shipment_line_columns=[list(pair) for pair in profile.shipment_line_columns],
         feature_labels=dict(profile.feature_labels),
+        merged_features=dict(profile.merged_features),
     )
 
 

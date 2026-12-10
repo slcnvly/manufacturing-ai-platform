@@ -8,6 +8,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { KpiTargetHistoryRow, KpiTargetItem, KpiTargets, QualityKpis, RateKpi } from '../api/types'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^\d+(\.\d{1,2})?$/
@@ -52,9 +53,7 @@ export function QualityKpiPage() {
   const rates = data ? [...data.inspections.flatMap((i) => [i.fail_rate, i.first_pass_rate]), data.claim_rate] : []
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        품질 KPI 조회
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
       )}
@@ -171,9 +170,7 @@ export function KpiTargetsPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        KPI 관리
-      </Typography.Title>
+      <PageTitle />
       <Typography.Text type="secondary">
         KPI의 기준값과 목표값을 정합니다. 정한 값은 생산성 KPI·품질 KPI·데이터시각화 화면에 바로 쓰입니다. 값을 비우면 "정하지 않음"입니다(0이
         아닙니다). 고치면 이력에 줄이 하나 더해집니다. 설정은 관리자만 할 수 있습니다.

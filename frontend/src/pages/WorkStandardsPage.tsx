@@ -10,6 +10,7 @@ import type { WorkStandard, WorkStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 interface StandardForm {
@@ -135,9 +136,7 @@ export function WorkStandardsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        작업표준관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 작업 표준은 가상 데이터이며 실제 작업표준서가 아닙니다." />
       )}

@@ -44,6 +44,7 @@ import type {
 } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
 import { JOB_STATUS } from './CadAnalysisPage'
 import { SiteMastersPanel } from './SiteMastersPanel'
@@ -287,7 +288,7 @@ export function SiteDrawingsPage() {
   ]
   return (
     <>
-      <Typography.Title level={4}>현장 · 현장 도면</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         {/* 현장을 고르기 전의 기본 화면은 "지금 처리할 것"(현장 목록)이다 */}
         {site === null && <WorkBoard />}
@@ -794,7 +795,7 @@ export function SiteMemberListPage() {
   })
   return (
     <>
-      <Typography.Title level={4}>부재 목록 검토</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         <SitePicker state={state} />
         {site && (
@@ -1277,7 +1278,7 @@ export function SiteQuotePage() {
   ]
   return (
     <>
-      <Typography.Title level={4}>현장 견적</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         <SitePicker state={state} />
         {site && (

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EditableSetting, SystemLimit, SystemSettings } from '../api/types'
 import { useMe } from '../auth/context'
+import { PageTitle } from '../components/PageTitle'
 
 const LIMIT_COLUMNS: TableColumnsType<SystemLimit> = [
   { title: '묶음', dataIndex: 'group' },
@@ -69,9 +70,7 @@ export function SystemSettingsPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        시스템 설정
-      </Typography.Title>
+      <PageTitle />
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (

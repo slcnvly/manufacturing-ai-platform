@@ -10,6 +10,7 @@ import type { QualityStandard, QualityStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^-?\d+(\.\d{1,4})?$/
@@ -154,9 +155,7 @@ export function QualityStandardsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        품질기준 관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 품질기준은 가상 데이터이며 실제 검사 기준이 아닙니다." />
       )}

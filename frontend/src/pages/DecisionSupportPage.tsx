@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DeliveryRiskRow, DeliveryRisks } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const COLUMNS: TableColumnsType<DeliveryRiskRow> = [
@@ -38,9 +39,7 @@ export function DecisionSupportPage() {
   const data = query.data
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        의사결정 지원 — 납기 위험
-      </Typography.Title>
+      <PageTitle />
       {data?.data_source === 'synthetic' && (
         <SyntheticNote text={`이 화면의 ${word('production_order')}과 납기는 가상 데이터입니다.`} />
       )}

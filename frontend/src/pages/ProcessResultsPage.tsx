@@ -13,6 +13,7 @@ import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { manyWorkOrders, word } from '../auth/companyWords'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -146,9 +147,7 @@ export function ProcessResultsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        공정실적관리
-      </Typography.Title>
+      <PageTitle />
       <WorkTodoCard />
       {orders.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 공정 실적은 가상 데이터이며 실제 생산 실적이 아닙니다." />

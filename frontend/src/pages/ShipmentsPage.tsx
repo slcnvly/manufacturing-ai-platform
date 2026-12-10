@@ -11,6 +11,7 @@ import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../ap
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
 import { LateSplit } from '../components/LateSplit'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -267,9 +268,7 @@ export function ShipmentsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        출하관리
-      </Typography.Title>
+      <PageTitle />
       {shipments.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다." />
       )}

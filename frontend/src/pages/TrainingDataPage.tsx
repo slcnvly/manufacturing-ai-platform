@@ -6,6 +6,7 @@ import { Alert, Button, Card, Flex, Progress, Spin, Table, Tag, Tooltip, Typogra
 import type { TableColumnsType } from 'antd'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { TrainingData, TrainingExportRecord, TrainingKind } from '../api/types'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
@@ -109,9 +110,7 @@ export function TrainingDataPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        AI학습 데이터관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 학습 데이터는 가상 데이터로 만든 것입니다. 실제 성능을 뜻하지 않습니다." />
       )}

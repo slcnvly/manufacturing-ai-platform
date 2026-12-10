@@ -212,7 +212,7 @@ export function AgentDocumentsPage() {
   return (
     <Flex vertical gap={12}>
       <Flex gap={8} align="center" wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
+        <Typography.Title level={5} style={{ margin: 0 }}>
           Agent 문서
         </Typography.Title>
         {data && <DataSourceTag source={data.data_kind} />}

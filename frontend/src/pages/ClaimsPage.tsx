@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/types'
 import { useMe } from '../auth/context'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -139,9 +140,7 @@ export function ClaimsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        클레임분석
-      </Typography.Title>
+      <PageTitle />
       {claims.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다." />
       )}
