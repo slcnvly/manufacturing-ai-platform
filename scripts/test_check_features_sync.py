@@ -3,15 +3,16 @@
 실행: python -m unittest discover -s scripts -p 'test_*.py'
 """
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from check_features_sync import (
     EXPECTED_COUNT,
-    FEATURES_PATH,
-    REQUIREMENTS_PATH,
     Feature,
     check,
-    parse_features_json,
+    check_repository,
     parse_requirements,
 )
 
@@ -88,11 +89,92 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(any("'/'로 시작하지 않는" in e for e in errors))
 
 
+class NumberedSectionTest(unittest.TestCase):
+    """회사 계획서를 요약한 문서의 기능 표("## 7. 기능 45개")와 메뉴 이름 대응."""
+
+    MD = """## 7. 기능 45개 (37~40쪽)
+
+- 메뉴 이름 대응: 자료관리 → 데이터허브관리 (계획서의 표기 → 화면 메뉴 이름)
+
+| ID | 모듈 | 기능 | 상세 요약 |
+|---|---|---|---|
+| HUB-01 | 자료관리 | 데이터통합관리 | 요약 |
+| DSH-01 | AI 대시보드 | 생산현황 분석 | 요약 |
+
+## 8. 다음 절
+
+| HUB-02 | 자료관리 | 무시 | 요약 |
+"""
+
+    def test_reads_numbered_section_and_applies_declared_alias(self) -> None:
+        self.assertEqual(
+            parse_requirements(self.MD),
+            [
+                Feature("HUB-01", "데이터허브관리", "데이터통합관리"),
+                Feature("DSH-01", "AI 대시보드", "생산현황 분석"),
+            ],
+        )
+
+    def test_undeclared_menu_difference_stays_a_mismatch(self) -> None:
+        without_alias = self.MD.replace("- 메뉴 이름 대응: 자료관리 → 데이터허브관리", "- 설명")
+        self.assertEqual(parse_requirements(without_alias)[0].menu, "자료관리")
+
+
+class RepositoryRuleTest(unittest.TestCase):
+    """회사가 있는 브랜치는 그 회사 문서와 견주고, 회사가 없는 브랜치는 features.json만 본다."""
+
+    FEATURES_JSON = json.dumps(
+        [
+            {"id": f.id, "menu": f.menu, "name": f.name, "path": f"/{f.id.lower()}"}
+            for f in _features()
+        ],
+        ensure_ascii=False,
+    )
+
+    def repo(self, tmp: str, companies: dict[str, str | None]) -> Path:
+        root = Path(tmp)
+        (root / "frontend/src").mkdir(parents=True)
+        (root / "frontend/src/features.json").write_text(self.FEATURES_JSON, encoding="utf-8")
+        (root / "backend/app/companies").mkdir(parents=True)
+        for company, document in companies.items():
+            (root / "backend/app/companies" / company).mkdir()
+            (root / "backend/app/companies" / company / "profile.py").write_text("")
+            if document is not None:
+                (root / "docs" / company).mkdir(parents=True)
+                (root / "docs" / company / "requirements.md").write_text(document, encoding="utf-8")
+        return root
+
+    def table(self, features: list[Feature]) -> str:
+        rows = "\n".join(f"| {f.id} | {f.menu} | {f.name} | A |" for f in features)
+        return f"## 기능 목록 (45개)\n\n| ID | 상위 메뉴 | 기능 | 수준 |\n|---|---|---|---|\n{rows}\n"
+
+    def test_branch_without_company_checks_features_json_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(check_repository(self.repo(tmp, {})), ([], 0))
+
+    def test_company_branch_compares_its_document(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp, {"acme": self.table(_features())})
+            self.assertEqual(check_repository(root), ([], 1))
+
+    def test_company_document_out_of_sync_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp, {"acme": self.table(_features()[:-1])})
+            errors, documents = check_repository(root)
+        self.assertEqual(documents, 1)
+        self.assertTrue(any("features.json" in e or "기능 44개" in e for e in errors))
+        self.assertTrue(all(e.startswith("docs/acme/requirements.md — ") for e in errors))
+
+    def test_company_without_document_stops(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repo(tmp, {"acme": None})
+            with self.assertRaises(SystemExit):
+                check_repository(root)
+
+
 class RepositoryTest(unittest.TestCase):
     def test_repository_files_are_in_sync(self) -> None:
-        requirements = parse_requirements(REQUIREMENTS_PATH.read_text(encoding="utf-8"))
-        features, paths = parse_features_json(FEATURES_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(check(requirements, features, paths), [])
+        self.assertEqual(check_repository()[0], [])
 
 
 if __name__ == "__main__":

@@ -11,7 +11,8 @@ arguments: [req_id, mode, change]
 
 전체 인자: $ARGUMENTS
 
-이 절차는 CLAUDE.md와 docs/onetouch/requirements.md를 전제로 한다. 하위 Agent는 만들지 않는다.
+이 절차는 CLAUDE.md와 회사별 요구사항 문서(docs/<회사>/requirements.md)를 전제로 한다. 하위 Agent는 만들지 않는다.
+`<회사>`는 지금 브랜치의 회사 코드다(`.env.example`의 `COMPANY`).
 **각 단계의 통과 조건을 실제로 실행해 확인한 뒤에만 다음 단계로 간다.** 실패하면 그 단계에서 고치고,
 고칠 수 없으면 멈추고 보고한다. 실행하지 않은 검사를 통과했다고 쓰지 않는다.
 
@@ -23,25 +24,38 @@ docker compose exec -T backend pytest -q                      # 전체 회귀
 docker compose exec -T backend pytest -q tests/test_<대상>.py  # 대상만
 docker compose exec -T frontend sh -c 'npm run lint && npm run typecheck && npm run build'
 docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/repo:ro -w /repo \
-  python:3.12-slim sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_features_sync.py'
+  python:3.12-slim sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_branch_scope.py && python scripts/check_features_sync.py && python scripts/check_company_words.py'
 ```
 
 호스트에서 python·uv·node로 검사를 실행하지 않는다(CLAUDE.md "작업 환경").
 
 메모리가 작은 노트북(WSL 약 5GB)이므로 무거운 명령은 하나씩 실행한다.
 
+## 0. 어느 브랜치에서 하나 (CLAUDE.md "브랜치")
+
+먼저 바꿀 파일이 공통인지 회사 전용인지 가른다. 한 메뉴의 일이 둘로 갈리면 PR도 둘로 나눈다.
+
+| 바꿀 것 | 작업 브랜치를 따는 곳 | PR이 가는 곳 |
+|---|---|---|
+| 공통 코드(모델·migration·공통 API·공통 화면·공통 테스트·`backend/data_requests/`) | main | main |
+| 회사 전용(회사 프로필·회사 모듈·회사 화면·회사 가상 데이터·회사 테스트·회사 e2e·`docs/<회사>/`) | 그 회사 브랜치 | 그 회사 브랜치 |
+
+- 공통 변경이 main에 들어간 뒤 회사 브랜치마다 내려보낸다: 회사 브랜치에서 딴 작업 브랜치에서 `scripts/sync_from_main.sh` → 검사 → 그 회사 브랜치로 가는 PR. 회사 전용 변경은 그 위에 얹는다.
+- main에서는 화면을 띄울 회사가 없다. 공통 변경의 통과 조건은 main에서 백엔드 전체·프런트 검사(테스트 전용 회사)이고, 화면 확인과 브라우저 자동 테스트는 내려보낸 회사 브랜치에서 한다. 공통 화면을 바꿨으면 회사 브랜치 **모두**에서 e2e를 돌린다.
+- 6·7·8단계의 회사 문서(`docs/<회사>/…`)는 회사 브랜치에서 고친다.
+
 ## 모드 판단
 
-- `신규`(기본): 1~8단계를 순서대로.
+- `신규`(기본): 0단계로 브랜치를 정한 뒤 1~8단계를 순서대로.
 - `변경`: 먼저 "변경 모드"를 수행한 뒤 영향을 받는 단계만 다시 거친다. 마지막에 전체 회귀 테스트는 생략하지 않는다.
 
 ## 1. 요구사항 확인
 
 다음을 표로 정리해 사용자에게 보여준다. 모르는 값은 [가정] 또는 [확인 필요]로 표시하고, 업무 해석에 영향을 주면 멈추고 결정을 요청한다.
 
-- ID, 상위 메뉴, 기능명, V1 수준(A/B/C), 현재 상태 — docs/onetouch/requirements.md
+- ID, 상위 메뉴, 기능명, V1 수준(A/B/C), 현재 상태 — docs/<회사>/requirements.md
 - 역할·권한 — backend/app/permissions.py의 PERMISSIONS(메뉴 코드 = ID 앞 3글자). 읽기/쓰기 역할 목록
-- 입력·출력(API, 화면), 데이터 출처 등급(synthetic/reference/onetouch)
+- 입력·출력(API, 화면), 데이터 출처 등급(synthetic/real)
 - 완료 조건(이번 작업에서 "V0.5 시연 가능" 또는 "V1 완료"로 표시할 수 있는 기준)
 - 의존 메뉴·데이터(기준정보, 다른 기능의 테이블)
 - 업무 규칙 값(단가, 비율, 판정 기준, 코드 체계)은 하드코딩하지 않고 설정 또는 기준정보 테이블에 둔다
@@ -97,9 +111,9 @@ TestClient(실제 PostgreSQL 테스트 DB)로 다음을 모두 테스트한다.
 
 ## 6. 데이터 요구 도출
 
-이 메뉴가 쓰는 필드를 docs/onetouch/data-requirements/<데이터명>.md 에 추가·갱신한다. 필드마다:
-이름, 유형, 필수 여부, 단위, 검증 규칙, 연결 키, 그리고 **[synthetic 가정]** 또는 **[원터치 확인]** 표시.
-원터치에 확인할 질문을 함께 적는다.
+이 메뉴가 쓰는 필드를 docs/<회사>/data-requirements/<데이터명>.md 에 추가·갱신한다(회사 브랜치에서). 필드마다:
+이름, 유형, 필수 여부, 단위, 검증 규칙, 연결 키, 그리고 **[synthetic 가정]** 또는 **[회사 확인]** 표시.
+회사에 확인할 질문을 함께 적는다.
 
 통과 조건: 코드의 검증 규칙과 문서가 일치(필드 이름·필수 여부).
 
@@ -110,14 +124,15 @@ TestClient(실제 PostgreSQL 테스트 DB)로 다음을 모두 테스트한다.
 
 - 필드 이름·필수 여부·유형은 이 메뉴의 업로드·검증 코드 상수에서 가져온다(따로 적지 않는다).
 - 예시 행은 synthetic 값만 쓴다. 실제 회사 값·파일명은 넣지 않는다.
-- 필드 표가 있는 요청 문서(docs/onetouch/data-requests/)를 생성 결과와 맞춘다.
+- 필드 표가 있는 요청 문서(docs/<회사>/data-requests/, 이 폴더가 있는 회사 브랜치에서)를 생성 결과와 맞춘다.
+  실제 데이터가 들어가는 요청 문서를 저장소 밖에 두는 회사는 `.claude/rules/company.md`의 위치를 따른다.
 - 이 메뉴가 회사 데이터를 새로 요구하지 않으면 "요청 템플릿 변경 없음"과 이유를 완료 보고에 적는다.
 
-통과 조건: `python -m data_requests.check_docs --docs ../docs/onetouch/data-requests` 통과, 템플릿 생성 테스트 통과.
+통과 조건: 템플릿 생성 테스트 통과. 요청 문서 폴더가 있는 회사 브랜치에서는 `python -m data_requests.check_docs --docs ../docs/<회사>/data-requests`도 통과.
 
 ## 8. 완료 보고
 
-다음을 보고하고 요구사항 문서(경동 docs/kyungdong/requirements.md, 원터치 docs/onetouch/requirements.md) 상태를 갱신한다(상태 값 정의를 따른다. 테스트로 입증되지 않으면 완료로 표시하지 않음).
+다음을 보고하고 요구사항 문서(docs/<회사>/requirements.md, 회사 브랜치에서) 상태를 갱신한다(상태 값 정의를 따른다. 테스트로 입증되지 않으면 완료로 표시하지 않음).
 
 - 요구사항 ID, 변경 파일
 - 실제 동작 범위와 동작하지 않는 범위
@@ -134,4 +149,4 @@ TestClient(실제 PostgreSQL 테스트 DB)로 다음을 모두 테스트한다.
 3. 테스트 보강: 변경된 규칙의 정상·실패 경로 테스트 추가. 기존 테스트를 삭제하거나 약하게 바꾸지 않는다
    (요구사항이 바뀌어 기대값이 달라지는 경우만 수정하고, 보고에 명시)
 4. 전체 회귀 테스트: 백엔드 전체 pytest + 프런트 검사 + 동기화 검사
-5. 8단계 완료 보고에 "변경 전 → 변경 후"를 포함하고, 규칙 변경이면 docs/decisions.md에 기록
+5. 8단계 완료 보고에 "변경 전 → 변경 후"를 포함하고, 규칙 변경이면 그 회사의 결정 기록(docs/<회사>/decisions-for-pm.md)에 기록

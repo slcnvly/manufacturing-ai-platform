@@ -74,6 +74,8 @@ services:
       E2E_FIXTURES: /fixtures
       E2E_PASSWORD: ${E2E_PASSWORD:-}
       E2E_RUN_ID: ${E2E_RUN_ID:-}
+      # 회사 폴더의 테스트 묶음(e2e/companies/<회사>/). scripts/dev.sh e2e-prod가 정한다
+      E2E_SPEC: ${E2E_SPEC:-}
     volumes:
       - ./frontend:/app
       - ${E2E_OUT_DIR:-/tmp/kd-e2e}:/out
