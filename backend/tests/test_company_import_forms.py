@@ -33,9 +33,9 @@ from tests.order_helpers import admin_client, override_settings
 
 MakeClient = Callable[[], TestClient]
 
+# 공통 자리에 있는 양식만. 회사 폴더에 있는 양식의 경로는 그 회사 테스트 폴더에서 본다
 FORM_PATHS = {
     "baseline": "/hub/baseline-imports",
-    "request_table": "/hub/request-imports",
 }
 
 

@@ -4,6 +4,8 @@
   PREFERRED_SHEET_NAME)에서 가져온다. 템플릿과 업로드 기능이 어긋나지 않게 하기 위함이다.
 - CAD·BOM·견적서: 업로드 기능이 아직 없으므로 모든 헤더에 [가정]을 붙인다(업로드 기능 개발 시 확정).
 - 예시 행은 모두 synthetic(가상)이며 실제 회사 데이터가 아니다.
+- 회사 제품·설비의 말이 들어가는 예시값은 여기에 적지 않고 "{ex:이름}" 자리표로 둔다. 문서와 엑셀을
+  만들 때 그 회사의 예시값(app/companies/<회사>/request_examples.py)으로 바꾼다(examples.py).
 """
 
 from dataclasses import dataclass
@@ -1766,7 +1768,7 @@ INSPECTIONS = _spec(
             T_TEXT,
             "-",
             "-",
-            "회사 설정의 검사 종류(예: 입고검사 / 수압 시험 / 출하검사)",
+            "회사 설정의 검사 종류(예: {ex:inspection_types})",
             "출하검사",
             "어느 단계 검사인지 알 수 없음(검사 종류 목록에 없는 이름은 받지 않는다)",
             "검사 종류 목록, 어느 검사에 합격해야 출하하는지",
@@ -2178,7 +2180,7 @@ AGENT_DOCUMENTS = _spec(
         (
             "WS-014",
             "작업표준서",
-            "동체 용접 작업 표준",
+            "{ex:work_standard_title}",
             "WS-014_용접.pdf",
             "1",
             date(2025, 8, 11),
@@ -2236,8 +2238,8 @@ LABELED_DRAWINGS = _spec(
             T_TEXT,
             "-",
             "(도면번호, 항목)",
-            "재질, 내경, 높이, 두께, 용량, 설계 압력, 노즐 수, 홀 수량 등",
-            "동체 내경",
+            "{ex:drawing_items} 등",
+            "{ex:drawing_item}",
             "무엇의 정답인지 알 수 없음",
             "평가할 항목 목록",
             False,
@@ -2274,7 +2276,7 @@ LABELED_DRAWINGS = _spec(
         (
             "DWG-0123",
             "DWG-0123_A.dwg",
-            "동체 내경",
+            "{ex:drawing_item}",
             "1100",
             "mm",
             "설계 데이터 표",
@@ -2291,7 +2293,16 @@ LABELED_DRAWINGS = _spec(
             "설계 담당",
             "가상 데이터",
         ),
-        ("DWG-0123", "DWG-0123_A.dwg", "노즐 수", "6", "개", "부품표", "설계 담당", "가상 데이터"),
+        (
+            "DWG-0123",
+            "DWG-0123_A.dwg",
+            "{ex:drawing_count_item}",
+            "6",
+            "개",
+            "부품표",
+            "설계 담당",
+            "가상 데이터",
+        ),
     ),
 )
 
@@ -2309,7 +2320,7 @@ EQUIPMENT_PLC = _spec(
             "-",
             "설비코드",
             "수집 메시지의 설비 코드(영문·숫자·._-, 64자 이내)",
-            "LASER-01",
+            "{ex:equipment_code}",
             "어느 설비의 값인지 알 수 없음",
             "설비 코드를 누가 정하는지",
             True,
@@ -2321,7 +2332,7 @@ EQUIPMENT_PLC = _spec(
             "-",
             "-",
             "-",
-            "레이저 커팅기 1호",
+            "{ex:equipment_name}",
             "화면 표시만 불편",
             "-",
             False,
@@ -2429,8 +2440,8 @@ EQUIPMENT_PLC = _spec(
     ),
     (
         (
-            "LASER-01",
-            "레이저 커팅기 1호",
+            "{ex:equipment_code}",
+            "{ex:equipment_name}",
             "가상정밀",
             "VL-3015",
             "가상제어 VC-200",
@@ -2445,8 +2456,8 @@ EQUIPMENT_PLC = _spec(
             "가상 데이터",
         ),
         (
-            "LASER-01",
-            "레이저 커팅기 1호",
+            "{ex:equipment_code}",
+            "{ex:equipment_name}",
             "가상정밀",
             "VL-3015",
             "가상제어 VC-200",
@@ -2461,8 +2472,8 @@ EQUIPMENT_PLC = _spec(
             "가상 데이터",
         ),
         (
-            "LASER-01",
-            "레이저 커팅기 1호",
+            "{ex:equipment_code}",
+            "{ex:equipment_name}",
             "가상정밀",
             "VL-3015",
             "가상제어 VC-200",
@@ -2570,7 +2581,7 @@ QUALITY_STANDARDS = _spec(
             T_TEXT,
             "-",
             "-",
-            "회사 설정의 검사 종류(예: 입고검사 / 수압 시험 / 출하검사)",
+            "회사 설정의 검사 종류(예: {ex:inspection_types})",
             "출하검사",
             "어느 검사의 기준인지 알 수 없음(검사 종류 목록에 없는 이름은 받지 않는다)",
             "검사 종류 목록",
@@ -2595,7 +2606,7 @@ QUALITY_STANDARDS = _spec(
             "-",
             "-",
             "같은 검사 종류·제품 모델 안에서 항목 이름은 하나",
-            "동체 두께",
+            "{ex:inspection_item}",
             "무엇을 검사하는지 알 수 없음",
             "검사 항목 목록",
             False,
@@ -2656,7 +2667,7 @@ QUALITY_STANDARDS = _spec(
         (
             "출하검사",
             "VM-R1000",
-            "동체 두께",
+            "{ex:inspection_item}",
             "도면 두께의 허용 범위 안일 것",
             "5.8",
             "6.2",
@@ -2836,7 +2847,7 @@ WORK_CONDITIONS = _spec(
             "-",
             "설비 코드",
             "출처가 설비 수집이면 필수",
-            "LASER-01",
+            "{ex:equipment_code}",
             "설비 수집 값과 견줄 수 없음",
             "설비 코드 목록",
             True,
@@ -2875,7 +2886,7 @@ WORK_CONDITIONS = _spec(
             None,
             "작업당 절단 시간",
             "설비 수집의 작업 시간",
-            "LASER-01",
+            "{ex:equipment_code}",
             "900",
             None,
             "가상 데이터",

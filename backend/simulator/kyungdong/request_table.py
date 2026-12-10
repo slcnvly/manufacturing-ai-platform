@@ -1,6 +1,7 @@
 """가상 자료 요청 표(엑셀): 보낸 표와, 회사가 채워 돌려준 것처럼 가상 값으로 채운 표.
 
-모두 지어낸 값이다(실제 회사의 견적·단가·원가가 아니다). 구조는 app/request_form.py의 정의 그대로다.
+모두 지어낸 값이다(실제 회사의 견적·단가·원가가 아니다).
+구조는 회사 폴더 request_form.py의 정의 그대로다.
 
   python -m simulator.request_table --out <폴더>
       → 가상_자료요청_표_보낸것.xlsx, 가상_자료요청_표_채운것.xlsx (6장짜리)
@@ -15,7 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from app.request_form import (
+from app.companies.kyungdong.request_form import (
     ANSWERS,
     COSTS,
     OPTIONS,

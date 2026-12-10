@@ -17,13 +17,16 @@ from sqlalchemy.orm import Session
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.company import cost_structure
+from app.company_api import require_company_api
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import QuoteOptionPrice
 from app.permissions import can_view_prices, require_permission
 from app.qte_bom_api import MAX_AMOUNT, PRICE_FORBIDDEN
 
-router = APIRouter(prefix="/qte", tags=["qte"])
+router = APIRouter(
+    prefix="/qte", tags=["qte"], dependencies=[Depends(require_company_api(__name__))]
+)
 
 OPTION_NOT_FOUND = "옵션·제어반 가격 기준을 찾을 수 없습니다."
 DUPLICATE_CODE = "같은 코드의 가격 기준이 이미 있습니다."

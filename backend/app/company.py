@@ -174,7 +174,7 @@ NOTIFICATION_RULE_CODES: tuple[str, ...] = (
 TrackingCount = Literal["one", "many"]
 
 # 규칙 원가의 구조(QTE-03). process_hours = 자재 + 공정 표준 공수 임률 + 외주 + 간접비율,
-# quote_structure = 견적서 구조(본체·제어반·옵션·운반·설치·관리비·이윤).
+# quote_structure = 견적서 구조(본체·옵션·운반·설치·관리비·이윤. 줄의 구성은 회사 모듈이 정한다).
 CostStructure = Literal["process_hours", "quote_structure"]
 # 관리비·이윤을 곱하는 바탕과 끝자리 처리(견적 구조에서만 쓴다)
 OverheadBase = Literal["body", "body_transport", "fabrication"]
@@ -257,6 +257,12 @@ class CompanyProfile:
     # 견적 작성 화면(값의 상태: 확실·추정·없음)의 회사 견적 도구 모듈 경로. 그 모듈은
     # app.estimate.EstimateKit을 KIT 이름으로 내놓는다. 비어 있으면 그 API는 404다.
     estimate_module: str = ""
+    # 견적 구조 원가(cost_structure = "quote_structure")의 줄을 계산하는 회사 모듈 경로.
+    # 줄의 구성과 이름은 회사마다 다르므로 회사 폴더에 둔다(app.qte_bom.structure_kit이 읽는다).
+    cost_structure_module: str = ""
+    # 이 회사만 쓰는 기능의 API 모듈 경로(각 모듈은 router를 내놓는다, app/company_api.py).
+    # 다른 회사의 실행 환경에는 그 주소가 없다(404).
+    api_modules: tuple[str, ...] = ()
     # 도면 처리 상한의 회사 기본값(Settings 필드 이름 → 값). 큰 도면을 받는 회사만 둔다.
     # 설정값(환경변수)으로 코드 기본값과 다른 값을 주면 그 설정값이 이긴다.
     cad_limits: Mapping[str, int] = field(default_factory=dict)

@@ -13,8 +13,7 @@ import pytest
 from openpyxl import load_workbook
 from sqlalchemy import Engine
 
-from app.order_excel import UploadLimits
-from app.request_form import (
+from app.companies.kyungdong.request_form import (
     SHEET_ORDER,
     SHORT_PAIRS,
     SHORT_PARTS,
@@ -29,6 +28,7 @@ from app.request_form import (
     size_range,
     work_code,
 )
+from app.order_excel import UploadLimits
 from tests.companies.kyungdong.company_generators import (
     filled_workbook,
     short_filled_rows,

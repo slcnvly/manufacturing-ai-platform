@@ -45,8 +45,8 @@ from app.qte_bom import (
     generate,
     latest_quote,
     recalculate,
+    structure_kit,
     validate_formula,
-    work_standards,
 )
 from app.qte_cad import FILE_NOT_FOUND, _detail
 from app.qte_cost import QuoteInputs, WorkInput
@@ -61,7 +61,6 @@ CONFIG_ERROR = "BOM·원가 설정값 형식이 올바르지 않습니다. 관�
 NOT_QUOTE_STRUCTURE = "이 환경의 원가 계산은 견적별 입력(운반·설치, 관리비·이윤)을 쓰지 않습니다."
 MAX_AMOUNT = Decimal("1000000000000")
 BAD_WORK = "작업 종류 가운데 작업량 기준에 없는 것, 또는 두 번 넣은 것이 있습니다."
-BAD_SELECTION = "고른 옵션·제어반 가운데 없거나 쓰지 않는 것, 또는 두 번 고른 것이 있습니다."
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -128,7 +127,7 @@ class QuoteLineOut(BaseModel):
 
 
 class SelectionIn(BaseModel):
-    """고른 옵션·제어반·부속 한 줄. 수량은 "수량 × 단가" 방식에서만 쓴다."""
+    """고른 가격 기준(옵션 등) 한 줄. 수량은 "수량 × 단가" 방식에서만 쓴다."""
 
     option_id: int = Field(ge=1)
     quantity: Decimal = Field(default=Decimal(1), gt=0, le=100_000)
@@ -352,6 +351,7 @@ def recalculate_quote(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=BOM_NOT_FOUND)
     if cost_structure(settings) != "quote_structure":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_QUOTE_STRUCTURE)
+    kit = structure_kit(settings)
     inputs = QuoteInputs(
         transport_amount=body.transport_amount,
         admin_percent=body.admin_percent,
@@ -365,7 +365,8 @@ def recalculate_quote(
     )
     if body.work is not None:
         codes = [w.work_type_code for w in body.work]
-        known = {s.work_type_code for s in work_standards(db, bom.data_source, active_only=False)}
+        standards = kit.work_standards(db, bom.data_source, active_only=False)
+        known = {s.work_type_code for s in standards}
         if len(set(codes)) != len(codes) or set(codes) - known:
             raise HTTPException(status_code=422, detail=BAD_WORK)
     chosen = [s.option_id for s in body.selections]
@@ -379,7 +380,7 @@ def recalculate_quote(
         )
     )
     if len(set(chosen)) != len(chosen) or set(chosen) - usable:
-        raise HTTPException(status_code=422, detail=BAD_SELECTION)
+        raise HTTPException(status_code=422, detail=kit.BAD_SELECTION)
     try:
         quote = recalculate(db, settings, bom, inputs)
     except ConfigError as exc:

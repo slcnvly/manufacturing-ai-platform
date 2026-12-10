@@ -11,8 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from app.order_excel import FileRejected, UploadLimits
-from app.request_form import (
+from app.companies.kyungdong.request_form import (
     ANSWERS,
     COSTS,
     OPTIONS,
@@ -29,6 +28,7 @@ from app.request_form import (
     read_workbook,
     yes_no,
 )
+from app.order_excel import FileRejected, UploadLimits
 from tests.companies.kyungdong.company_generators import (
     filled_rows,
     filled_workbook,

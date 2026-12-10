@@ -1,6 +1,6 @@
 """자료 요청 표의 줄을 시스템에 넣는다 (HUB-01, QTE-03, QTE-05).
 
-구조와 형식 검증은 app/request_form.py. 시트 → 넣는 곳 [가정: 결정 기록 60번]
+구조와 형식 검증은 request_form.py(같은 폴더). 시트 → 넣는 곳 [가정: 결정 기록 60번]
 - ① 견적-도면 짝 → 견적 이력의 도면 연결·최종 판·수주 여부. 열쇠는 견적 파일 이름이다
   (견적 번호는 다른 견적에서 복사된 채 남은 경우가 있어 열쇠로 쓰지 않는다).
   견적 이력에 없는 견적은 새로 만든다. 그때 견적일과 견적 합계(표 ⑤)가 있어야 한다.
@@ -37,17 +37,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import Settings
-from app.models import (
-    CadDrawingAnswer,
-    Item,
-    QuoteHistory,
-    QuoteOptionPrice,
-    QuoteRate,
-    QuoteWorkStandard,
-)
-from app.qte_history_api import match_cad_file, resolve_costs, set_drawings
-from app.request_form import (
+from app.companies.kyungdong.request_form import (
     ALL_SHEET_ORDER,
     ANSWERS,
     COSTS,
@@ -63,6 +53,16 @@ from app.request_form import (
     file_seed,
     num_text,
 )
+from app.config import Settings
+from app.models import (
+    CadDrawingAnswer,
+    Item,
+    QuoteHistory,
+    QuoteOptionPrice,
+    QuoteRate,
+    QuoteWorkStandard,
+)
+from app.qte_history_api import match_cad_file, resolve_costs, set_drawings
 from app.trace import local_date
 
 REQUEST_CONFIRM_LOCK_KEY = 7_310_004

@@ -84,7 +84,7 @@ router = APIRouter(
 
 MAX_PAGE_SIZE = 200
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-# 같은 배치 표를 자료 요청 표 가져오기(hub_request_import.py)도 쓴다. 여기는 기초데이터 양식만
+# 같은 배치 표를 회사 폴더의 양식 가져오기(자료 요청 표)도 쓴다. 여기는 기초데이터 양식만
 FORM_KIND = "baseline"
 
 BATCH_NOT_FOUND_DETAIL = "업로드 배치를 찾을 수 없습니다."

@@ -20,6 +20,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from app.company import profile_for
 from app.config import get_settings
+from data_requests.examples import ExampleError, localized
 from data_requests.specs import DATASETS, DatasetSpec
 
 EXAMPLE_SHEET = "작성예시"
@@ -147,10 +148,12 @@ def template_file_name(spec: DatasetSpec, company_name: str) -> str:
     return f"{company_name}_{spec.file_name}"
 
 
-def write_templates(out_dir: Path, company_name: str) -> list[Path]:
+def write_templates(
+    out_dir: Path, company_name: str, datasets: Sequence[DatasetSpec] = DATASETS
+) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    for spec in DATASETS:
+    for spec in datasets:
         path = out_dir / template_file_name(spec, company_name)
         path.write_bytes(build_template(spec))
         written.append(path)
@@ -161,8 +164,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m data_requests.templates")
     parser.add_argument("--out", type=Path, default=Path(".data-requests"))
     args = parser.parse_args(argv)
-    company_name = profile_for(get_settings()).display_name
-    for path in write_templates(args.out, company_name):
+    profile = profile_for(get_settings())
+    try:
+        # 예시값은 설정된 회사의 것으로 채운다(회사 폴더의 request_examples.py)
+        datasets = localized(profile.code)
+    except ExampleError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for path in write_templates(args.out, profile.display_name, datasets):
         print(path)
     return 0
 

@@ -1,6 +1,7 @@
 """요구사항 동기화 검사.
 
-docs/onetouch/requirements.md "기능 목록" 표와 frontend/src/features.json이 다음을 만족하는지 검사한다.
+요구사항 문서(docs/<회사>/requirements.md 가운데 "기능 목록" 표가 있는 것)와
+frontend/src/features.json이 다음을 만족하는지 검사한다.
   - 기능 ID 집합이 정확히 같다(45개, 중복 없음)
   - 같은 ID의 상위 메뉴와 기능명이 같다
   - features.json의 경로가 비어 있지 않고 중복되지 않는다
@@ -15,11 +16,28 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REQUIREMENTS_PATH = REPO_ROOT / "docs" / "onetouch" / "requirements.md"
 FEATURES_PATH = REPO_ROOT / "frontend" / "src" / "features.json"
 
 EXPECTED_COUNT = 45
 SECTION_HEADING = "## 기능 목록"
+
+
+def requirements_path(docs_dir: Path = REPO_ROOT / "docs") -> Path:
+    """기능 목록 표가 있는 요구사항 문서(docs/<회사>/requirements.md 가운데 하나뿐이어야 한다)."""
+    found = [
+        path
+        for path in sorted(docs_dir.glob("*/requirements.md"))
+        if any(
+            line.startswith(SECTION_HEADING)
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+    ]
+    if len(found) != 1:
+        raise SystemExit(f"기능 목록 표가 있는 요구사항 문서가 {len(found)}개입니다(1개여야 합니다).")
+    return found[0]
+
+
+REQUIREMENTS_PATH = requirements_path()
 ROW_PATTERN = re.compile(r"^\|\s*([A-Z]{3}-\d{2})\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|")
 
 

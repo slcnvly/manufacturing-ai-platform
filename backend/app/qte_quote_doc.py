@@ -1,7 +1,8 @@
 """규칙 원가 → 견적서 (QTE-03). 라우터는 app/qte_quote_doc_api.py.
 
-- 견적 구조의 견적서에는 금액 구성(본체와 그 안의 원재료비·구매품·제작비·제어반, 운반·설치,
-  일반관리비, 기업이윤, 합계 밖 추가 옵션)을 1대 기준으로 함께 남긴다(build_breakdown).
+- 견적 구조의 견적서에는 금액 구성(본체와 그 안의 항목, 운반·설치, 일반관리비, 기업이윤,
+  합계 밖 추가 옵션)을 1대 기준으로 함께 남긴다(build_breakdown). 항목의 구성과 이름은
+  회사 모듈이 정한다(app.qte_bom.structure_kit의 BREAKDOWN_SECTIONS).
 - 단가 = 규칙 원가 합계(1대, 간접비 포함). 금액 = 단가 × 수량
   (Decimal, 정수 수량이라 추가 반올림 없음).
 - 원가가 불완전하면 단가·금액 NULL, cost_status = incomplete,
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 from app import business_settings
 from app.config import Settings
 from app.models import GeneratedBom, QuoteDocument, RuleQuote, RuleQuoteLine
-from app.qte_bom import latest_quote
+from app.qte_bom import STRUCTURE_QUOTE, latest_quote, structure_kit
 from app.trace import local_date
 
 INCOMPLETE_NOTE = "원가 불완전: 빠진 입력값 {count}건 — 단가·금액 미확정"
@@ -44,28 +45,18 @@ def build_notes(lines: list[RuleQuoteLine], complete: bool) -> tuple[list[str], 
     return notes, bool(review)
 
 
-# 견적서의 금액 구성: (코드, 이름, 원가 줄 종류, 본체 안의 항목인가)
-BREAKDOWN_SECTIONS: tuple[tuple[str, str, str, bool], ...] = (
-    ("material", "원재료비", "material", True),
-    ("purchase", "구매품·부속", "purchase", True),
-    ("fabrication", "제작비", "fabrication", True),
-    ("control_panel", "제어반", "control_panel", True),
-    ("transport", "운반·설치", "transport", False),
-    ("admin", "일반관리비", "admin", False),
-    ("profit", "기업이윤", "profit", False),
-)
-
-
 def _text(value: Decimal | None) -> str | None:
     return None if value is None else f"{value.normalize():f}"
 
 
-def build_breakdown(rule: RuleQuote, lines: list[RuleQuoteLine]) -> dict[str, Any]:
+def build_breakdown(
+    settings: Settings, rule: RuleQuote, lines: list[RuleQuoteLine]
+) -> dict[str, Any]:
     """견적 구조 원가의 금액 구성(1대 기준). 금액을 못 구한 항목은 null(0으로 적지 않는다)."""
-    if rule.structure != "quote_structure":
+    if rule.structure != STRUCTURE_QUOTE:
         return {}
     items: list[dict[str, Any]] = []
-    for code, label, kind, in_body in BREAKDOWN_SECTIONS:
+    for code, label, kind, in_body in structure_kit(settings).BREAKDOWN_SECTIONS:
         rows = [line for line in lines if line.kind == kind]
         if not rows:
             continue
@@ -126,7 +117,7 @@ def create(
         cost_status="complete" if complete else "incomplete",
         needs_review=needs_review,
         notes=notes,
-        breakdown=build_breakdown(rule, lines),
+        breakdown=build_breakdown(settings, rule, lines),
         # 유효 기간은 시스템 설정(ADM-04)에서 바꾼 값이 있으면 그 값
         valid_until=today
         + timedelta(days=business_settings.int_value(db, settings, "qte_quote_valid_days")),
