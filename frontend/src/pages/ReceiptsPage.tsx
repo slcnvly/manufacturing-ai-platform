@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { InboundPlan, InboundPlanList, MaterialLot, MaterialLotPage, SupplierOption } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
+import { LateSplit } from '../components/LateSplit'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -192,11 +193,16 @@ export function ReceiptsPage() {
         ) : (plans.data?.items.length ?? 0) === 0 ? (
           <Typography.Text type="secondary">오늘까지 들어올 입고 예정이 없습니다.</Typography.Text>
         ) : (
+          <LateSplit<InboundPlan>
+            label="오늘 들어올 것"
+            rows={plans.data?.items ?? []}
+            isLate={(row) => row.expected_on < planDay}
+            table={(shown) => (
           <Table<InboundPlan>
             size="small"
             rowKey="id"
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
-            dataSource={plans.data?.items}
+            dataSource={shown}
             columns={[
               { title: '공급처', dataIndex: 'supplier_name' },
               { title: '재질', dataIndex: 'material_grade' },
@@ -205,7 +211,7 @@ export function ReceiptsPage() {
               {
                 title: '입고 예정일',
                 key: 'expected',
-                render: (_, r) => (r.expected_on < planDay ? <Tag color="orange">{r.expected_on} (지남)</Tag> : r.expected_on),
+                render: (_, r) => (r.expected_on < planDay ? <Tag color="red">{r.expected_on} (지남)</Tag> : r.expected_on),
               },
               { title: '입고 예정 번호', dataIndex: 'plan_no' },
               {
@@ -221,6 +227,8 @@ export function ReceiptsPage() {
                   ),
               },
             ]}
+          />
+            )}
           />
         )}
       </Card>

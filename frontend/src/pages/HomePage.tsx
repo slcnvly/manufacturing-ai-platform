@@ -2,10 +2,11 @@
 // 묶음과 줄은 서버(/flow/home)가 역할에 맞게 준다. 이 화면에는 회사별 값이 없다.
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Col, Flex, Row, Typography } from 'antd'
+import { Fragment } from 'react'
 import { useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { useMe } from '../auth/context'
-import { WorkBoard } from '../components/WorkBoard'
+import { LATE_COLOR, WorkBoard } from '../components/WorkBoard'
 
 interface HomeRow {
   key: string
@@ -13,10 +14,14 @@ interface HomeRow {
   detail: string
   link: string
   action: string
+  // 예정일이 지난 줄
+  late: boolean
 }
 interface HomeSection {
   key: string
   title: string
+  // 'danger' = 묶음 전체가 지난 것(납기 지남)
+  tone: string
   empty: string
   total: number
   rows: HomeRow[]
@@ -50,9 +55,13 @@ export function HomePage() {
           <Col key={section.key} xs={24} xl={sections.length > 2 ? 12 : 24 / Math.max(sections.length, 1)}>
             <Card
               size="small"
-              title={`${section.title} ${section.total}건`}
+              title={
+                <span style={section.tone === 'danger' && section.total > 0 ? { color: LATE_COLOR } : undefined}>
+                  {section.title} {section.total}건
+                </span>
+              }
               aria-label={section.title}
-              style={{ height: '100%' }}
+              style={{ height: '100%', ...(section.tone === 'danger' && section.total > 0 ? { borderColor: LATE_COLOR } : {}) }}
               extra={
                 section.button_label ? (
                   <Button size="small" type="primary" onClick={() => void navigate(section.button_link)}>
@@ -63,21 +72,32 @@ export function HomePage() {
             >
               {section.rows.length === 0 && <Typography.Text type="secondary">{section.empty}</Typography.Text>}
               <Flex vertical gap={6}>
-                {section.rows.map((row) => (
-                  <Flex key={row.key} justify="space-between" align="center" gap={8} style={{ borderBottom: '1px solid #f5f5f5', paddingBottom: 6 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <Typography.Text style={{ wordBreak: 'keep-all' }}>{row.label}</Typography.Text>
-                      {row.detail && (
-                        <>
-                          <br />
-                          <Typography.Text type="secondary">{row.detail}</Typography.Text>
-                        </>
-                      )}
-                    </div>
-                    <Button size="small" type={row.action === '보기' ? 'default' : 'primary'} ghost={row.action !== '보기'} onClick={() => void navigate(row.link)}>
-                      {row.action}
-                    </Button>
-                  </Flex>
+                {/* 지난 줄은 "지난 예정"으로 따로 묶어 맨 위에 빨간색으로(묶음 전체가 지난 것이면 제목이 이미 말한다) */}
+                {section.tone !== 'danger' && section.rows.some((row) => row.late) && (
+                  <Typography.Text strong style={{ color: LATE_COLOR }} aria-label={`${section.title} 지난 예정`}>
+                    지난 예정 {section.rows.filter((row) => row.late).length}건
+                  </Typography.Text>
+                )}
+                {[...section.rows.filter((row) => row.late), ...section.rows.filter((row) => !row.late)].map((row, index, all) => (
+                  <Fragment key={row.key}>
+                    {section.tone !== 'danger' && !row.late && index > 0 && all[index - 1].late && <Typography.Text strong>오늘</Typography.Text>}
+                    <Flex justify="space-between" align="center" gap={8} style={{ borderBottom: '1px solid #f5f5f5', paddingBottom: 6 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <Typography.Text style={{ wordBreak: 'keep-all', ...(row.late ? { color: LATE_COLOR } : {}) }}>{row.label}</Typography.Text>
+                        {row.detail && (
+                          <>
+                            <br />
+                            <Typography.Text type="secondary" style={row.late ? { color: LATE_COLOR } : undefined}>
+                              {row.detail}
+                            </Typography.Text>
+                          </>
+                        )}
+                      </div>
+                      <Button size="small" type={row.action === '보기' ? 'default' : 'primary'} ghost={row.action !== '보기'} onClick={() => void navigate(row.link)}>
+                        {row.action}
+                      </Button>
+                    </Flex>
+                  </Fragment>
                 ))}
                 {section.total > section.rows.length && <Typography.Text type="secondary">… 외 {section.total - section.rows.length}건</Typography.Text>}
               </Flex>
@@ -85,7 +105,8 @@ export function HomePage() {
           </Col>
         ))}
       </Row>
-      <WorkBoard />
+      {/* 첫 화면에서는 내 역할의 단계만 나온다(서버가 가른다). 단계가 없는 역할에게는 표를 그리지 않는다 */}
+      <WorkBoard scope="home" />
     </Flex>
   )
 }

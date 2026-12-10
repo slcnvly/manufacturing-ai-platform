@@ -7,7 +7,7 @@
 """
 
 from datetime import date, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
@@ -50,18 +50,30 @@ BOARD_LIMIT = 300
 # 역할 → 첫 화면에 보이는 묶음(순서대로). 권한이 없는 묶음은 그래도 빠진다.
 HOME: dict[str, tuple[str, ...]] = {
     "estimator": ("estimate_open", "new_sources", "estimate_done"),
-    "production": ("work_todo", "in_progress", "due_soon"),
+    "production": ("work_todo", "overdue", "due_soon", "in_progress"),
     "logistics": ("arriving_today", "received_today", "ship_today"),
-    "viewer": ("in_progress", "due_soon", "ship_today"),
+    "viewer": ("overdue", "due_soon", "in_progress", "ship_today"),
     "admin": (
         "estimate_open",
         "work_todo",
-        "in_progress",
+        "overdue",
         "due_soon",
+        "in_progress",
         "arriving_today",
         "received_today",
         "ship_today",
     ),
+}
+# 역할 → 첫 화면의 "지금 처리할 것"에 보이는 단계(자기 일만).
+# 여기에 없는 역할(관리자·조회)은 모든 단계를 본다.
+# 단계 코드는 수주 단위(ORDER_STATES)와 현장 단위(SITE_STATES)가 따로다. [가정] 역할 체계 확인 전
+HOME_BOARD_STATES: dict[str, dict[str, frozenset[str]]] = {
+    "estimator": {"orders": frozenset(), "sites": frozenset({"drawing", "members", "estimate"})},
+    "production": {
+        "orders": frozenset({"register", "start", "produce"}),
+        "sites": frozenset({"work", "produce"}),
+    },
+    "logistics": {"orders": frozenset({"ship"}), "sites": frozenset({"produce"})},
 }
 
 
@@ -71,6 +83,8 @@ class HomeRow(BaseModel):
     detail: str = ""
     link: str
     action: str
+    # 예정일이 지난 줄. 화면이 "지난 예정"으로 따로 묶어 맨 위에 빨간색으로 보여 준다
+    late: bool = False
 
 
 class HomeSection(BaseModel):
@@ -79,6 +93,8 @@ class HomeSection(BaseModel):
     empty: str
     total: int
     rows: list[HomeRow]
+    # "danger" = 묶음 전체가 지난 것(납기 지남)
+    tone: str = ""
     # 묶음 전체를 여는 단추(예: 입고 등록)
     button_label: str = ""
     button_link: str = ""
@@ -93,6 +109,11 @@ class HomeOut(BaseModel):
 def _today(db: Session) -> date:
     day: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     return day
+
+
+def _before(day: date | None, today: date) -> bool:
+    """예정일이 지났는가(예정일이 없으면 아니다)."""
+    return day is not None and day < today
 
 
 def _q(text: str) -> str:
@@ -139,26 +160,53 @@ def _open_orders(db: Session, settings: Settings) -> list[tuple[ProductionOrder,
     return out
 
 
-def _order_rows(found: list[tuple[ProductionOrder, str, bool]], action: str) -> list[HomeRow]:
-    """수주번호(현장 번호)마다 한 줄로 모은다."""
-    seen: dict[str, list[tuple[ProductionOrder, str]]] = {}
-    for order, name, _ in found:
-        seen.setdefault(order.order_no, []).append((order, name))
-    rows = []
+def _order_groups(
+    found: list[tuple[ProductionOrder, str, bool]], action: str, today: date, limit: date
+) -> dict[str, list[HomeRow]]:
+    """끝나지 않은 건을 수주번호(현장 번호)마다 한 줄로 모아 묶음 셋으로 가른다.
+
+    한 건은 한 묶음에만 나온다: 납기가 지났으면 "납기 지남", 오늘부터 limit까지면 "납기 임박",
+    그 밖에 시작한 건은 "진행 중". 납기가 먼(또는 없는) 시작 전 건은 어느 묶음에도 없다
+    (그 건은 "지금 처리할 것"에 있다).
+    """
+    seen: dict[str, list[tuple[ProductionOrder, str, bool]]] = {}
+    for order, name, started in found:
+        seen.setdefault(order.order_no, []).append((order, name, started))
+    groups: dict[str, list[tuple[date | None, HomeRow]]] = {
+        "overdue": [],
+        "due_soon": [],
+        "in_progress": [],
+    }
     for order_no, members in seen.items():
-        first, name = members[0]
-        due = min((o.due_date for o, _ in members if o.due_date is not None), default=None)
+        first, name, _ = members[0]
+        due = min((o.due_date for o, _, _ in members if o.due_date is not None), default=None)
+        started = any(s for _, _, s in members)
         count = f" 외 {len(members) - 1}건" if len(members) > 1 else ""
-        rows.append(
-            HomeRow(
-                key=order_no,
-                label=f"{order_no} · {first.product_name}{count}",
-                detail=f"{name} · 납기 {due.isoformat() if due else '없음'}",
-                link=f"/prc-01?q={_q(order_no)}",
-                action=action,
-            )
+        detail = f"{name} · 납기 {due.isoformat() if due else '없음'}"
+        if due is not None and due < today:
+            key = "overdue"
+            detail += f" ({(today - due).days}일 지남) · {'진행 중' if started else '시작 전'}"
+        elif due is not None and due <= limit:
+            key = "due_soon"
+            detail += f" · {'진행 중' if started else '시작 전'}"
+        elif started:
+            key = "in_progress"
+        else:
+            continue
+        row = HomeRow(
+            key=order_no,
+            label=f"{order_no} · {first.product_name}{count}",
+            detail=detail,
+            link=f"/prc-01?q={_q(order_no)}",
+            action=action,
+            late=key == "overdue",
         )
-    return rows
+        groups[key].append((due, row))
+    # 납기가 이른 것부터(납기 없는 것은 맨 뒤)
+    return {
+        key: [row for _, row in sorted(rows, key=lambda pair: (pair[0] is None, pair[0] or today))]
+        for key, rows in groups.items()
+    }
 
 
 def _section(key: str, title: str, empty: str, rows: list[HomeRow], **more: str) -> HomeSection:
@@ -271,24 +319,31 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
         made["work_todo"] = _section(
             "work_todo", "만들 작업지시", "작업지시를 만들 견적이 없습니다.", rows
         )
-    if "in_progress" in wanted or "due_soon" in wanted:
-        found = _open_orders(db, settings)
+    if {"in_progress", "due_soon", "overdue"} & set(wanted):
         action = "실적 넣기" if has_permission(role, "PRC", "write") else "보기"
-        if "in_progress" in wanted:
-            made["in_progress"] = _section(
-                "in_progress",
-                "진행 중",
-                "진행 중인 건이 없습니다.",
-                _order_rows([f for f in found if f[2]], action),
+        limit = today + timedelta(days=settings.home_due_soon_days)
+        groups = _order_groups(_open_orders(db, settings), action, today, limit)
+        if "overdue" in wanted:
+            made["overdue"] = _section(
+                "overdue",
+                "납기 지남",
+                "납기가 지난 건이 없습니다.",
+                groups["overdue"],
+                tone="danger",
             )
         if "due_soon" in wanted:
-            limit = today + timedelta(days=settings.home_due_soon_days)
-            soon = [f for f in found if f[0].due_date is not None and f[0].due_date <= limit]
             made["due_soon"] = _section(
                 "due_soon",
                 f"납기 임박({settings.home_due_soon_days}일 안)",
                 "납기가 가까운 건이 없습니다.",
-                _order_rows(soon, action),
+                groups["due_soon"],
+            )
+        if "in_progress" in wanted:
+            made["in_progress"] = _section(
+                "in_progress",
+                "진행 중",
+                "진행 중인 건이 없습니다(납기가 지났거나 가까운 건은 위 묶음에 있습니다).",
+                groups["in_progress"],
             )
     if "arriving_today" in wanted and has_permission(role, "INB", "read"):
         # 오늘까지 들어오기로 했는데 아직 입고를 등록하지 않은 입고 예정(지난 것이 맨 위)
@@ -315,6 +370,7 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
                     + (f" · 예정 {plan.expected_on} (지남)" if plan.expected_on < today else ""),
                     link=f"/inb-01?plan={plan.id}",
                     action="입고 등록" if can_receive else "보기",
+                    late=plan.expected_on < today,
                 )
                 for plan, name in plans
             ],
@@ -362,9 +418,11 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
             HomeRow(
                 key=str(shipment.id),
                 label=f"{shipment.shipment_no} · {order.product_name}",
-                detail=f"{name} · 예정 {shipment.planned_ship_date}",
+                detail=f"{name} · 예정 {shipment.planned_ship_date}"
+                + (" (지남)" if _before(shipment.planned_ship_date, today) else ""),
                 link=f"/shp-01?q={_q(shipment.shipment_no)}",
                 action="출하 처리" if can_ship else "보기",
+                late=_before(shipment.planned_ship_date, today),
             )
             for shipment, order, name in waiting
         ]
@@ -403,6 +461,11 @@ class BoardItem(BaseModel):
     link: str
     estimate_id: int | None = None
     docs: list[BoardDoc]
+    # 이 역할이 "다음 할 일"을 할 수 있는가. 아니면 화면이 단추 대신 글로만 보여 준다
+    # (서버 권한 검사는 따로 한다)
+    can_act: bool = True
+    # 납기가 지났다(끝나지 않은 건만)
+    overdue: bool = False
 
 
 class BoardOut(BaseModel):
@@ -638,9 +701,66 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
     return BoardOut(kind="sites", states=list(SITE_STATES), items=items)
 
 
+def _can_act(role: str, state: str) -> bool:
+    """이 역할이 그 단계의 다음 할 일을 할 수 있는가(메뉴 권한·동작 권한 그대로)."""
+    if state == "ship":
+        return has_action(role, "shipment.write")
+    if state in ("drawing", "members", "estimate"):
+        return has_permission(role, "QTE", "write")
+    if state == "done":
+        return False
+    return has_permission(role, "PRC", "write")
+
+
+def _for_role(board: BoardOut, role: str, today: date, *, home: bool) -> BoardOut:
+    """역할에 맞춘다: 할 수 없는 일에는 단추를 주지 않고, 첫 화면에서는 자기 단계만 남긴다.
+
+    줄은 납기가 이른 것부터다(납기가 지난 건이 맨 위, 납기 없는 건이 맨 아래).
+    """
+    done = {s.code for s in board.states if s.done}
+    items = []
+    for item in board.items:
+        can_act = _can_act(role, item.state)
+        update: dict[str, Any] = {
+            "can_act": can_act,
+            "overdue": item.state not in done
+            and item.due_date is not None
+            and item.due_date < today,
+        }
+        # 현장 단위의 "생산·출하 중"은 생산 담당과 출하 담당이 함께 본다.
+        # 출하만 할 수 있는 역할에게는 출하 화면으로 가는 단추를 준다
+        if (
+            board.kind == "sites"
+            and item.state == "produce"
+            and not can_act
+            and has_action(role, "shipment.write")
+        ):
+            update |= {
+                "can_act": True,
+                "next_step": NEXT["ship"],
+                "link": f"/shp-01?q={_q(item.no)}",
+            }
+        items.append(item.model_copy(update=update))
+    states = board.states
+    wanted = HOME_BOARD_STATES.get(role, {}).get(board.kind) if home else None
+    if wanted is not None:
+        states = [s for s in states if s.code in wanted]
+        items = [i for i in items if i.state in wanted]
+    items.sort(key=lambda i: (i.due_date is None, i.due_date or today))
+    return BoardOut(kind=board.kind, states=states, items=items)
+
+
 @router.get("/board")
-def get_board(current: User, db: Db, settings: AppSettings) -> BoardOut:
-    """지금 처리할 것: 수주(현장 단위 회사는 현장)마다 한 줄, 어느 단계인지와 다음 할 일."""
+def get_board(
+    current: User, db: Db, settings: AppSettings, scope: Literal["all", "home"] = "all"
+) -> BoardOut:
+    """지금 처리할 것: 수주(현장 단위 회사는 현장)마다 한 줄, 어느 단계인지와 다음 할 일.
+
+    scope=home이면 첫 화면용이다: 내 역할의 단계만 준다(관리자·조회는 모두). 단계가 하나도 없으면
+    states가 비고 화면은 이 표를 그리지 않는다.
+    """
     if profile_for(settings).weight_quote_module:
-        return _sites_board(db, settings)
-    return _orders_board(db, settings)
+        board = _sites_board(db, settings)
+    else:
+        board = _orders_board(db, settings)
+    return _for_role(board, current.user.role, _today(db), home=scope == "home")

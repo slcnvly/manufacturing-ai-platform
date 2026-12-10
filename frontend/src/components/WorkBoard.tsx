@@ -20,7 +20,13 @@ interface BoardItem {
   link: string
   estimate_id: number | null
   docs: { label: string; link: string }[]
+  // 내 역할이 다음 할 일을 할 수 있는가(아니면 단추 대신 글로만)
+  can_act: boolean
+  // 납기가 지난 끝나지 않은 건
+  overdue: boolean
 }
+// 지난 것(납기 지남, 지난 예정)을 나타내는 빨강
+export const LATE_COLOR = '#cf1322'
 interface Board {
   kind: 'orders' | 'sites'
   states: { code: string; label: string; done: boolean }[]
@@ -37,17 +43,21 @@ function dueGroup(due: string | null, today: Date): (typeof DUE_GROUPS)[number] 
   return days <= 7 ? '이번 주' : '다음 주 뒤'
 }
 
-export function WorkBoard() {
+// scope="home": 첫 화면용. 서버가 내 역할의 단계만 준다(없으면 표를 그리지 않는다)
+export function WorkBoard({ scope }: { scope?: 'home' }) {
   const navigate = useNavigate()
   const [groupBy, setGroupBy] = useState<GroupBy>('state')
   const [keyword, setKeyword] = useState('')
   const [open, setOpen] = useState<BoardItem | null>(null)
   // 오늘(화면을 연 날)
   const [today] = useState(() => new Date(new Date().toDateString()))
-  const board = useQuery({ queryKey: ['flow', 'board'], queryFn: () => apiFetch<Board>('/flow/board') })
+  const board = useQuery({
+    queryKey: ['flow', 'board', scope ?? 'all'],
+    queryFn: () => apiFetch<Board>(scope ? `/flow/board?scope=${scope}` : '/flow/board'),
+  })
   if (board.isError) return <Alert type="error" showIcon title={errorMessage(board.error)} />
   const data = board.data
-  if (!data) return null
+  if (!data || data.states.length === 0) return null
   const unit = data.kind === 'sites' ? '현장' : '수주'
   const doneCodes = new Set(data.states.filter((s) => s.done).map((s) => s.code))
   const labelOf = (code: string) => data.states.find((s) => s.code === code)?.label ?? code
@@ -68,7 +78,19 @@ export function WorkBoard() {
     { title: `${unit}번호`, dataIndex: 'no', width: 170 },
     { title: '건명', dataIndex: 'title' },
     { title: '거래처', dataIndex: 'customer_name', width: 170 },
-    { title: '납기', key: 'due', width: 110, render: (_, r) => r.due_date ?? '-' },
+    {
+      title: '납기',
+      key: 'due',
+      width: 150,
+      render: (_, r) =>
+        r.overdue ? (
+          <span style={{ color: LATE_COLOR, whiteSpace: 'nowrap' }}>
+            {r.due_date} <Tag color="red">지남</Tag>
+          </span>
+        ) : (
+          (r.due_date ?? '-')
+        ),
+    },
     { title: '단계', key: 'state', width: 150, render: (_, r) => <Tag color={doneCodes.has(r.state) ? 'green' : 'blue'}>{labelOf(r.state)}</Tag> },
     {
       title: '다음 할 일',
@@ -77,6 +99,9 @@ export function WorkBoard() {
       render: (_, r) =>
         doneCodes.has(r.state) ? (
           '-'
+        ) : !r.can_act ? (
+          // 내 역할이 할 수 없는 일은 단추 없이 글로만(누가 무엇을 할 차례인지는 보인다)
+          <Typography.Text type="secondary">{r.next_step}</Typography.Text>
         ) : (
           <Button
             size="small"

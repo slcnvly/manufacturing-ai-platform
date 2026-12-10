@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { LateSplit } from '../components/LateSplit'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -114,7 +115,7 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     remarks: { key: 'remarks', render: (_, r) => r.remarks ?? '-' },
     shipment_no: { dataIndex: 'shipment_no' },
     lot: { dataIndex: 'product_lot_no' },
-    date: { key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="orange">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
+    date: { key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="red">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
   }
   const columns: TableColumnsType<Shipment> = [
     ...shipmentColumns()
@@ -140,13 +141,20 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
       {rows.length === 0 ? (
         <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
       ) : (
-        <Table<Shipment>
-          size="small"
-          rowKey="id"
-          columns={columns}
-          dataSource={rows}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
-          expandable={lineExpand()}
+        <LateSplit<Shipment>
+          label="오늘 나갈 것"
+          rows={rows}
+          isLate={(row) => row.planned_ship_date !== null && row.planned_ship_date < today}
+          table={(shown) => (
+            <Table<Shipment>
+              size="small"
+              rowKey="id"
+              columns={columns}
+              dataSource={shown}
+              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              expandable={lineExpand()}
+            />
+          )}
         />
       )}
     </Card>
