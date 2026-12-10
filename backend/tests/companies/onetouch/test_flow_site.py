@@ -4,6 +4,7 @@
 """
 
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +15,7 @@ from tests.companies.onetouch.test_qte_site_quote_api import _confirmed_list, _l
 from tests.flow_helpers import finish_estimate as _finish
 from tests.flow_helpers import make_estimate as _make
 from tests.helpers import CSRF
-from tests.order_helpers import admin_client, override_settings
+from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_flow import _work
 
 MakeClient = Callable[[], TestClient]
@@ -103,3 +104,54 @@ def test_board_sites_move_through_steps(
     assert state() == ("work", "작업지시 만들기")
     assert _work(client, done.json()["id"]).status_code == 201
     assert state() == ("produce", "공정 실적 넣기")
+    # 현장 창에 보이는 사실: 견적 합계, 견적 확정일, 부재 줄 수
+    (item,) = client.get("/flow/board").json()["items"]
+    facts = {f["label"]: f["value"] for f in item["facts"]}
+    assert set(facts) == {"견적 합계", "견적 확정일", "부재 줄 수"}
+    assert (
+        facts["견적 합계"].endswith("원") and facts["부재 줄 수"] == f"{len(_lines()['lines'])}줄"
+    )
+    assert item["can_act"] is True
+
+
+def test_board_sites_by_role(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """HUB-02·PRC-01: 첫 화면의 현장 목록은 역할의 단계만, 금액은 볼 수 있는 역할에게만.
+
+    실패 경로: 권한 없는 다음 할 일에는 단추를 주지 않는다(can_act = False).
+    """
+    client = admin_client(make_client, test_engine)
+    first, _ = _customers(client, test_engine)
+    _masters(client, first)
+    site = _site(client, first)
+    draft = _post(client, f"/qte/sites/{site['id']}/member-lists", _lines())
+    assert client.post(f"/qte/member-lists/{draft['id']}/confirm", headers=CSRF).status_code == 200
+    made = _make(client, "member_list", draft["id"], quote_date="2026-04-07")
+    bolt = next(s for s in made["sections"] if s["key"] == "bolts")["lines"][0]["line_key"]
+    done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
+    assert done.status_code == 200, done.text  # 단계 = 작업지시 만들기
+
+    def home(login_id: str, role: str) -> dict[str, Any]:
+        other = role_client(make_client, test_engine, login_id, role)
+        board: dict[str, Any] = other.get("/flow/board", params={"scope": "home"}).json()
+        return board
+
+    production = home("prod1", "production")
+    assert [s["code"] for s in production["states"]] == ["work", "produce"]
+    (item,) = production["items"]
+    assert (item["state"], item["can_act"]) == ("work", True)
+    # 생산 담당은 금액을 볼 수 있는 역할이다: 견적 합계가 있다
+    assert "견적 합계" in {f["label"] for f in item["facts"]}
+    # 영업·견적: 도면·부재 목록·견적 단계만. 작업지시 단계의 현장은 첫 화면에 없다
+    estimator = home("est1", "estimator")
+    assert [s["code"] for s in estimator["states"]] == ["drawing", "members", "estimate"]
+    assert estimator["items"] == []
+    # 입고·출하: 생산·출하 단계만
+    logistics = home("logi1", "logistics")
+    assert [s["code"] for s in logistics["states"]] == ["produce"] and logistics["items"] == []
+    # 조회: 모두 보되 단추가 없다
+    (seen,) = home("view1", "viewer")["items"]
+    assert (seen["state"], seen["can_act"]) == ("work", False)
+    # 조회는 금액을 보지 못한다: 견적 합계는 없고 확정일·부재 줄 수만 있다
+    assert {f["label"] for f in seen["facts"]} == {"견적 확정일", "부재 줄 수"}

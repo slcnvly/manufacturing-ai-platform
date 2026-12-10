@@ -129,12 +129,15 @@ test.describe('관리자', () => {
     await expect(rows.filter({ hasText: '600' })).toHaveCount(1)
     await expect(rows.filter({ hasText: '400' })).toHaveCount(1)
     // 수량 칸은 "오늘 나갈 것"과 전체 목록 두 곳에 있다
-    await expect(page.getByLabel('오늘 나갈 것', { exact: true }).getByRole('columnheader', { name: '수량' })).toBeVisible()
+    // 지난 줄이 있으면 "지난 예정"과 "오늘" 두 표로 갈라져 나온다(머리글이 둘일 수 있다)
+    await expect(page.getByLabel('오늘 나갈 것', { exact: true }).getByRole('columnheader', { name: '수량' }).first()).toBeVisible()
     await expect(page.getByRole('columnheader', { name: '수량' }).last()).toBeVisible()
     // 오늘 나갈 것의 한 줄에서 바로 "출하 완료"를 누른다. 검사가 끝나지 않은 건은 그 줄에 이유가 뜬다
     watch.allow(409)
     const today = page.getByLabel('오늘 나갈 것', { exact: true })
-    const line = today.locator('tr.ant-table-row').filter({ hasText: 'FG-' }).filter({ hasText: '400' }).first()
+    // 지난 예정이 맨 위에 따로 묶여 있다(빨강). 방금 등록한 오늘 예정은 그 아래 "오늘" 묶음에 있다
+    await expect(today.getByText(/지난 예정 \d+건/)).toBeVisible()
+    const line = page.getByLabel('오늘 나갈 것 오늘').locator('tr.ant-table-row').filter({ hasText: 'FG-' }).filter({ hasText: '400' }).first()
     await line.getByRole('button', { name: '출하 완료' }).click()
     await expect(today.getByText(/출하에 필요한 검사에 합격하지 않았습니다/).first()).toBeVisible()
     await page.screenshot({ path: join(OUT, '03-today.png'), fullPage: true })
@@ -164,7 +167,7 @@ test.describe('관리자', () => {
 
   test('06 데이터통합관리 — 다른 회사의 양식 탭이 없다', async ({ page }) => {
     await page.goto('/hub-01')
-    await expect(page.getByRole('heading', { name: '데이터통합관리' }).first()).toBeVisible()
+    await expect(page.getByRole('heading', { name: '수주·자료 올리기' }).first()).toBeVisible()
     await expect(page.getByRole('tab', { name: '기초데이터 양식 업로드' })).toHaveCount(0)
     await expect(page.getByRole('tab', { name: '자료 요청 표 가져오기' })).toHaveCount(0)
   })
@@ -185,7 +188,12 @@ test.describe('관리자', () => {
     // 메뉴 이름은 이 회사의 말(화면 제목과 같다). 기능 목록의 이름은 마우스를 올리면 보인다
     await expect(page.getByRole('menuitem', { name: '견적', exact: true })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: '현장 · 현장 도면' })).toBeVisible()
-    await expect(page.getByRole('menuitem', { name: '부재 목록 검토' })).toBeVisible()
+    // 부재 목록은 메뉴에 한 줄이다(자재 목록 기능과 같은 화면). 그 기능의 주소는 부재 목록 화면으로 간다
+    await expect(page.getByRole('menuitem', { name: /부재 목록/ })).toHaveCount(1)
+    await expect(page.getByRole('menuitem', { name: '부재 목록', exact: true })).toBeVisible()
+    await page.goto('/qte-04?site=1')
+    await expect(page).toHaveURL(/\/qte-02\?site=1$/)
+    await expect(page.getByRole('heading', { name: '부재 목록', exact: true })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: '견적자동산출' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'ML분석' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: '영향요인분석' })).toHaveCount(0)
@@ -216,7 +224,7 @@ test.describe('관리자', () => {
   })
 
   test('10 부재 목록 검토 — 초안의 출처·대응표, 고친 줄·넣은 줄 표시, 확정', async ({ page }) => {
-    await open(page, '/qte-02', '부재 목록 검토', false)
+    await open(page, '/qte-02', '부재 목록', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('고객 원본 도면 2개로 만들었습니다.')).toBeVisible()
     const lines = page.locator('tr.ant-table-row')
@@ -281,7 +289,7 @@ test.describe('관리자', () => {
   })
 
   test('11 현장 견적 — 단가 출처(협의·일반·직접 입력), 차감 줄, 판·최종 표시', async ({ page }) => {
-    await open(page, '/qte-03?view=rule', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '견적', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('저장한 견적이 없습니다.')).toBeVisible()
     const card = page.locator('.ant-card').filter({ hasText: '새 견적 만들기' })
@@ -445,6 +453,16 @@ test.describe('영업·견적 역할', () => {
     await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
   })
 
+  test('17b 첫 화면(영업·견적) — 견적 묶음과 도면·부재 목록·견적 단계의 현장만, 작업지시·출하 단추가 없다 (HUB-02)', async ({ page }) => {
+    await homeScreen(page, 'home-estimator', ['확인 필요한 견적', '최근 확정'])
+    for (const section of ['만들 작업지시', '진행 중', '오늘 들어올 것', '오늘 나갈 것']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    for (const name of ['작업지시 만들기', '공정 실적 넣기', '입고 등록', '출하 처리', '출하 등록·완료']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
+  })
+
   test('17 역할 확인(영업·견적) — 입고·출하·작업지시 등록 단추는 없다', async ({ page }) => {
     const checks: [string, string, string[]][] = [
       ['/inb-01', '입고관리', ['입고 등록', '수정']],
@@ -468,7 +486,7 @@ test.describe('관리자 — 첫 화면', () => {
   test.use({ storageState: stateOf('admin') })
 
   test('14 첫 화면(관리자) — 역할의 할 일 묶음, 현장은 단계별로 묶여 있고 한 줄을 누르면 서류가 열린다', async ({ page }) => {
-    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '납기 지남', '진행 중', '오늘 입고', '오늘 나갈 것'])
     const board = page.getByLabel('지금 처리할 것', { exact: true })
     // 견적을 확정한 현장은 "작업지시 만들기" 단계에 있다
     const line = board.locator('tr.ant-table-row').filter({ hasText: LARGE_SITE }).first()
@@ -476,6 +494,11 @@ test.describe('관리자 — 첫 화면', () => {
     await line.click()
     const docs = page.locator('.ant-drawer').getByLabel('이 건의 서류')
     await expect(docs).toContainText('다음 할 일')
+    // 현장 창: 견적 합계·확정일·부재 줄 수가 한 줄로 보인다
+    const facts = docs.getByLabel('이 건의 요약')
+    await expect(facts).toContainText(/견적 합계\s*[\d,]+원/)
+    await expect(facts).toContainText(/견적 확정일\s*\d{4}-\d{2}-\d{2}/)
+    await expect(facts).toContainText(/부재 줄 수\s*[\d,]+줄/)
     await expect(docs.getByRole('link', { name: '부재 목록' })).toBeVisible()
     await expect(docs.getByLabel('이어진 서류')).toBeVisible()
     await expect(docs.getByText('견적서 보기')).toBeVisible()
@@ -496,7 +519,15 @@ test.describe('생산 역할 — 할 일', () => {
   test.use({ storageState: stateOf('production') })
 
   test('15 첫 화면(생산) — 만들 작업지시의 줄에서 그 건의 서류로 간다', async ({ page }) => {
-    await homeScreen(page, 'home-production', ['만들 작업지시', '진행 중'])
+    await homeScreen(page, 'home-production', ['만들 작업지시', '납기 지남', '진행 중'])
+    // 생산 담당의 첫 화면: 입고·출하·견적 묶음이 없고, 처리할 것에는 작업지시·생산 단계의 현장만 있다
+    for (const section of ['오늘 들어올 것', '오늘 나갈 것', '확인 필요한 견적']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    const board = page.getByLabel('지금 처리할 것', { exact: true })
+    for (const name of ['도면 올리기', '부재 목록 확인·확정', '견적 작성·확정']) {
+      await expect(board.getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
     await page.getByLabel('만들 작업지시', { exact: true }).getByRole('button', { name: '작업지시 만들기' }).first().click()
     await expect(page).toHaveURL(/\/prc-01\?todo=\d+/)
     await expect(page.locator('.ant-drawer').getByLabel('이어진 서류')).toBeVisible()
@@ -545,6 +576,13 @@ test.describe('입고·출하 역할', () => {
 
   test('18b 오늘 들어올 것 — 입고 예정의 줄에서 입고를 등록하면 줄이 빠진다 (INB-01)', async ({ page }) => {
     await homeScreen(page, 'home-logistics', ['오늘 들어올 것', '오늘 입고', '오늘 나갈 것'])
+    // 입고·출하 담당의 첫 화면: 작업지시·실적·견적 묶음과 그 단추가 없다
+    for (const section of ['만들 작업지시', '진행 중', '확인 필요한 견적']) {
+      await expect(page.getByLabel(section, { exact: true })).toHaveCount(0)
+    }
+    for (const name of ['작업지시 만들기', '공정 실적 넣기', '도면 올리기', '부재 목록 확인·확정', '견적 작성·확정']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
     await receiveFromPlan(page, '18b')
   })
 
@@ -565,7 +603,7 @@ test.describe('관리자 — 기준정보', () => {
 
   test('13 기준정보 — 규격·단중, kg 단가 엑셀 올리기(미리보기 → 확정), 거래처별 대응표', async ({ page, watch }) => {
     watch.allow(409)
-    await open(page, '/qte-03?view=rule', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '견적', false)
     const card = page.locator('.ant-card').filter({ hasText: '기준정보 (규격 · 단가 · 거래처별 대응표)' })
     // 규격: 단중 없이 등록하면 "단중 없음", 단중을 넣어 저장하면 사라진다
     const code = `E2E-${ctx.runId}`
@@ -620,13 +658,19 @@ test.describe('조회 역할', () => {
   test.use({ storageState: stateOf('viewer') })
 
   test('16 첫 화면(조회) — 진행 중과 오늘 나갈 것만 보인다', async ({ page }) => {
-    await homeScreen(page, 'home-viewer', ['진행 중', '오늘 나갈 것'])
+    await homeScreen(page, 'home-viewer', ['납기 지남', '진행 중', '오늘 나갈 것'])
     await expect(page.getByLabel('확인 필요한 견적', { exact: true })).toHaveCount(0)
     await expect(page.getByLabel('만들 작업지시', { exact: true })).toHaveCount(0)
+    // 조회는 읽기만: 처리할 것 목록에 다음 할 일은 글로만 있고 단추가 없다
+    const board = page.getByLabel('지금 처리할 것', { exact: true })
+    await expect(board.locator('tr.ant-table-row').first()).toBeVisible()
+    for (const name of ['작업지시 만들기', '공정 실적 넣기', '도면 올리기', '부재 목록 확인·확정', '견적 작성·확정', '출하 등록·완료']) {
+      await expect(page.locator('.ant-layout-content').getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
   })
 
   test('12 현장 견적 — 금액 권한이 없으면 중량까지만 보인다', async ({ page }) => {
-    await open(page, '/qte-03?view=rule', '현장 견적', false)
+    await open(page, '/qte-03?view=rule', '견적', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('금액은 금액 권한이 있는 역할에만 보입니다.')).toBeVisible()
     await expect(row(page, '1판')).toContainText('권한 없음')
