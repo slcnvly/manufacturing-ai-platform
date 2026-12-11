@@ -109,10 +109,24 @@ def _confirmed(client: TestClient, price: str, quantity: int = 2, **more: Any) -
         zero = client.post(f"/qte/estimates/{made['id']}/values/{fee['id']}/zero-ok", headers=CSRF)
         assert zero.status_code == 200, zero.text
     client.post(f"/qte/estimates/{made['id']}/accept-estimated", headers=CSRF)
+    _fill_head(client, made["id"])
     done = client.post(f"/qte/estimates/{made['id']}/confirm", headers=CSRF)
     assert done.status_code == 200, done.text
     result: dict[str, Any] = done.json()
     return result
+
+
+def _fill_head(client: TestClient, estimate_id: int) -> None:
+    """확정에 필요한 머리 칸(받는 곳, 유효기간)이 비어 있으면 채운다."""
+    url = f"/qte/estimates/{estimate_id}"
+    now = client.get(url).json()
+    body = {
+        name: text
+        for name, text in (("customer_name", "가상 거래처"), ("validity", "견적일로부터 30일"))
+        if not now[name]
+    }
+    if body:
+        assert client.patch(url, json=body, headers=CSRF).status_code == 200
 
 
 def test_qte03_missing_values_still_total(make_client: MakeClient, test_engine: Engine) -> None:
@@ -129,7 +143,8 @@ def test_qte03_missing_values_still_total(make_client: MakeClient, test_engine: 
     assert made["summary_text"] == "추정 1건, 없음 2건 포함"
     assert [item["no"] for item in made["checklist"]] == [1, 2, 3]
     assert made["checklist"][0]["what"] == "시험 품목 · 시험품 · 단가"
-    assert len(made["blockers"]) == 2
+    # 확정을 막는 것: 비어 있는 머리 칸(받는 곳·유효기간), 없음, 확인하지 않은 추정
+    assert len(made["blockers"]) == 3
 
 
 def test_qte03_edit_clears_alert_and_recalculates(
@@ -176,7 +191,18 @@ def test_qte03_confirm_conditions(make_client: MakeClient, test_engine: Engine) 
     assert still.status_code == 409 and "추천값 그대로 씀" in still.json()["detail"]
     accepted = client.post(f"{url}/accept-estimated", headers=CSRF).json()
     # 추정은 그대로 추정으로 세고(합계 옆 문구), 확정을 막지 않는다
-    assert accepted["estimated_count"] == 1 and accepted["blockers"] == []
+    assert accepted["estimated_count"] == 1
+    # 받는 곳과 유효기간이 비어 있으면 확정되지 않고, 확인 목록에 "없음"으로 나온다
+    assert [h["key"] for h in accepted["head_missing"]] == ["customer_name", "validity"]
+    (blocker,) = accepted["blockers"]
+    assert "받는 곳, 유효기간" in blocker
+    no_head = client.post(f"{url}/confirm", headers=CSRF)
+    assert no_head.status_code == 409 and "받는 곳" in no_head.json()["detail"]
+    half = client.patch(url, json={"customer_name": "가상 거래처"}, headers=CSRF).json()
+    assert [h["label"] for h in half["head_missing"]] == ["유효기간"]
+    assert client.post(f"{url}/confirm", headers=CSRF).status_code == 409
+    filled = client.patch(url, json={"validity": "견적일로부터 30일"}, headers=CSRF).json()
+    assert filled["head_missing"] == [] and filled["blockers"] == []
     done = client.post(f"{url}/confirm", headers=CSRF)
     assert done.status_code == 200, done.text
     body = done.json()
@@ -370,9 +396,14 @@ def test_qte03_groups_bulk_and_zero_ok(make_client: MakeClient, test_engine: Eng
     )
     assert accepted.status_code == 200, accepted.text
     assert [g["accepted"] for g in accepted.json()["groups"]] == [True]
-    assert accepted.json()["blockers"] == []
+    # 값은 다 확인했다. 남은 것은 비어 있는 머리 칸뿐이다
+    assert accepted.json()["blockers"] == [
+        "받는 곳, 유효기간 칸이 비어 있습니다. 적어야 확정됩니다."
+    ]
     # 고친 기록은 무엇을 어떻게 고쳤는지 글로 온다
-    texts = [row["text"] for row in client.get(f"{url}/edits").json()["items"]]
+    edit_rows = client.get(f"{url}/edits").json()["items"]
+    assert all(row["count"] == 1 for row in edit_rows)
+    texts = [row["text"] for row in edit_rows]
     assert any(t.endswith("단가: 없음 → 1,000 원") for t in texts), texts
     assert any(t.endswith(": 없음 → 해당 없음") for t in texts), texts
     # 견적서 엑셀에는 "해당 없음" 줄이 없다
@@ -383,6 +414,30 @@ def test_qte03_groups_bulk_and_zero_ok(make_client: MakeClient, test_engine: Eng
     # 운반이 없음 그대로면 묶음 제목 · 줄 · 합계 표에 나오고, 확인한 견적에는 합계 표에만 남는다
     assert (full.count("시험 운반"), before.count("시험 운반")) == (3, 1)
     assert audit_rows(test_engine, "estimate.values_edited")
+
+
+def test_qte03_bulk_edit_is_one_line_in_the_record(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03: 한꺼번에 넣은 값은 고친 기록에 한 줄로 온다("… 수량 2줄: 없음 → 3 개")."""
+    client = admin_client(make_client, test_engine)
+    made = _create(client)
+    url = f"/qte/estimates/{made['id']}"
+    for _ in range(2):
+        added = client.post(f"{url}/lines", json={"section": "items"}, headers=CSRF)
+        assert added.status_code == 201 or added.status_code == 200, added.text
+    now = client.get(url).json()
+    ids = [_cell(now, key, "quantity")["id"] for key in ("item:new1", "item:new2")]
+    assert _bulk(client, made, value_ids=ids, value="3").status_code == 200
+    rows = client.get(f"{url}/edits").json()["items"]
+    (many,) = [row for row in rows if row["count"] > 1]
+    assert many["count"] == 2 and many["action"] == "edit"
+    assert many["text"] == "시험 품목 수량 2줄: 없음 → 3 개"
+    # 한 줄씩 고친 것은 그대로 한 줄씩이다
+    one = _cell(now, "item:new1", "unit_price")
+    assert _edit(client, now, one, value="500").status_code == 200
+    rows = client.get(f"{url}/edits").json()["items"]
+    assert [row["count"] for row in rows if row["field"] == "unit_price"] == [1]
 
 
 def test_qte03_bulk_failures(make_client: MakeClient, test_engine: Engine) -> None:

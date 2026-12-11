@@ -157,6 +157,8 @@ interface Estimate {
   checklist: CheckItem[] | null
   groups: CheckGroup[] | null
   blockers: string[] | null
+  // 확정하려면 적어야 하는데 비어 있는 머리 칸(받는 곳, 유효기간 등)
+  head_missing: { key: string; label: string }[] | null
   drawings: SourceOption[] | null
 }
 interface EditRow {
@@ -165,6 +167,12 @@ interface EditRow {
   user_name: string
   created_at: string
   text: string
+  // 한 번에 바꾼 줄 수(한꺼번에 넣은 값은 한 줄로 온다)
+  count: number
+}
+// 확정한 견적은 "추정 n" 대신 확인이 끝났다고 말한다(추천값을 그대로 쓴 칸 수)
+function doneText(estimatedCount: number): string {
+  return estimatedCount > 0 ? `확인 끝(추천값 ${estimatedCount}칸)` : '확인 끝'
 }
 
 const LIST_KEY = ['qte', 'estimates'] as const
@@ -193,7 +201,12 @@ const PAGE_STYLE = `
 .estimate-cell .ant-input-number, .estimate-cell .ant-input-number input, .estimate-cell .ant-input { padding-inline: 0 !important; }
 .estimate-table .ant-table-cell { padding-inline: 4px !important; }
 .estimate-wrap { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
-.estimate-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+/* 오른쪽 칸: 합계는 위에 고정하고, 확인 목록부터는 칸 안에서 따로 내려 본다(옆에 나란히 놓일 때만) */
+@media (min-width: 1200px) {
+  .estimate-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); display: flex; flex-direction: column; gap: 12px; }
+  .estimate-side-fixed { flex: none; }
+  .estimate-side-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+}
 .estimate-group { border: 1px solid #f0f0f0; border-radius: 6px; padding: 6px 8px; cursor: pointer; }
 .estimate-group[data-open="true"] { border-color: #91caff; background: #f5faff; }
 .estimate-subtotal td { background: #fafafa; font-weight: 600; }
@@ -747,7 +760,8 @@ export function EstimatePage() {
   )
   // 한꺼번에 확인한 줄은 건수만 보여 준다(고친 기록이 묻히지 않게)
   const editRows = (edits.data?.items ?? []).filter((row) => row.action !== 'accept')
-  const acceptCount = (edits.data?.items ?? []).length - editRows.length
+  const acceptCount = (edits.data?.items ?? []).filter((row) => row.action === 'accept').reduce((sum, row) => sum + row.count, 0)
+  const headMissing = e?.head_missing ?? []
   const listColumns: TableColumnsType<Estimate> = [
     { title: '견적번호', key: 'no', render: (_, r) => `${r.estimate_no} (판 ${r.revision})` },
     { title: '건명', dataIndex: 'title' },
@@ -764,7 +778,12 @@ export function EstimatePage() {
         </Space>
       ),
     },
-    { title: '확인 필요', key: 'open', width: 170, render: (_, r) => (r.estimated_count + r.missing_count === 0 ? '-' : `없음 ${r.missing_count} · 추정 ${r.estimated_count}`) },
+    {
+      title: '확인 필요',
+      key: 'open',
+      width: 190,
+      render: (_, r) => (r.status === 'confirmed' ? doneText(r.estimated_count) : r.estimated_count + r.missing_count === 0 ? '-' : `없음 ${r.missing_count} · 추정 ${r.estimated_count}`),
+    },
     { title: '합계(원)', key: 'total', align: 'right', width: 140, render: (_, r) => money(r.total_amount) },
   ]
 
@@ -864,7 +883,10 @@ export function EstimatePage() {
               items={[
                 { title: '자료 올림', content: e.source_label ?? undefined },
                 { title: '값 읽음' },
-                { title: e.status === 'confirmed' ? '확인 끝' : `확인 필요 ${openGroups.length}묶음`, status: e.status === 'confirmed' || openGroups.length === 0 ? 'finish' : 'process' },
+                {
+                  title: e.status === 'confirmed' ? '확인 끝' : `확인 필요 ${openGroups.length + headMissing.length}묶음`,
+                  status: e.status === 'confirmed' || openGroups.length + headMissing.length === 0 ? 'finish' : 'process',
+                },
                 { title: e.status === 'confirmed' ? (e.is_final ? '확정(최종)' : '확정') : '확정' },
               ]}
             />
@@ -906,11 +928,17 @@ export function EstimatePage() {
                   </Tooltip>
                 )}
                 <Typography.Text strong data-testid="estimate-summary-text">
-                  <span style={{ color: e.missing_count > 0 ? STATE_STYLE.missing.color : undefined }}>없음 {e.missing_count}</span>
-                  {' · '}
-                  <span style={{ color: e.estimated_count > 0 ? STATE_STYLE.estimated.color : undefined }}>추정 {e.estimated_count}</span>
+                  {e.status === 'confirmed' ? (
+                    doneText(e.estimated_count)
+                  ) : (
+                    <>
+                      <span style={{ color: e.missing_count + headMissing.length > 0 ? STATE_STYLE.missing.color : undefined }}>없음 {e.missing_count + headMissing.length}</span>
+                      {' · '}
+                      <span style={{ color: e.estimated_count > 0 ? STATE_STYLE.estimated.color : undefined }}>추정 {e.estimated_count}</span>
+                    </>
+                  )}
                 </Typography.Text>
-                {!locked && <Typography.Text type="secondary">확인할 묶음 {openGroups.length}개</Typography.Text>}
+                {!locked && <Typography.Text type="secondary">확인할 묶음 {openGroups.length + headMissing.length}개</Typography.Text>}
                 {e.notes.length > 0 && (
                   <Popover title="자료를 읽을 때의 알림" content={<div style={{ maxWidth: 420 }}>{e.notes.map((n) => <div key={n}>{n}</div>)}</div>}>
                     <Button size="small" type="link">
@@ -958,13 +986,14 @@ export function EstimatePage() {
               </Flex>
             </Col>
             <Col xs={24} xl={6} className="estimate-no-print">
-              <Flex vertical gap={12} className="estimate-side">
-                <Card size="small" title="합계" styles={{ body: { padding: 8 } }}>
+              <div className="estimate-side">
+                <Card size="small" title="합계" className="estimate-side-fixed" styles={{ body: { padding: 8 } }}>
                   {summaryRows('합계 요약')}
                 </Card>
+                <Flex vertical gap={12} className="estimate-side-scroll" aria-label="확인 목록과 기록">
                 <Card
                   size="small"
-                  title={`확인 필요 ${openGroups.length}묶음`}
+                  title={locked ? doneText(e.estimated_count) : `확인 필요 ${openGroups.length + headMissing.length}묶음`}
                   aria-label="확인 필요"
                   styles={{ body: { padding: 8 } }}
                   extra={
@@ -974,7 +1003,26 @@ export function EstimatePage() {
                   }
                 >
                   <Flex vertical gap={6}>
-                    {groups.length === 0 && <Typography.Text type="secondary">확인할 것이 없습니다.</Typography.Text>}
+                    {groups.length === 0 && headMissing.length === 0 && <Typography.Text type="secondary">확인할 것이 없습니다.</Typography.Text>}
+                    {/* 확정하려면 적어야 하는 머리 칸(받는 곳, 유효기간): 비어 있으면 빨강 "없음" */}
+                    {headMissing.map((field) => (
+                      <div
+                        key={field.key}
+                        className="estimate-group"
+                        data-state="missing"
+                        onClick={() => document.querySelector('[aria-label="견적서 머리 칸"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                      >
+                        <Space size={4} align="start">
+                          <Tag style={{ marginInlineEnd: 0, fontWeight: 700, color: STATE_STYLE.missing.color, background: STATE_STYLE.missing.background, borderColor: STATE_STYLE.missing.border }}>
+                            없음
+                          </Tag>
+                          <Typography.Text className="estimate-wrap">
+                            {field.label}
+                            <Typography.Text type="secondary"> · 적어야 확정됩니다(견적서 머리 칸)</Typography.Text>
+                          </Typography.Text>
+                        </Space>
+                      </div>
+                    ))}
                     {openGroups.map(groupRow)}
                     {doneGroups.length > 0 && <Typography.Text type="secondary">확인한 것 {doneGroups.length}묶음</Typography.Text>}
                     {doneGroups.map(groupRow)}
@@ -1011,7 +1059,8 @@ export function EstimatePage() {
                     }))}
                   />
                 </Card>
-              </Flex>
+                </Flex>
+              </div>
             </Col>
           </Row>
         </>

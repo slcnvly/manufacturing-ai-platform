@@ -10,6 +10,8 @@ import type { QualityStandard, QualityStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^-?\d+(\.\d{1,4})?$/
@@ -154,16 +156,14 @@ export function QualityStandardsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        품질기준 관리
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 환경의 품질기준은 가상 데이터이며 실제 검사 기준이 아닙니다." />
       )}
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 기준 1줄 = 검사 종류 × {word('product_model')} × 검사 항목. {word('product_model')}을 비우면 모든 제품에 공통인 기준입니다. 이 기준으로 검사 결과를 자동
         판정하지는 않습니다(검사결과관리에서 사람이 합격·불합격을 넣습니다).
-      </Typography.Text>
+      </HelpNote>
       <Flex gap={8} wrap align="center">
         <Select
           allowClear

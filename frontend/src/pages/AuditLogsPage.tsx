@@ -6,7 +6,8 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { AuditLog, AuditLogPage, UserRow } from '../api/types'
-import { AUDIT_ACTION_LABELS, auditActionLabel } from './auditActions'
+import { PageTitle } from '../components/PageTitle'
+import { AUDIT_ACTION_LABELS, auditActionLabel, auditTargetLabel } from './auditActions'
 
 type DateRange = [Dayjs | null, Dayjs | null] | null
 
@@ -60,14 +61,14 @@ export function AuditLogsPage() {
     {
       title: '대상',
       key: 'target',
-      render: (_, log) => (log.target_id ? `${log.target_type} #${log.target_id}` : log.target_type),
+      render: (_, log) => auditTargetLabel(log.target_type, log.target_id),
     },
     { title: 'IP', dataIndex: 'client_ip', render: (value: string | null) => value ?? '-' },
   ]
 
   return (
     <>
-      <Typography.Title level={4}>로그 관리</Typography.Title>
+      <PageTitle spaced />
       <Space wrap style={{ marginBottom: 16 }}>
         <DatePicker.RangePicker value={filters.range} onChange={(range) => updateFilters({ range })} />
         <Select
@@ -117,6 +118,8 @@ export function AuditLogsPage() {
                 { key: 'before', label: '변경 전', children: <pre style={{ margin: 0 }}>{formatJson(log.before)}</pre> },
                 { key: 'after', label: '변경 후', children: <pre style={{ margin: 0 }}>{formatJson(log.after)}</pre> },
                 { key: 'request', label: '요청 ID', children: log.request_id },
+                // 표에는 우리말 이름만 보인다. 기록에 남은 코드는 펼쳤을 때만 보여 준다(문의·추적용)
+                { key: 'code', label: '기록 코드', children: `${log.action} · ${log.target_type}` },
               ]}
             />
           ),

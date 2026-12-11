@@ -173,6 +173,25 @@ def list_number_candidates(
     return NumberCandidates(items=items)
 
 
+@router.get("/recent-numbers")
+def list_recent_numbers(_: Reader, db: Db, settings: AppSettings) -> NumberCandidates:
+    """최근에 만든 건의 수주번호(PRC-04 공정이력조회가 찾기 전에 기본으로 보여 준다).
+
+    최근 것부터, 수주번호마다 한 줄. 건수는 번호 후보의 종류별 건수의 두 배까지다.
+    """
+    rows = db.execute(
+        select(ProductionOrder.order_no, ProductionOrder.product_name, ProductionOrder.id)
+        .where(ProductionOrder.data_source == settings.data_kind)
+        .order_by(ProductionOrder.id.desc())
+        .limit(CANDIDATES_PER_KIND * 20)
+    ).all()
+    items: dict[str, NumberCandidate] = {}
+    for order_no, product_name, _id in rows:
+        if order_no not in items and len(items) < CANDIDATES_PER_KIND * 2:
+            items[order_no] = NumberCandidate(kind="order", number=order_no, label=product_name)
+    return NumberCandidates(items=list(items.values()))
+
+
 @router.get("/history")
 def get_process_history(
     _: Reader,

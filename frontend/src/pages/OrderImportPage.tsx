@@ -349,7 +349,6 @@ export function OrderImportPage() {
 
   return (
     <>
-      <Typography.Title level={4}>데이터통합관리 — 수주 엑셀 업로드</Typography.Title>
       <Flex vertical gap={16}>
         {canWrite ? (
           <UploadCard

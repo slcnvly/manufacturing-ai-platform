@@ -8,6 +8,7 @@ import type { ComponentType } from 'react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useMe } from '../auth/context'
+import { PageTitle } from '../components/PageTitle'
 import { EstimatePage } from './EstimatePage'
 
 const RULE_VIEW = 'rule'
@@ -19,9 +20,16 @@ export function withEstimate(RulePage: ComponentType, ruleLabel: string, rulePar
     const linked = params.get('view') === RULE_VIEW || ruleParams.some((name) => params.has(name))
     const [view, setView] = useState(linked || !me.can_view_prices ? RULE_VIEW : 'estimate')
     if (!me.estimates) {
-      return <RulePage />
+      return (
+        <>
+          <PageTitle spaced />
+          <RulePage />
+        </>
+      )
     }
     return (
+      <>
+      <PageTitle spaced />
       <Tabs
         activeKey={view}
         destroyOnHidden
@@ -42,6 +50,7 @@ export function withEstimate(RulePage: ComponentType, ruleLabel: string, rulePar
           { key: RULE_VIEW, label: ruleLabel, children: <RulePage /> },
         ]}
       />
+      </>
     )
   }
 }
