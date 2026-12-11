@@ -35,8 +35,8 @@ jobs:
       # 테스트 시작 시 안전장치 검사 후 TEST_DATABASE_URL 값으로 덮어써진다.
       DATABASE_URL: postgresql+psycopg://ci:cipassword@localhost:5432/app_ci
       # 기본값이 없는 필수 설정. 나머지(세션 만료, Secure 쿠키 등)는 코드 기본값을 쓴다.
-      # 테스트는 conftest가 회사·종류를 고정한다. 설정 필수값이라 더미로 둔다.
-      COMPANY: onetouch
+      # 테스트는 conftest가 회사·종류를 고정한다(테스트 전용 회사). 설정 필수값이라 같은 값을 둔다.
+      COMPANY: testco
       DATA_KIND: synthetic
       ALLOWED_ORIGINS: http://localhost:5173
       UV_PYTHON_DOWNLOADS: never
@@ -71,8 +71,18 @@ jobs:
       - run: uv run --locked mypy app tests alembic simulator data_requests
       # 테스트 DB migration은 pytest fixture(Alembic Python API)에서만 수행한다.
       - run: uv run --locked pytest
-      # 문서-정의 일치 검사: docs/onetouch/data-requests/ 필드 표 = backend/data_requests/specs.py 생성 결과
-      - run: uv run --locked python -m data_requests.check_docs --docs ../docs/onetouch/data-requests
+      # 문서-정의 일치 검사: docs/<회사>/data-requests/ 필드 표 = backend/data_requests/specs.py 생성 결과.
+      # 이 브랜치에 요청 문서 폴더가 있는 회사마다 돈다(공통만 있는 main에는 그 폴더가 없다).
+      - name: 문서-정의 일치 검사
+        run: |
+          found=0
+          for dir in ../docs/*/data-requests; do
+            [ -d "$dir" ] || continue
+            found=1
+            COMPANY="$(basename "$(dirname "$dir")")" \
+              uv run --locked python -m data_requests.check_docs --docs "$dir"
+          done
+          [ "$found" = 1 ] || echo "이 브랜치에는 요청 문서 폴더가 없습니다(견줄 것 없음)."
 
   frontend:
     runs-on: ubuntu-24.04
@@ -90,7 +100,8 @@ jobs:
       - run: npm run build
 
   sync:
-    # docs/onetouch/requirements.md 기능 표와 frontend/src/features.json 일치 검사(표준 라이브러리만 사용)
+    # 표준 라이브러리만 쓰는 검사 셋. 모든 브랜치에서 같은 파일로 돈다(브랜치마다 결과가 갈리는 것은
+    # .env.example의 COMPANY 값과 들어 있는 회사 폴더뿐이다. docs/branching.md).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -98,6 +109,9 @@ jobs:
         with:
           python-version-file: backend/.python-version
       - run: python -m unittest discover -s scripts -p 'test_*.py' -v
+      # 브랜치 범위: 회사 브랜치에 다른 회사의 폴더·이름이 들어오면 실패, main에 회사 것이 들어오면 실패
+      - run: python scripts/check_branch_scope.py
+      # 이 브랜치 회사의 요구사항 문서 기능 표와 frontend/src/features.json 일치(main은 features.json만)
       - run: python scripts/check_features_sync.py
       # 공통 코드에 회사 고유의 말이 늘지 않았는지(회사별 폴더만 예외, 남은 곳은 목록 파일)
       - run: python scripts/check_company_words.py

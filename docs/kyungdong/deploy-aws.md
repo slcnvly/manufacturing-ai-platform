@@ -89,7 +89,7 @@
 
 ## 5. 배포 순서 (계정이 온 날)
 
-1. **이미지 만들기(내 컴퓨터)**: 커밋된 상태에서 `scripts/build_prod_images.sh kyungdong kd-mes`(가상 데이터로 시연할 환경이면 `--with-simulator`). 검사가 통과해야 꼬리표가 나온다. `-dirty` 꼬리표는 배포하지 않는다.
+1. **이미지 만들기(내 컴퓨터)**: 배포는 `kyungdong` 브랜치에서 한다(2026-12-10부터. main에는 회사 폴더가 없어 이미지를 만들 수 없다). `git switch kyungdong && git pull` 뒤 커밋된 상태에서 `scripts/build_prod_images.sh kyungdong kd-mes`(가상 데이터로 시연할 환경이면 `--with-simulator`). 검사가 통과해야 꼬리표가 나온다. `-dirty` 꼬리표는 배포하지 않는다.
 2. **서버 만들기**: EC2 t3.large, Ubuntu LTS, 디스크 gp3 50GB(암호화), 탄력적 IP. 보안 그룹은 들어오는 것 80·443만(수집을 켜면 8883을 공장 주소에만). SSH(22)는 열지 않고 Session Manager로 접속한다. Docker와 Compose 플러그인을 설치한다.
 3. **이미지 옮기기**: `docker save kd-mes-api:<꼬리표> kd-mes-worker:<꼬리표> kd-mes-frontend:<꼬리표> | gzip` → S3 버킷 → 서버에서 `docker load`. (ECR을 쓰면 push·pull. 이 순서에서는 쓰지 않는다)
 4. **구성 파일 올리기**: `docker-compose.prod.yml`, `deploy/prod/`(Caddyfile, backup.sh), `scripts/restore_db.sh`. 저장소 전체를 올리지 않는다.
