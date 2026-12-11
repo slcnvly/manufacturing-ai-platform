@@ -10,6 +10,7 @@ from pathlib import Path
 
 from check_company_words import (
     BASELINE_PATH,
+    COMPANIES_DIR,
     EXEMPT_DIRS,
     common_files,
     company_words,
@@ -63,14 +64,17 @@ class RepositoryTest(unittest.TestCase):
     """저장소 실제 상태: 공통 코드의 회사 고유 말이 목록보다 늘지 않았다."""
 
     def test_every_company_has_words(self) -> None:
+        # 이 브랜치에 들어 있는 회사(회사 브랜치는 하나, 공통만 있는 main은 없음)마다 말 목록이 있다
         words = company_words()
-        self.assertGreaterEqual(len(words), 2)
+        installed = {path.parent.name for path in COMPANIES_DIR.glob("*/profile.py")}
+        self.assertEqual(set(words), installed)
         for company, group in words.items():
             self.assertTrue(group, company)
 
     def test_company_folders_are_the_only_exemption(self) -> None:
         files = {f.as_posix() for f in common_files()}
-        self.assertGreater(len(exempt_dirs()), len(EXEMPT_DIRS))  # 회사마다의 생성기 폴더 포함
+        # 회사마다의 생성기 폴더 포함
+        self.assertEqual(len(exempt_dirs()), len(EXEMPT_DIRS) + len(company_words()))
         for exempt in exempt_dirs():
             self.assertFalse([f for f in files if f"/{exempt}/" in f], exempt)
 

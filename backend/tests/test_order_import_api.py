@@ -447,7 +447,10 @@ def test_hub01_real_rejected_in_synthetic_environment(
     assert count(test_engine, "order_import_batches") == 0
 
 
-@pytest.mark.parametrize("data_source", ["reference", "onetouch", "", "production"])
+@pytest.mark.parametrize(
+    "data_source",
+    ["reference", "onetouch", "", "production"],  # branch-scope: 옛 값
+)
 def test_hub01_data_source_must_be_synthetic_or_real(admin: TestClient, data_source: str) -> None:
     assert upload(admin, case_normal(), data_source=data_source).status_code == 422
 
