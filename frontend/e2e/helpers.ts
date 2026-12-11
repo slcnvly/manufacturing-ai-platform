@@ -230,8 +230,11 @@ export async function confirmEstimate(page: Page, sourceText: string, title: str
   await head.getByLabel('건명').press('Enter')
   await expect(row(page, title)).toBeVisible()
   if (pickCustomer) {
+    // 목록의 첫 거래처를 글쇠로 고른다. 견적 목록이 길어지면 이 목록이 칸 위쪽으로 열리는데, 그때 줄을
+    // 마우스로 누르면 화면이 스크롤되면서 목록이 다시 자리를 잡아 누르기가 빗나간다(전체 실행에서만 실패했다).
     await head.getByLabel('받는 곳').click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option').first()).toBeVisible()
+    await head.getByLabel('받는 곳').press('Enter')
     await expect(head.getByLabel('받는 곳')).not.toHaveValue('')
   }
   await fillRequiredHead(page)
