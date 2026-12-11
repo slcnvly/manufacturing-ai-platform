@@ -230,12 +230,15 @@ export async function confirmEstimate(page: Page, sourceText: string, title: str
   await head.getByLabel('건명').press('Enter')
   await expect(row(page, title)).toBeVisible()
   if (pickCustomer) {
-    // 목록의 첫 거래처를 글쇠로 고른다. 견적 목록이 길어지면 이 목록이 칸 위쪽으로 열리는데, 그때 줄을
-    // 마우스로 누르면 화면이 스크롤되면서 목록이 다시 자리를 잡아 누르기가 빗나간다(전체 실행에서만 실패했다).
-    await head.getByLabel('받는 곳').click()
-    await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option').first()).toBeVisible()
-    await head.getByLabel('받는 곳').press('Enter')
-    await expect(head.getByLabel('받는 곳')).not.toHaveValue('')
+    // 목록의 첫 거래처를 고른다. 전체 실행에서는 이 시점에 화면이 잠깐 멈칫해 목록이 다 그려지기 전에
+    // 누르기가 나가고, 그러면 아무것도 골라지지 않는다(혼자 돌리면 통과, 전체 실행에서만 실패했다).
+    // 그래서 값이 들어갈 때까지 "열려 있지 않으면 열고 → 첫 줄 누르기"를 다시 한다.
+    const customer = head.getByLabel('받는 곳')
+    await expect(async () => {
+      if ((await customer.getAttribute('aria-expanded')) !== 'true') await customer.click({ timeout: 3_000 })
+      await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click({ timeout: 3_000 })
+      await expect(customer).not.toHaveValue('', { timeout: 3_000 })
+    }).toPass({ timeout: 30_000 })
   }
   await fillRequiredHead(page)
   const missing = page.locator('.estimate-cell[data-state="missing"]')
