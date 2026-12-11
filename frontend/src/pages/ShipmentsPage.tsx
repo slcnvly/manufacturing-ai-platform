@@ -10,6 +10,9 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
+import { LateSplit } from '../components/LateSplit'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
@@ -114,7 +117,7 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     remarks: { key: 'remarks', render: (_, r) => r.remarks ?? '-' },
     shipment_no: { dataIndex: 'shipment_no' },
     lot: { dataIndex: 'product_lot_no' },
-    date: { key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="orange">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
+    date: { key: 'planned', render: (_, r) => (r.planned_ship_date !== null && r.planned_ship_date < today ? <Tag color="red">{r.planned_ship_date} (지남)</Tag> : r.planned_ship_date) },
   }
   const columns: TableColumnsType<Shipment> = [
     ...shipmentColumns()
@@ -140,13 +143,20 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
       {rows.length === 0 ? (
         <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
       ) : (
-        <Table<Shipment>
-          size="small"
-          rowKey="id"
-          columns={columns}
-          dataSource={rows}
-          pagination={{ pageSize: 20, hideOnSinglePage: true }}
-          expandable={lineExpand()}
+        <LateSplit<Shipment>
+          label="오늘 나갈 것"
+          rows={rows}
+          isLate={(row) => row.planned_ship_date !== null && row.planned_ship_date < today}
+          table={(shown) => (
+            <Table<Shipment>
+              size="small"
+              rowKey="id"
+              columns={columns}
+              dataSource={shown}
+              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              expandable={lineExpand()}
+            />
+          )}
         />
       )}
     </Card>
@@ -259,9 +269,7 @@ export function ShipmentsPage() {
 
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        출하관리
-      </Typography.Title>
+      <PageTitle />
       {shipments.data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다." />
       )}
@@ -296,10 +304,10 @@ export function ShipmentsPage() {
         )}
       </Flex>
       {required.length > 0 && (
-        <Typography.Text type="secondary">
+        <HelpNote>
           [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 {word('production_order')}만 넣을 수 있습니다. 납기 준수는
           출하 완료일이 납기일 이내인지로 봅니다.
-        </Typography.Text>
+        </HelpNote>
       )}
       {shipments.isError && <Alert type="error" showIcon title={errorMessage(shipments.error)} />}
       <Table<Shipment>
@@ -343,7 +351,7 @@ export function ShipmentsPage() {
                 rules={[{ required: true, message: `${word('production_order')}을 고르세요.` }]}
                 extra={
                   manyLots()
-                    ? `[가정] ${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
+                    ? `${word('production_order')} 한 건에 제품 LOT을 여러 개 낼 수 있습니다. 50건까지 보여 주고, 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
                     : `아직 출하가 없는 ${word('production_order')}을 50건까지 보여 줍니다. 수주번호·작업지시번호·품명·고객사의 일부를 치면 다시 찾습니다. 검사 미합격 건은 출하 예정만 등록할 수 있습니다.`
                 }
               >
@@ -364,7 +372,7 @@ export function ShipmentsPage() {
               <Form.Item
                 label="제품 LOT 번호"
                 name="product_lot_no"
-                extra="비워 두면 등록일 기준으로 자동 부여합니다. [가정] 번호 체계 미확정"
+                extra="비워 두면 등록일 기준으로 자동 부여합니다."
                 rules={[{ max: 50 }, { pattern: /^\S*$/, message: '공백 없이 입력하세요.' }]}
               >
                 <Input autoComplete="off" placeholder="자동 부여" />
@@ -374,7 +382,7 @@ export function ShipmentsPage() {
                   label="수량"
                   name="quantity"
                   rules={[{ pattern: /^\d+(\.\d{1,6})?$/, message: '0보다 큰 수를 넣으세요.' }]}
-                  extra="[가정] 이 제품 LOT의 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
+                  extra="이 제품 LOT의 수량입니다. 단위는 아직 정하지 않았습니다. 비워 둘 수 있습니다."
                 >
                   <Input inputMode="decimal" autoComplete="off" />
                 </Form.Item>

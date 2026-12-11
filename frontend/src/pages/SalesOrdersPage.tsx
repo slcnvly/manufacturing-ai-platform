@@ -1,13 +1,14 @@
 // HUB-02 데이터조회(V0.5): 확정된 수주 조회. 필터(수주일자 기간·거래처·품목·업로드 배치), 서버 페이지네이션.
 // 수량·단가는 서버가 준 Decimal 문자열을 그대로 표시한다(부동소수점 변환 없음).
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Collapse, DatePicker, Flex, Input, InputNumber, Table, Typography } from 'antd'
+import { Alert, Collapse, DatePicker, Flex, Input, InputNumber, Table } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Page, SalesOrderRow } from '../api/types'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
 
 type DateRange = [Dayjs | null, Dayjs | null] | null
@@ -68,7 +69,7 @@ export function SalesOrdersPage() {
 
   return (
     <>
-      <Typography.Title level={4}>데이터조회 — 수주</Typography.Title>
+      <PageTitle spaced />
       {/* 기본 화면은 "지금 처리할 것"이다. 수주 줄 전체와 검색은 한 번 더 들어가면 나온다 */}
       <WorkBoard />
       <Collapse

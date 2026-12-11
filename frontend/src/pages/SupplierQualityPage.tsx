@@ -8,6 +8,8 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { MaterialLot, MaterialLotPage, SupplierQualityData, SupplierQualityRow } from '../api/types'
 import { word } from '../auth/companyWords'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -50,9 +52,7 @@ export function SupplierQualityPage() {
   const data = query.data
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        공급처 품질분석
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 공급처와 숫자는 가상 데이터이며 실제 공급처 평가가 아닙니다." />
       )}
@@ -61,10 +61,10 @@ export function SupplierQualityPage() {
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
         <Typography.Text type="secondary">비워 두면 전체 기간입니다.</Typography.Text>
       </Flex>
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 불합격률 = 가장 최근 입고검사 결과가 불합격인 LOT ÷ 검사받은 LOT. 검사 전인 LOT은 분모에 넣지 않습니다. "그 {word('production_order')}의 클레임"은
         이 공급처 자재를 쓴 {word('production_order')}에 접수된 클레임 수이며, 원인이 그 자재라는 뜻은 아닙니다. 위험 공급처를 자동으로 판정하지 않습니다.
-      </Typography.Text>
+      </HelpNote>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (

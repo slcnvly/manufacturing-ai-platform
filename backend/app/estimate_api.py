@@ -43,6 +43,7 @@ from app.estimate import (
     ValueDraft,
     confirm_blockers,
     count_states,
+    head_missing,
     kit_for,
     summary_text,
     won,
@@ -275,6 +276,11 @@ class HeadIn(BaseModel):
     estimate_no: str | None = Field(default=None, min_length=1, max_length=40)
 
 
+class HeadMissingOut(BaseModel):
+    key: str
+    label: str
+
+
 class EstimateOut(BaseModel):
     validity: str | None = None
     delivery: str | None = None
@@ -305,6 +311,9 @@ class EstimateOut(BaseModel):
     summary: list[SummaryRowOut] | None = None
     checklist: list[CheckItemOut] | None = None
     blockers: list[str] | None = None
+    # 확정하려면 적어야 하는데 비어 있는 머리 칸(받는 곳, 유효기간 등).
+    # 확인 목록에 빨강 "없음"으로 나온다
+    head_missing: list[HeadMissingOut] | None = None
     # 미리보기로 보여 줄 도면 파일(source_id = 도면 파일 id)
     drawings: list[SourceOut] | None = None
 
@@ -323,6 +332,9 @@ class EditOut(BaseModel):
     created_at: datetime
     # 무엇을 어떻게 고쳤는지 한 줄(예: "운반 · 금액: 없음 → 120,000 원")
     text: str = ""
+    # 한 번에 바꾼 줄 수(한꺼번에 넣은 값은 한 줄로 모아 보여 준다).
+    # 값 칸은 그 가운데 첫 줄의 것이다
+    count: int = 1
 
 
 def _number_text(value: Decimal | None, column: Column | None) -> str:
@@ -523,7 +535,9 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         ]
         out.checklist = _checklist(kit, values)
         out.groups = _groups(kit, values)
-        out.blockers = confirm_blockers(counts) if row.status == "draft" else []
+        missing_head = head_missing(kit, row) if row.status == "draft" else []
+        out.head_missing = [HeadMissingOut(key=key, label=label) for key, label in missing_head]
+        out.blockers = confirm_blockers(counts, missing_head) if row.status == "draft" else []
         files = kit.drawings(db, row.source_type, row.source_id) if kit.drawings else []
         out.drawings = [
             SourceOut(source_id=f.source_id, label=f.label, detail=f.detail) for f in files
@@ -792,14 +806,19 @@ def list_edits(
     names = _line_names(values)
     sections = {v.line_key: v.section for v in values}
 
-    def text_of(edit: EstimateValueEdit) -> str:
+    by_line: dict[str, dict[str, EstimateValue]] = {}
+    for value in values:
+        by_line.setdefault(value.line_key, {})[value.field] = value
+
+    def parts_of(edit: EstimateValueEdit) -> tuple[str, str]:
+        """(무엇을, 어떻게): "운반 금액", "없음 → 120,000 원"."""
         section = kit.section(sections.get(edit.line_key, ""))
         column = section.column(edit.field) if section else None
         what = " ".join(
             p for p in (names.get(edit.line_key, ""), column.label if column else "") if p
         )
         if edit.action in ("add_line", "remove_line"):
-            return (section.label if section else "") or what
+            return (section.label if section else "") or what, ""
 
         def shown(number: Decimal | None, text: str | None, state: str | None) -> str:
             if state == "missing":
@@ -810,11 +829,25 @@ def list_edits(
             return f"{body} {column.unit}".strip() if column and number is not None else body
 
         if edit.action == "zero_ok":
-            return f"{what}: 없음 → 해당 없음"
+            return what, "없음 → 해당 없음"
         if edit.action == "accept":
-            return f"{what}: {shown(edit.new_value, edit.new_text, None)} 그대로"
+            return what, f"{shown(edit.new_value, edit.new_text, None)} 그대로"
         before = shown(edit.old_value, edit.old_text, edit.old_state)
-        return f"{what}: {before} → {shown(edit.new_value, edit.new_text, None)}"
+        return what, f"{before} → {shown(edit.new_value, edit.new_text, None)}"
+
+    def many_what(edits: list[EstimateValueEdit]) -> str:
+        """한꺼번에 바꾼 여러 줄의 이름: 이름 칸 값(규격 등)이 같으면 그것, 아니면 묶음 이름."""
+        first = edits[0]
+        section = kit.section(sections.get(first.line_key, ""))
+        column = section.column(first.field) if section else None
+        label_field = section.group_label if section else ""
+        shared = {
+            named.text_value if (named := by_line.get(e.line_key, {}).get(label_field)) else None
+            for e in edits
+        }
+        name = shared.pop() if len(shared) == 1 else None
+        parts = (name or (section.label if section else ""), column.label if column else "")
+        return " ".join(p for p in parts if p)
 
     rows = db.execute(
         select(EstimateValueEdit, User.display_name)
@@ -823,8 +856,26 @@ def list_edits(
         .order_by(EstimateValueEdit.id.desc())
         .limit(500)
     ).all()
-    return {
-        "items": [
+    # 한 번에 바꾼 값(같은 때, 같은 사람, 같은 칸, 같은 바뀜)은 한 줄로 모은다
+    merged: dict[tuple[Any, ...], tuple[list[EstimateValueEdit], str, str]] = {}
+    for edit, name in rows:
+        _, how = parts_of(edit)
+        key: tuple[Any, ...] = (
+            edit.created_at,
+            edit.user_id,
+            edit.action,
+            sections.get(edit.line_key, ""),
+            edit.field,
+            how,
+        )
+        if edit.action in ("add_line", "remove_line"):
+            key = (edit.id,)
+        merged.setdefault(key, ([], name, how))[0].append(edit)
+    items = []
+    for edits, name, how in merged.values():
+        edit = edits[0]
+        what = many_what(edits) + f" {len(edits)}줄" if len(edits) > 1 else parts_of(edit)[0]
+        items.append(
             EditOut(
                 id=edit.id,
                 line_key=edit.line_key,
@@ -837,11 +888,11 @@ def list_edits(
                 old_state=edit.old_state,
                 user_name=name,
                 created_at=edit.created_at,
-                text=text_of(edit),
+                text=f"{what}: {how}" if how else what,
+                count=len(edits),
             )
-            for edit, name in rows
-        ]
-    }
+        )
+    return {"items": items}
 
 
 # ---------------------------------------------------------------- 값 고치기
@@ -1179,7 +1230,7 @@ def confirm_estimate(
     """확정한다. 확정한 판이 그 출처의 최종 견적이 되고, 값은 다음 추천의 자료가 된다."""
     kit = _kit(settings, current)
     row = _draft(db, settings, estimate_id)
-    blockers = confirm_blockers(_counts(_values(db, row.id)))
+    blockers = confirm_blockers(_counts(_values(db, row.id)), head_missing(kit, row))
     if blockers:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=" ".join(blockers))
     db.execute(

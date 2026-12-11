@@ -1,6 +1,6 @@
 import { Result } from 'antd'
 import type { ComponentType } from 'react'
-import { Route, Routes } from 'react-router'
+import { Navigate, Route, Routes } from 'react-router'
 import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
 import { useMe } from './auth/context'
 import { FEATURES, menuCodeOf, type Feature } from './features'
@@ -116,6 +116,11 @@ function FeatureRoute({ feature }: { feature: Feature }) {
   const closed = me.closed_features[feature.id]
   if (closed !== undefined) {
     return <Result status="info" title={`${feature.name} — 이 회사에서는 쓰지 않는 화면입니다.`} subTitle={closed} />
+  }
+  // 이 회사에서 다른 기능과 한 메뉴 줄로 합친 기능: 그 주소는 남는 쪽 화면으로 간다(찾는 값은 그대로)
+  const kept = FEATURES.find((f) => f.id === me.merged_features[feature.id])
+  if (kept !== undefined) {
+    return <Navigate to={{ pathname: kept.path, search: window.location.search }} replace />
   }
   const Page = IMPLEMENTED[feature.id]
   return Page ? <Page /> : <PlaceholderPage feature={feature} />

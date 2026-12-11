@@ -8,6 +8,8 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { KpiTargetHistoryRow, KpiTargetItem, KpiTargets, QualityKpis, RateKpi } from '../api/types'
+import { HelpNote } from '../components/HelpNote'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^\d+(\.\d{1,2})?$/
@@ -52,9 +54,7 @@ export function QualityKpiPage() {
   const rates = data ? [...data.inspections.flatMap((i) => [i.fail_rate, i.first_pass_rate]), data.claim_rate] : []
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        품질 KPI 조회
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
       )}
@@ -63,10 +63,10 @@ export function QualityKpiPage() {
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
         <Typography.Text type="secondary">비워 두면 전체 기간입니다.</Typography.Text>
       </Flex>
-      <Typography.Text type="secondary">
+      <HelpNote>
         [가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상(출하검사의 이 값을
         "출하 품질 합격률"로 봅니다). 클레임 발생률 = 클레임이 있는 출하 ÷ 출하 완료. 기준·목표는 "KPI 관리"에서 정합니다.
-      </Typography.Text>
+      </HelpNote>
       {query.isError && <Alert type="error" showIcon title={errorMessage(query.error)} />}
       {query.isPending && <Spin />}
       {data && (
@@ -171,9 +171,7 @@ export function KpiTargetsPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        KPI 관리
-      </Typography.Title>
+      <PageTitle />
       <Typography.Text type="secondary">
         KPI의 기준값과 목표값을 정합니다. 정한 값은 생산성 KPI·품질 KPI·데이터시각화 화면에 바로 쓰입니다. 값을 비우면 "정하지 않음"입니다(0이
         아닙니다). 고치면 이력에 줄이 하나 더해집니다. 설정은 관리자만 할 수 있습니다.

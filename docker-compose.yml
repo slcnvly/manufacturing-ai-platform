@@ -412,6 +412,8 @@ services:
       E2E_LOGIN_ID: ${E2E_LOGIN_ID:-}
       E2E_PASSWORD: ${E2E_PASSWORD:-}
       E2E_EXPECT_KIND: ${E2E_EXPECT_KIND:-}
+      # 역할별 첫 화면 점검(scripts/dev.sh role-shots)만 넘긴다: "아이디:역할,…"
+      E2E_ROLE_ACCOUNTS: ${E2E_ROLE_ACCOUNTS:-}
     volumes:
       - ./frontend:/app
       - ${E2E_OUT_DIR:-/tmp/kd-e2e}:/out

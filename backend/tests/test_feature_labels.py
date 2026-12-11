@@ -28,6 +28,13 @@ def test_adm01_feature_labels_name_only_known_menus() -> None:
             assert label.strip() == label and label, (code, feature_id)
         # 닫아 둔 기능에는 이름표를 달지 않는다(메뉴에 나오지 않는다)
         assert not set(profile.feature_labels) & set(profile.closed_features), code
+        # 합친 기능: 같은 상위 메뉴의 열려 있는 기능으로만 합치고, 합쳐진 쪽에는 이름표가 없다
+        for merged, kept in profile.merged_features.items():
+            assert FEATURE_ID.match(merged) and FEATURE_ID.match(kept), (code, merged)
+            assert merged != kept and merged[:3] == kept[:3], (code, merged)
+            assert kept not in profile.merged_features, (code, merged)
+            assert kept not in profile.closed_features, (code, merged)
+            assert merged not in profile.feature_labels, (code, merged)
 
 
 def test_adm01_me_carries_feature_labels(make_client: MakeClient, test_engine: Engine) -> None:
@@ -35,7 +42,8 @@ def test_adm01_me_carries_feature_labels(make_client: MakeClient, test_engine: E
     plain = scenario_company()
     assert load_profile(plain).feature_labels == {}
     with override_settings(company=plain):
-        assert admin_client(make_client, test_engine).get("/auth/me").json()["feature_labels"] == {}
+        me = admin_client(make_client, test_engine).get("/auth/me").json()
+        assert me["feature_labels"] == {} and me["merged_features"] == {}
 
 
 def test_adm01_feature_labels_need_login(make_client: MakeClient) -> None:

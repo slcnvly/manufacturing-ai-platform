@@ -6,6 +6,7 @@ import type { TableColumnsType } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ProcessDataPage as PageData, ProcessJob, ProcessSample, RejectedMessage } from '../api/types'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { StateTag, SyntheticNotice } from './equipmentCommon'
 import { REFRESH_MS, formatDuration, formatTime } from './equipmentFormat'
 
@@ -84,9 +85,7 @@ export function ProcessDataPage() {
   const empty = page.jobs.length === 0 && page.samples.length === 0
   return (
     <Flex vertical gap={16}>
-      <Typography.Title level={3} style={{ margin: 0 }}>
-        공정 데이터 모니터링
-      </Typography.Title>
+      <PageTitle />
       <SyntheticNotice kind={page.data_kind} />
       <Typography.Text type="secondary">
         설비에서 수집한 작업 시간·수량·가동상태입니다. {REFRESH_MS / 1000}초마다 새로 고칩니다.

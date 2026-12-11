@@ -11,6 +11,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { CadFileDetail, CadFileSummary, CadJobStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 
 export const CAD_KEY = ['qte', 'cad-files'] as const
 
@@ -125,7 +126,7 @@ export function CadAnalysisPage() {
   ]
   return (
     <>
-      <Typography.Title level={4}>CAD도면분석</Typography.Title>
+      <PageTitle spaced />
       <Flex vertical gap={16}>
         {canWrite ? (
           <UploadCard onUploaded={() => void queryClient.invalidateQueries({ queryKey: CAD_KEY })} />
