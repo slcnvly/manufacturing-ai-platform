@@ -2,16 +2,29 @@
 
 "브라우저 → Vite 개발 서버 → FastAPI → PostgreSQL(pgvector)" 구성입니다.
 현재 구현: 로그인·세션, 역할별 권한, 사용자 관리(ADM-01), 감사 로그(ADM-02), 45개 메뉴 골격(나머지 43개는 "준비 중").
-업무 기능은 아직 없습니다. 요구사항은 `docs/onetouch/requirements.md`를 기준으로 합니다.
+요구사항은 회사별 문서 `docs/<회사>/requirements.md`를 기준으로 합니다.
+
+## 브랜치
+
+| 브랜치 | 들어 있는 것 | 여기서 하는 일 |
+|---|---|---|
+| `main` | 공통 코드만(회사 폴더 없음) + 테스트 전용 회사 | 공통 기능 개발, 백엔드 테스트·린트 |
+| 회사 브랜치(회사 코드와 같은 이름) | main + 그 회사 전용 파일 | 그 회사 화면 확인, 브라우저 자동 테스트, 배포 |
+
+- 회사를 켜는 명령(`scripts/dev.sh up`, `e2e`, 배포용 이미지)은 **회사 브랜치에서** 씁니다. main에는 켤 회사가 없습니다. 아래 예시의 `<회사>`는 지금 브랜치의 회사 코드(`deploy/` 아래 폴더 이름)입니다.
+- 공통 변경: main에서 딴 작업 브랜치 → main으로 가는 PR. 그 뒤 회사 브랜치마다 내려보냅니다: 회사 브랜치에서 딴 작업 브랜치에서 `scripts/sync_from_main.sh` → 그 회사 브랜치로 가는 PR.
+- 회사 전용 변경: 그 회사 브랜치에서 딴 작업 브랜치 → 그 회사 브랜치로 가는 PR.
+- 회사 브랜치에 다른 회사의 폴더·이름이 들어오거나 main에 회사 것이 들어오면 CI(`scripts/check_branch_scope.py`)가 실패합니다.
+- 브랜치를 바꾼 뒤에는 `scripts/dev.sh up <회사> synthetic`으로 다시 켭니다(컨테이너는 저장소 폴더를 그대로 읽습니다).
 
 ## 처음 켤 때
 
 환경은 **회사 × 데이터 종류**이고 환경마다 DB와 계정이 따로입니다. 켜기·전환·확인은 아래 세 명령만 씁니다.
 
 ```bash
-scripts/dev.sh up kyungdong synthetic     # 켜기·전환(회사: deploy/ 아래 폴더 이름, 종류: synthetic / real)
+scripts/dev.sh up <회사> synthetic        # 켜기·전환(회사: deploy/ 아래 폴더 이름, 종류: synthetic / real)
 scripts/dev.sh status                     # 지금 떠 있는 환경과 .env가 가리키는 환경
-scripts/dev.sh backup kyungdong real      # 실제 환경을 켜기 전에: 그 DB만 켜서 pg_dump 백업(~/backups/<회사>/)
+scripts/dev.sh backup <회사> real         # 실제 환경을 켜기 전에: 그 DB만 켜서 pg_dump 백업(~/backups/<회사>/)
 scripts/dev.sh e2e                        # 브라우저 자동 테스트(테스트 전용 스택). 결과표·캡처: ~/e2e-results/<회사>/<날짜>/<실행 번호>/index.html
 scripts/dev.sh quote-flow                 # 가상 도면 → 견적서 → 수주 → 제작 건 → 출하가 이어진 건 6건 만들기(가상 환경만, 있으면 건너뜀)
 scripts/dev.sh agent-eval list            # Agent 평가 문항·정답·판정 기준 보기(모델 호출 없음). run --real … 은 OpenAI 비용이 든다
@@ -45,7 +58,7 @@ scripts/dev.sh admin admin 관리자          # 지금 떠 있는 환경에 관�
 
   이때는 `scripts/dev.sh up <회사> <종류>`로 다시 켭니다.
 - 실제 데이터 환경(`real`)은 켤 때 migration이 자동 적용되므로 먼저 백업합니다(아래 "데이터 환경 전환").
-- 설비 수집(가상 PLC)까지 켜려면: `set -a; . deploy/kyungdong/synthetic.env; set +a; docker compose --profile iot up -d`
+- 설비 수집(가상 PLC)까지 켜려면: `scripts/dev.sh iot up`(설비 구성이 있는 회사에서)
 
 ## 필요한 도구
 
@@ -113,7 +126,7 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
   권한표는 `backend/app/permissions.py` 한 파일에 있습니다(실제 조직 확인 전 임시값).
 - 메뉴 숨김은 편의 기능이며 권한 검사는 백엔드가 합니다.
 - 화면 상단에는 회사 이름과 데이터 종류(`COMPANY`, `DATA_KIND`. 가상이면 "가상 데이터 환경")가 항상 표시됩니다.
-- 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/onetouch/requirements.md` 기능 표와
+- 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/<회사>/requirements.md` 기능 표와
   ID·상위 메뉴·기능명이 다르면 CI의 동기화 검사가 실패합니다.
 
 ## 포트: 컨테이너 내부 수신 주소와 호스트 바인딩
@@ -157,9 +170,9 @@ docker compose exec backend python -m simulator.orders write-files --out .synthe
 ```
 
 개발 DB에 이미 확정한 수주와 수주번호가 겹치면 `--key-prefix DEMO1-`처럼 접두어를 바꿔 생성하세요.
-V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-script.md)에 있습니다.
+V0.5 회의 시연 순서는 main의 `docs/demo/v05-demo-script.md`에 있습니다(내부 문서라 회사 브랜치에는 없습니다).
 파일 목록과 기대 결과는 `backend/simulator/orders.py`의 `cases()`에 있습니다. 데이터 규칙은
-[docs/onetouch/data-requirements/sales-orders.md](docs/onetouch/data-requirements/sales-orders.md)를 보세요.
+회사 문서의 `docs/<회사>/data-requirements/sales-orders.md`(이 문서가 있는 회사 브랜치)를 보세요.
 
 ## 데이터 환경 전환과 기초데이터 양식 업로드 (KD-1, HUB-01)
 
@@ -167,10 +180,10 @@ V0.5 회의 시연 순서는 [docs/demo/v05-demo-script.md](docs/demo/v05-demo-s
 
 | 환경 | 환경 파일 | `COMPANY` / `DATA_KIND` | DB 이름 / 볼륨 |
 |---|---|---|---|
-| 경동 가상(`.env` 기본) | `deploy/kyungdong/synthetic.env` | kyungdong / synthetic | `app_kd_synthetic` / `pgdata_kd_synthetic` |
-| 경동 실제 | `deploy/kyungdong/real.env` | kyungdong / real | `app_kd_real` / `pgdata_kd_real` |
-| 원터치 가상 | `deploy/onetouch/synthetic.env` | onetouch / synthetic | `app_ot_synthetic` / `pgdata_ot_synthetic` |
-| 원터치 실제 | `deploy/onetouch/real.env` | onetouch / real | `app_ot_real` / `pgdata_ot_real`(실데이터 도착 시 생성) |
+| 가상(`.env.example` 기본) | `deploy/<회사>/synthetic.env` | <회사> / synthetic | 그 파일의 `POSTGRES_DB` / `DB_VOLUME` |
+| 실제 | `deploy/<회사>/real.env` | <회사> / real | 그 파일의 `POSTGRES_DB` / `DB_VOLUME` |
+
+환경 파일은 회사 브랜치에만 있습니다. DB 볼륨은 이 컴퓨터에 회사 × 종류마다 따로 남아 있고, 브랜치를 바꿔도 지워지지 않습니다.
 
 DB에는 표식(회사, 종류)이 한 행 있습니다. backend는 기동할 때 이 순서로 확인합니다.
 
@@ -182,17 +195,17 @@ DB에는 표식(회사, 종류)이 한 행 있습니다. backend는 기동할 �
 **전환은 `.env`를 고치지 않고 같은 터미널의 환경변수로 합니다**(다른 터미널에서 compose를 실행하면 `.env`의 기본 환경으로 바뀝니다).
 
 ```bash
-# 예: 경동 실제 데이터 환경으로 전환
-set -a; . deploy/kyungdong/real.env; set +a
+# 예: 실제 데이터 환경으로 전환
+set -a; . deploy/<회사>/real.env; set +a
 docker compose --profile cad stop backend cad-worker
 docker compose up -d --force-recreate db
 # 실제 데이터 DB는 backend를 띄우기 전에 백업한다(backend는 기동할 때 migration을 적용한다)
-mkdir -p ~/backups/kyungdong && chmod 700 ~/backups ~/backups/kyungdong
-f=~/backups/kyungdong/${POSTGRES_DB}_$(date +%Y%m%d_%H%M%S).dump
+mkdir -p ~/backups/<회사> && chmod 700 ~/backups ~/backups/<회사>
+f=~/backups/<회사>/${POSTGRES_DB}_$(date +%Y%m%d_%H%M%S).dump
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f" && chmod 600 "$f"
 docker compose exec -T db pg_restore -l < "$f" | grep -c "TABLE DATA"   # 0보다 크면 백업 정상
 docker compose --profile cad up -d --force-recreate backend cad-worker
-docker compose logs backend --since 2m | grep "DB 표식"                  # "DB 표식 확인: kyungdong / real"
+docker compose logs backend --since 2m | grep "DB 표식"                  # "DB 표식 확인: <회사> / real"
 
 # 기본 환경(.env)으로 돌아가기
 unset COMPANY DATA_KIND DB_VOLUME POSTGRES_DB
@@ -247,7 +260,7 @@ docker compose logs -f cad-worker                       # "cad worker started"
 
 ## 설비 데이터 수집 (KD-IOT-01, DSH-03, PRC-02)
 
-가상 설비(OPC-UA) → 수집기 → MQTT 브로커 → 수집 서비스 → DB 경로는 compose profile `iot`입니다. 기본 `docker compose up`에는 포함되지 않습니다. 설계와 확인 결과는 `docs/kyungdong/iot-design.md`에 있습니다.
+가상 설비(OPC-UA) → 수집기 → MQTT 브로커 → 수집 서비스 → DB 경로는 compose profile `iot`입니다. 기본 `docker compose up`에는 포함되지 않습니다. 설계와 확인 결과는 설비 구성이 있는 회사의 문서 `docs/<회사>/iot-design.md`에 있습니다.
 
 ```bash
 set -a; . deploy/<회사>/synthetic.env; set +a
@@ -263,14 +276,14 @@ docker compose --profile iot stop plc-sim edge-collector mqtt iot-ingest   # 멈
 - 메모리: 네 컨테이너 합계 약 260 MB(측정값은 설계 문서 5절).
 - 이 브랜치부터 DB에 테이블 2개가 추가됩니다(migration 0012). **실제 데이터 환경을 띄우기 전에 `pg_dump` 백업을 먼저 만드세요**(위 "데이터 환경 전환").
 
-## 원터치 데이터 요청 템플릿 만들기
+## 데이터 요청 템플릿 만들기
 
 ```bash
 # CAD 도면 목록·수주·BOM·견적서·공정과 역공학 요청 템플릿 17개(모두 22개)를 backend/.data-requests/ 에 생성(커밋하지 않음)
 docker compose exec backend python -m data_requests.templates --out .data-requests
 ```
 
-요청 문서와 연결 키, 미확보 데이터 목록은 [docs/onetouch/data-requests/README.md](docs/onetouch/data-requests/README.md)를 보세요.
+요청 문서와 연결 키, 미확보 데이터 목록은 `docs/<회사>/data-requests/README.md`(요청 문서를 저장소에 두는 회사 브랜치)를 보세요.
 
 ## 테스트, 린트, 타입 검사
 
@@ -288,17 +301,28 @@ docker compose exec frontend npm run lint        # oxlint
 docker compose exec frontend npm run typecheck   # tsc --noEmit
 docker compose exec frontend npm run build
 
-# 요구사항 동기화 검사 (표준 라이브러리만 사용, 저장소를 읽기 전용으로 연결)
+# 브랜치 범위·요구사항 동기화·회사 고유의 말 검사 (표준 라이브러리만 사용, 저장소를 읽기 전용으로 연결)
 docker run --rm --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$PWD":/repo:ro -w /repo python:3.12-slim \
-  sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_features_sync.py'
+  sh -c 'python -m unittest discover -s scripts -p "test_*.py" && python scripts/check_branch_scope.py \
+    && python scripts/check_features_sync.py && python scripts/check_company_words.py'
 
-# 문서-정의 일치 검사: docs/onetouch/data-requests/ 필드 표가 backend/data_requests/specs.py 생성 결과와 같은지
+# 문서-정의 일치 검사: docs/<회사>/data-requests/ 필드 표가 backend/data_requests/specs.py 생성 결과와 같은지
+# (요청 문서 폴더가 있는 회사 브랜치에서)
 docker compose run --rm --no-deps -v "$PWD/docs:/docs:ro" backend \
-  python -m data_requests.check_docs --docs /docs/onetouch/data-requests
+  python -m data_requests.check_docs --docs /docs/<회사>/data-requests
 # specs.py를 바꾼 뒤 문서 표를 다시 생성할 때(:ro 없이 연결)
 docker compose run --rm --no-deps -v "$PWD/docs:/docs" backend \
-  python -m data_requests.check_docs --docs /docs/onetouch/data-requests --write
+  python -m data_requests.check_docs --docs /docs/<회사>/data-requests --write
+```
+
+main(회사 없음)에서는 backend 서비스가 뜨지 않으므로 테스트 DB만 켜고 한 번씩 실행합니다.
+
+```bash
+docker compose up -d --wait db-test
+docker compose run --rm --no-deps backend sh -c \
+  'ruff check . && ruff format --check . && mypy app tests alembic simulator data_requests && pytest -q'
+docker compose run --rm --no-deps frontend sh -c 'npm run lint && npm run typecheck && npm run build'
 ```
 
 테스트 안전장치: `TEST_DATABASE_URL`이 비어 있거나, DB 이름이 `_test`로 끝나지 않거나, `DATABASE_URL`과 같은 DB(호스트·포트·DB 이름)를 가리키면 pytest는 DB에 접속하기 전에 중단합니다.
@@ -310,7 +334,7 @@ scripts/dev.sh e2e                 # 전체(약 3~10분). 테스트 전용 스�
 scripts/dev.sh e2e -g "출하관리"    # 이름에 그 글자가 든 화면만
 ```
 
-- 화면 확인 순서(docs/demo/kd-trace-demo.md)와 기존 화면을 브라우저로 그대로 따라 한다. 화면마다 콘솔 오류와 실패한 API 요청이 있으면 실패로 센다(일부러 낸 거부 응답은 제외).
+- 묶음은 회사 폴더(`frontend/e2e/companies/<회사>/`)에 있고 회사 브랜치에서만 돈다. 그 회사의 화면 확인 순서와 기존 화면을 브라우저로 그대로 따라 한다. 화면마다 콘솔 오류와 실패한 API 요청이 있으면 실패로 센다(일부러 낸 거부 응답은 제외).
 - 결과표와 캡처는 저장소 밖 `~/e2e-results/<회사>/<날짜>/<실행 번호>/`에 생긴다(`index.html`, `NN.png`). 회사마다 폴더가 따로다(2026-11-28 이전 결과는 `~/kd-e2e/`에 남아 있다).
 - **테스트 전용 스택**(compose profile `e2e`: `db-e2e` + `backend-e2e` + `frontend-e2e`)을 실행할 때마다 새로 띄운다. DB(`app_<회사>_e2e`)는 메모리에만 있어 매번 비어 있고, 생성기(수주~클레임 80건, 도면·견적 흐름 6건, 품목·거래처)로 새로 채운다. 끝나면 스택을 내린다. 개발용 가상 DB에는 테스트 자료가 들어가지 않는다. Agent 평가(`scripts/dev.sh agent-eval`)도 같은 스택에서 돈다.
 - 회사는 지금 떠 있는 개발 환경의 회사를 따른다(가상 환경이어야 한다). 실패 원인을 볼 때는 `KEEP_TEST_STACK=1 scripts/dev.sh e2e …`로 스택을 남겨 둔다.
@@ -322,10 +346,10 @@ scripts/dev.sh e2e -g "출하관리"    # 이름에 그 글자가 든 화면만
 
 ## 배포 준비 (로컬에서 확인하는 것까지)
 
-AWS에 올리는 순서·비용·받을 것·점검 목록은 [docs/kyungdong/deploy-aws.md](docs/kyungdong/deploy-aws.md)에 있다.
+배포는 회사 브랜치에서 한다. 서버에 올리는 순서·비용·받을 것·점검 목록은 그 회사의 배포 문서(`docs/<회사>/deploy-aws.md`, 있는 회사만)에 있다.
 
 ```bash
-scripts/build_prod_images.sh kyungdong kd-mes    # 배포용 이미지 3개(api, worker, frontend)를 만들고 검사한다
+scripts/build_prod_images.sh <회사> <이미지 접두어>   # 배포용 이미지 3개(api, worker, frontend)를 만들고 검사한다
 scripts/dev.sh e2e-prod                          # 배포용 이미지로 전체를 띄워 브라우저 자동 테스트(HTTPS, 운영 설정 그대로)
 scripts/dev.sh restore-check                     # 백업·복원 연습: 가상 DB를 백업해 새 DB로 복원하고 행 수를 견준다
 scripts/dev.sh deliverables                      # 산출물 초안(요구사항 추적표·기능대비표·테스트 결과서) 다시 만들기
@@ -347,7 +371,7 @@ scripts/dev.sh deliverables                      # 산출물 초안(요구사항
   ```bash
   docker compose run --rm --no-deps frontend npm install <패키지>   # 허용 목록 확인 후
   ```
-- 의존성 추가 전에는 허용 목록(`docs/tasks/01-walking-skeleton.md`)을 확인하세요.
+- 의존성 추가 전에는 허용 목록(main의 `docs/tasks/01-walking-skeleton.md`)을 확인하세요.
 
 ## 자주 겪는 문제
 
