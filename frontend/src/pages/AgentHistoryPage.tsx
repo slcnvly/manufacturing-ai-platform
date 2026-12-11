@@ -1,7 +1,7 @@
 // AGT-05 사용자 질문이력(V0.5): 일반 사용자는 본인 질문만, admin은 "전체" 보기 가능(서버가 감사 로그에 남긴다).
 // 실패·중단한 질문도 상태와 함께 보인다. 행을 펼치면 답변과 근거를 서버에서 다시 읽어 보여준다.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Segmented, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Segmented, Spin, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -10,6 +10,7 @@ import type { AgentQuestion, AgentQuestionSummary, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { AgentAnswer } from '../components/AgentAnswer'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { PageTitle } from '../components/PageTitle'
 import { QUESTION_STATUS } from '../components/agentLabels'
 
 type Scope = 'mine' | 'all'
@@ -63,7 +64,7 @@ export function AgentHistoryPage() {
 
   return (
     <>
-      <Typography.Title level={4}>사용자 질문이력</Typography.Title>
+      <PageTitle spaced />
       {isAdmin && (
         <Segmented<Scope>
           style={{ marginBottom: 12 }}

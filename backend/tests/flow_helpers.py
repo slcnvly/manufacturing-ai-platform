@@ -96,4 +96,8 @@ def finish_estimate(
             zero = client.post(f"{url}/values/{item['value_id']}/zero-ok", headers=CSRF)
             assert zero.status_code == 200, zero.text
     assert client.post(f"{url}/accept-estimated", headers=CSRF).status_code == 200
+    # 확정에 필요한 머리 칸(받는 곳, 유효기간)이 비어 있으면 채운다
+    head = {h["key"]: "가상 값" for h in client.get(url).json()["head_missing"]}
+    if head:
+        assert client.patch(url, json=head, headers=CSRF).status_code == 200
     return client.post(f"{url}/confirm", headers=CSRF)

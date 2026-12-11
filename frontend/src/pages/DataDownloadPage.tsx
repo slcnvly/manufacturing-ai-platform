@@ -6,6 +6,7 @@ import { Alert, App, Button, Flex, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { ExportInfo, ExportList } from '../api/types'
+import { PageTitle } from '../components/PageTitle'
 import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
@@ -60,9 +61,7 @@ export function DataDownloadPage() {
   ]
   return (
     <Flex vertical gap={12}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        데이터 다운로드
-      </Typography.Title>
+      <PageTitle />
       {data?.data_kind === 'synthetic' && (
         <SyntheticNote text="내려받는 파일은 가상 데이터입니다. 파일의 '안내' 시트와 '출처' 열에도 표시됩니다." />
       )}

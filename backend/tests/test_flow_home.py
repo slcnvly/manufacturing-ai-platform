@@ -4,11 +4,13 @@
 """
 
 from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from tests.helpers import execute
 from tests.order_helpers import admin_client, role_client
 from tests.test_estimate import _create
 from tests.test_flow import _confirmed, _customer, _work
@@ -39,16 +41,19 @@ def test_home_sections_follow_role(make_client: MakeClient, test_engine: Engine)
 
     production = role_client(make_client, test_engine, "prod1", "production")
     seen = _sections(production)
-    assert list(seen) == ["work_todo", "in_progress", "due_soon"]
+    assert list(seen) == ["work_todo", "overdue", "due_soon", "in_progress"]
     assert [r["action"] for r in seen["work_todo"]["rows"]] == ["작업지시 만들기"]
     assert seen["in_progress"]["rows"] == [] and seen["in_progress"]["empty"]
-    # 작업지시를 만들면 할 일에서 빠지고, 납기가 가까우면 납기 임박에 뜬다
-    made = _work(production, done["id"], due_date="2026-01-01")
+    # 작업지시를 만들면 할 일에서 빠지고, 납기가 가까우면(오늘부터 7일 안) 납기 임박에 뜬다
+    today = date.fromisoformat(production.get("/flow/home").json()["today"])
+    made = _work(production, done["id"], due_date=(today + timedelta(days=3)).isoformat())
     assert made.status_code == 201, made.text
     seen = _sections(production)
     assert seen["work_todo"]["rows"] == []
     (soon,) = seen["due_soon"]["rows"]
     assert done["estimate_no"] in soon["label"] and soon["action"] == "실적 넣기"
+    assert "시작 전" in soon["detail"] and not soon["late"]
+    assert seen["overdue"]["rows"] == [] and seen["overdue"]["tone"] == "danger"
 
     logistics = role_client(make_client, test_engine, "logi1", "logistics")
     seen = _sections(logistics)
@@ -57,7 +62,7 @@ def test_home_sections_follow_role(make_client: MakeClient, test_engine: Engine)
     assert seen["received_today"]["button_label"] == "입고 등록"
     viewer = role_client(make_client, test_engine, "view1", "viewer")
     seen = _sections(viewer)
-    assert list(seen) == ["in_progress", "due_soon", "ship_today"]
+    assert list(seen) == ["overdue", "due_soon", "in_progress", "ship_today"]
     assert seen["due_soon"]["rows"][0]["action"] == "보기"
     assert "estimate_open" in _sections(admin) and "ship_today" in _sections(admin)
 
@@ -83,3 +88,98 @@ def test_board_orders(make_client: MakeClient, test_engine: Engine) -> None:
     assert (item["state"], item["next_step"]) == ("start", "공정 실적 넣기")
     assert item["estimate_id"] == done["id"] and item["due_date"] == "2026-05-01"
     assert {"견적서", "작업지시·공정 실적", "출하"} <= {d["label"] for d in item["docs"]}
+    # 납기가 지난 끝나지 않은 건에는 표시가 붙는다
+    assert item["overdue"] is True and item["can_act"] is True
+
+
+def test_home_overdue_is_separate_and_no_row_appears_twice(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """PRC-01: 납기 임박에는 안 지난 것만, 지난 것은 "납기 지남"에. 한 건은 한 묶음에만 나온다."""
+    admin = admin_client(make_client, test_engine)
+    _customer(test_engine)
+    today = date.fromisoformat(admin.get("/flow/home").json()["today"])
+    done = _confirmed(admin, "1000", "가상 거래처")
+    made = _work(admin, done["id"], due_date=(today - timedelta(days=2)).isoformat())
+    assert made.status_code == 201, made.text
+    # 같은 건을 번호와 납기만 바꿔 두 건 더 둔다(오늘 납기, 30일 뒤 납기)
+    for suffix, days in (("-N", 0), ("-F", 30)):
+        execute(
+            test_engine,
+            "INSERT INTO production_orders SELECT (jsonb_populate_record("
+            "NULL::production_orders, to_jsonb(p) || jsonb_build_object('id', p.id + :shift, "
+            "'order_no', p.order_no || CAST(:suffix AS text), "
+            "'work_order_no', p.work_order_no || CAST(:suffix AS text), "
+            "'due_date', CAST(:due AS text)))).* "
+            "FROM production_orders p WHERE p.order_no = :no",
+            shift=days + 1000,
+            suffix=suffix,
+            due=(today + timedelta(days=days)).isoformat(),
+            no=done["estimate_no"],
+        )
+    past = {"estimate_no": done["estimate_no"]}
+    near = {"estimate_no": done["estimate_no"] + "-N"}
+    far = {"estimate_no": done["estimate_no"] + "-F"}
+    # 세 건 모두 시작한 것으로 만든다(공정 실적 한 줄씩)
+    execute(
+        test_engine,
+        "INSERT INTO process_results (production_order_id, process_code, started_at) "
+        "SELECT id, 'P1', now() FROM production_orders",
+    )
+    seen = _sections(admin)
+    keys = list(seen)
+    assert keys.index("overdue") < keys.index("due_soon") < keys.index("in_progress")
+    (late,) = seen["overdue"]["rows"]
+    assert past["estimate_no"] in late["label"] and late["late"] and "2일 지남" in late["detail"]
+    (soon,) = seen["due_soon"]["rows"]
+    assert near["estimate_no"] in soon["label"] and "진행 중" in soon["detail"] and not soon["late"]
+    (going,) = seen["in_progress"]["rows"]
+    assert far["estimate_no"] in going["label"]
+    # 처리할 것 목록은 납기가 이른 것부터(지난 것이 맨 위)
+    board = admin.get("/flow/board").json()["items"]
+    assert [i["no"] for i in board] == [
+        past["estimate_no"],
+        near["estimate_no"],
+        far["estimate_no"],
+    ]
+    assert [i["overdue"] for i in board] == [True, False, False]
+
+
+def test_home_board_shows_each_role_its_own_steps(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-02, PRC-01: 첫 화면의 처리할 것은 역할의 단계만, 권한 없는 다음 할 일에는 단추가 없다."""
+    admin = admin_client(make_client, test_engine)
+    _customer(test_engine)
+    done = _confirmed(admin, "1000", "가상 거래처")
+    assert _work(admin, done["id"]).status_code == 201  # 단계 = 생산 시작 전
+
+    def home_board(login_id: str, role: str) -> dict[str, Any]:
+        client = role_client(make_client, test_engine, login_id, role)
+        response = client.get("/flow/board", params={"scope": "home"})
+        assert response.status_code == 200, response.text
+        board: dict[str, Any] = response.json()
+        return board
+
+    production = home_board("prod2", "production")
+    assert [s["code"] for s in production["states"]] == ["register", "start", "produce"]
+    assert [(i["state"], i["can_act"]) for i in production["items"]] == [("start", True)]
+    # 입고·출하 담당: 출하 대기만. 생산 시작 전인 건은 보이지 않는다
+    logistics = home_board("logi2", "logistics")
+    assert [s["code"] for s in logistics["states"]] == ["ship"] and logistics["items"] == []
+    # 견적 담당: 수주 단위 회사에서는 처리할 것 표가 없다(견적 묶음이 자기 일이다)
+    estimator = home_board("est2", "estimator")
+    assert estimator["states"] == [] and estimator["items"] == []
+    # 조회: 모두 보되 단추는 없다
+    viewer = home_board("view2", "viewer")
+    assert [(i["state"], i["can_act"]) for i in viewer["items"]] == [("start", False)]
+    # 메뉴 화면(scope 없음)에서는 모든 단계를 보지만 권한 없는 단추는 여전히 없다
+    logi = role_client(make_client, test_engine, "logi3", "logistics")
+    (item,) = logi.get("/flow/board").json()["items"]
+    assert item["state"] == "start" and item["can_act"] is False
+
+
+def test_board_scope_rejects_unknown_value(make_client: MakeClient, test_engine: Engine) -> None:
+    """실패 경로: scope에 모르는 값을 주면 422."""
+    admin = admin_client(make_client, test_engine)
+    assert admin.get("/flow/board", params={"scope": "mine"}).status_code == 422

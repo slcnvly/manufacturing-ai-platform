@@ -23,9 +23,10 @@ export function AppLayout() {
     () =>
       MENU_GROUPS.filter((group) => me.permissions[group.code] !== undefined).map((group) => ({
         ...group,
-        features: group.features.filter((f) => me.closed_features[f.id] === undefined),
+        // 다른 기능과 한 줄로 합친 기능도 메뉴에 내지 않는다(남는 쪽 한 줄만 나온다)
+        features: group.features.filter((f) => me.closed_features[f.id] === undefined && me.merged_features[f.id] === undefined),
       })),
-    [me.permissions, me.closed_features],
+    [me.permissions, me.closed_features, me.merged_features],
   )
   const items: MenuProps['items'] = [
     // 첫 화면(역할별 할 일)은 메뉴 맨 위에 둔다

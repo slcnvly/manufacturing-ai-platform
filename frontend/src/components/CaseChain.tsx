@@ -135,7 +135,8 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
   const current = e.status !== 'confirmed' ? 1 : !made ? 2 : c.shipments.length === 0 || shipped < c.shipments.length ? 3 : 4
   const canMake = c.can_make_work_orders && e.status === 'confirmed' && e.is_final && !made
   const orderColumns: TableColumnsType<ChainOrder> = [
-    { title: '작업지시', key: 'no', render: (_, r) => r.work_order_no ?? `${r.order_no}-${r.work_order_seq}` },
+    // 긴 번호도 한 줄로(줄바꿈하지 않는다)
+    { title: '작업지시', key: 'no', render: (_, r) => <span style={{ whiteSpace: 'nowrap' }}>{r.work_order_no ?? `${r.order_no}-${r.work_order_seq}`}</span> },
     { title: '품명', dataIndex: 'product_name' },
     { title: '수량', key: 'quantity', align: 'right', render: (_, r) => (r.planned_quantity === null ? '-' : Number(r.planned_quantity).toLocaleString('ko-KR')) },
     { title: '납기', key: 'due', render: (_, r) => r.due_date ?? '-' },
