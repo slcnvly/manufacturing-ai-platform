@@ -115,8 +115,12 @@ test.describe('관리자', () => {
     const first = panel.locator('tr.ant-table-row').first()
     await expect(first).toContainText('입고검사 기록 없음')
     const lotNo = (await first.locator('a').first().textContent()) ?? ''
-    await first.locator('a').first().click()
-    await expect(page.getByRole('heading', { name: '원자재 이력조회' })).toBeVisible()
+    // 묶음이 펼쳐지는 중에 누르면 누르기가 빗나가 화면이 넘어가지 않을 때가 있다(전체 실행에서 한 번 실패).
+    // 넘어갈 때까지 다시 누른다.
+    await expect(async () => {
+      if (await first.locator('a').first().isVisible()) await first.locator('a').first().click({ timeout: 3_000 })
+      await expect(page.getByRole('heading', { name: '원자재 이력조회' })).toBeVisible({ timeout: 3_000 })
+    }).toPass({ timeout: 30_000 })
     await expect(page.getByText('영향 범위(이 LOT을 쓴 곳)')).toBeVisible()
     await expect(page.getByText(lotNo).first()).toBeVisible()
   })
