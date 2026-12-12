@@ -179,7 +179,11 @@ def main() -> int:
         if len(problems) > 60:
             print(f"  … 그 밖에 {len(problems) - 60}곳", file=sys.stderr)
         return 1
-    print(f"브랜치 범위 검사 통과 — {label}: 파일 {len(files)}개, 다른 회사 {len(scope.forbidden)}곳")
+    # 끝의 숫자는 "걸린 곳"이 아니라 이름을 견준 회사의 수다(걸린 곳이 있으면 위에서 실패한다).
+    print(
+        f"브랜치 범위 검사 통과 — {label}: 파일 {len(files)}개, "
+        f"이름을 견준 다른 회사 {len(scope.forbidden)}개, 걸린 곳 0곳"
+    )
     return 0
 
 
