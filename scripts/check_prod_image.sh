@@ -12,9 +12,15 @@
 #   3) tests/, data_requests/ 가 없고 pytest·ruff·mypy가 설치돼 있지 않다
 #   4) 이 회사의 프로필은 있고 root가 아닌 사용자로 실행한다
 #   5) frontend 이미지에 원본 소스(src/, node_modules/)가 없고 정적 파일이 있다
-# 다른 회사의 코드·이름은 회사 목록(scripts/company_names.txt)에서 읽는다.
+#   6) frontend 정적 파일에 다른 회사의 코드·이름이 없다(scripts/check_frontend_bundle.sh).
+#      이 회사의 코드는 들어 있어도 된다(회사 전용 화면 폴더의 경로가 묶음 파일에 남는다).
+# 이 브랜치의 회사는 .env.example의 COMPANY에서, 다른 회사의 코드·이름은 회사 목록
+# (scripts/company_names.txt)에서 읽는다(scripts/company_scope.sh). 읽지 못하면 실패로 끝낸다.
+# 인자로 받은 회사가 이 브랜치의 회사와 다르면 검사하지 않고 실패로 끝낸다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/company_scope.sh
+. scripts/company_scope.sh
 
 company="${1:?회사 이름}"
 api="${2:?api 이미지}"
@@ -26,23 +32,18 @@ LEGACY_MIGRATIONS="0003_v05_orders|0004_agent_questions|0005_baseline_form|0006_
 bad() { echo "  [실패] $*" >&2; fail=1; }
 ok() { echo "  [통과] $*"; }
 
-# 다른 회사의 코드와 이름. 회사 브랜치에는 다른 회사의 폴더가 없으므로 회사 목록에서 읽는다
-# (scripts/company_names.txt, 글자를 뒤집어 적혀 있다. 첫 칸이 회사 코드, 나머지가 이름).
-others=()
-names=()
-known=0
-while read -r line; do
-  case "$line" in '' | '#'*) continue ;; esac
-  # shellcheck disable=SC2046
-  set -- $(echo "$line" | rev)
-  # rev는 줄 전체를 뒤집으므로 칸 순서도 뒤집힌다: 마지막 칸이 회사 코드다
-  code="${!#}"
-  if [ "$code" = "$company" ]; then known=1; continue; fi
-  others+=("$code")
-  while [ "$#" -gt 1 ]; do names+=("$1"); shift; done
-done <scripts/company_names.txt
-[ "$known" -eq 1 ] || { echo "회사 목록(scripts/company_names.txt)에 없는 회사입니다: ${company}" >&2; exit 2; }
-[ "${#others[@]}" -gt 0 ] || { echo "회사 목록에 다른 회사가 없어 견줄 것이 없습니다." >&2; exit 2; }
+# 이 브랜치의 회사와 다른 회사의 코드·이름. 회사 브랜치에는 다른 회사의 폴더가 없으므로 회사 목록에서 읽는다.
+load_company_scope "$PWD" || { echo "배포용 이미지 검사 실패(회사 설정을 읽지 못함)" >&2; exit 2; }
+if [ "$branch_kind" != "company" ]; then
+  echo "이 브랜치는 회사 브랜치가 아닙니다(.env.example의 COMPANY=${branch_company}). 배포용 이미지는 회사 브랜치에서 만듭니다." >&2
+  exit 2
+fi
+if [ "$company" != "$branch_company" ]; then
+  echo "검사할 회사(${company})가 이 브랜치의 회사(.env.example의 COMPANY=${branch_company})와 다릅니다." >&2
+  exit 2
+fi
+others=("${other_codes[@]}")
+names=(${other_names[@]+"${other_names[@]}"})
 
 layer_files() {
   # 이미지의 모든 층에 들어 있는 파일 경로(지워진 파일의 원래 층 포함)
@@ -97,9 +98,17 @@ listing="$(layer_files "$frontend")"
 if echo "$listing" | grep -qE '(^|/)node_modules/|(^|/)src/.*\.tsx$'; then bad "원본 소스나 node_modules가 있다"; else ok "원본 소스·node_modules 없음"; fi
 docker run --rm --entrypoint sh "$frontend" -c 'test -f /usr/share/nginx/html/index.html && ls /usr/share/nginx/html/assets/*.js >/dev/null' \
   && ok "정적 파일 있음" || bad "정적 파일이 없다"
-pattern="$(printf '%s\n' "$company" "${others[@]}" "${names[@]}" | paste -sd'|')"
-hits="$(docker run --rm --entrypoint sh "$frontend" -c "grep -rIlE '${pattern}' /usr/share/nginx/html 2>/dev/null | head -5" || true)"
-if [ -n "$hits" ]; then bad "정적 파일에 회사 코드·이름이 있다: $(echo "$hits" | tr '\n' ' ')"; else ok "정적 파일에 회사 코드·이름 없음(어느 회사 것도)"; fi
+# 정적 파일을 꺼내 CI와 같은 검사로 본다(다른 회사의 코드·이름이 한 번이라도 나오면 실패).
+# 꺼내지 못하거나 검사가 회사 설정을 읽지 못해도 실패다.
+static_dir="$(mktemp -d)"
+cid="$(docker create "$frontend")"
+if docker cp "${cid}:/usr/share/nginx/html" "${static_dir}/html" >/dev/null; then
+  scripts/check_frontend_bundle.sh "${static_dir}/html" || bad "정적 파일 검사를 통과하지 못했다(위 줄 참고)"
+else
+  bad "이미지에서 정적 파일을 꺼내지 못했다"
+fi
+docker rm "$cid" >/dev/null
+rm -rf "$static_dir"
 user="$(docker run --rm --entrypoint sh "$frontend" -c 'id -u')"
 if [ "$user" = "0" ]; then bad "root로 실행한다"; else ok "root가 아닌 사용자(uid ${user})"; fi
 
