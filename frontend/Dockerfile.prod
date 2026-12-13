@@ -2,8 +2,9 @@
 #
 #   docker build -f Dockerfile.prod -t <이름>-frontend .
 #
-# - 화면 코드에는 회사 이름·회사별 값이 없다(회사 표시는 서버 응답으로 받는다). 그래서 회사마다
-#   같은 이미지를 쓴다.
+# - 공통 화면 코드에는 회사 이름·회사별 값이 없다(회사 표시는 서버 응답으로 받는다). 회사 전용 화면은
+#   src/companies/<회사>/ 에 있고 그 브랜치의 것만 묶인다. 그래서 이미지는 회사 브랜치마다 따로 만든다.
+#   묶음 파일에 다른 회사의 코드·이름이 없는지는 scripts/check_frontend_bundle.sh가 본다.
 # - /api/ 요청은 backend로 넘긴다(접두사를 떼고). 접속 주소는 X-Forwarded-For 맨 뒤에 붙인다.
 # - nginx는 root가 아닌 사용자로 8080에서 수신한다. HTTPS는 앞단(로드 밸런서 또는 Caddy)이 맡는다.
 # Node.js 버전은 frontend/.nvmrc와 같게 유지한다.
