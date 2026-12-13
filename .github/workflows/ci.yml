@@ -98,6 +98,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      # 빌드한 정적 파일에 다른 회사의 코드·이름이 없는지(배포용 이미지 검사와 같은 스크립트).
+      # 이 브랜치의 회사는 .env.example의 COMPANY에서 읽는다. main에서는 모든 회사가 "다른 회사"다.
+      - name: 정적 파일의 회사 이름 검사
+        run: ../scripts/check_frontend_bundle.sh dist
 
   sync:
     # 표준 라이브러리만 쓰는 검사 셋. 모든 브랜치에서 같은 파일로 돈다(브랜치마다 결과가 갈리는 것은
