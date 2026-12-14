@@ -705,6 +705,18 @@ def test_agt05_history_saved_including_failures(admin: TestClient, test_engine: 
         ask_ok(admin, "실패할 질문")
     with fake_agent([answer("없습니다.")]):
         ask_ok(admin, "성공할 질문")
+    # 물은 시각을 여기서 정한다(뒤에 물은 질문이 하루 늦다). 두 요청 사이에 컴퓨터 시계가
+    # 뒤로 보정되어도 "최신 먼저" 순서가 달라지지 않는다.
+    for question, asked_at in (
+        ("실패할 질문", "2026-01-01T00:00:00+00"),
+        ("성공할 질문", "2026-01-02T00:00:00+00"),
+    ):
+        execute(
+            test_engine,
+            "UPDATE agent_questions SET asked_at = :at WHERE question = :question",
+            at=asked_at,
+            question=question,
+        )
     page = admin.get("/agt/questions").json()
     assert page["total"] == 2
     assert [(i["question"], i["status"]) for i in page["items"]] == [
