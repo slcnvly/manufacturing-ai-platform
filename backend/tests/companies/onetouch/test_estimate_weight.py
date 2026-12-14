@@ -67,7 +67,9 @@ def test_qte03_weight_estimate_from_member_list(
     assert _cell(made, bolt, "unit_price")["state"] == "sure"
     assert _cell(made, bolt, "quantity")["state"] == "missing"
     assert _cell(made, "transport:1", "price")["state"] == "missing"
-    assert D(made["total_amount"]) == 192000 and made["missing_count"] == 2
+    # 없음 3건 = 값 2건(볼트 수량, 운반) + 비어 있는 필수 머리 칸 1건(유효기간). 받는 곳은 차 있다
+    assert D(made["total_amount"]) == 192000 and made["missing_count"] == 3
+    assert [h["key"] for h in made["head_missing"]] == ["validity"]
 
     done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
     assert done.status_code == 200, done.text
@@ -77,7 +79,10 @@ def test_qte03_weight_estimate_from_member_list(
     assert D(_cell(again, bolt, "quantity")["value"]) == 100
     transport = _cell(again, "transport:1", "price")
     assert (transport["state"], D(transport["value"])) == ("estimated", D(300000))
-    assert again["missing_count"] == 0
+    # 값의 없음은 0건이고, 비어 있는 필수 머리 칸 1건(유효기간)만 남는다
+    assert again["missing_count"] == 1
+    assert [h["key"] for h in again["head_missing"]] == ["validity"]
+    assert not any(item["state"] == "missing" for item in again["checklist"])
 
 
 def test_qte03_weight_general_rate_and_new_line(
@@ -219,7 +224,9 @@ def test_qte03_synthetic_history_makes_recommendations_appear(
     (truck,) = _lines(made, "transport")
     price = _cell(made, truck["line_key"], "price")
     assert (price["state"], price["origin"]) == ("estimated", "recommended")
-    assert made["missing_count"] == 0
+    # 값의 없음은 0건이고, 비어 있는 필수 머리 칸 1건(유효기간)만 남는다
+    assert made["missing_count"] == 1
+    assert not any(item["state"] == "missing" for item in made["checklist"])
 
 
 def test_qte03_synthetic_history_without_sources_makes_nothing(

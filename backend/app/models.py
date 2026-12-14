@@ -2302,6 +2302,10 @@ class Estimate(Base):
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 확정할 때의 계산 결과(줄 금액·계산 칸·합계 표·합계). 확정한 견적은 다시 계산하지 않고
+    # 이 값을 그대로 보여 준다(계산 규칙이 나중에 바뀌어도 확정한 금액은 바뀌지 않는다).
+    # 이 칸이 생기기 전에 확정한 견적은 비어 있다(그때는 전처럼 계산해서 보여 준다).
+    confirmed_amounts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

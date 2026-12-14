@@ -9,6 +9,7 @@
 
 import io
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -18,7 +19,8 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine
 
-from app.estimate import count_states, summary_text, won
+from app.config import get_settings
+from app.estimate import Cells, Computed, count_states, kit_for, summary_text, won
 from app.estimate_recommend import Observation, median, recommend
 from tests.helpers import CSRF, audit_holds_number, audit_rows, execute
 from tests.order_helpers import admin_client, role_client
@@ -139,8 +141,18 @@ def test_qte03_missing_values_still_total(make_client: MakeClient, test_engine: 
     assert _cell(made, "item:1", "quantity")["state"] == "sure"
     assert _cell(made, "rule", "rounding")["state"] == "estimated"
     assert D(made["total_amount"]) == 0
-    assert (made["estimated_count"], made["missing_count"]) == (1, 2)
-    assert made["summary_text"] == "추정 1건, 없음 2건 포함"
+    # 없음 = 값 2건(단가, 운송비) + 비어 있는 필수 머리 칸 2건(받는 곳, 유효기간).
+    # 목록·견적서 머리·첫 화면이 모두 이 숫자를 쓴다
+    assert (made["estimated_count"], made["missing_count"]) == (1, 4)
+    assert len(made["head_missing"]) == 2
+    assert made["summary_text"] == "추정 1건, 없음 4건 포함"
+    (listed,) = client.get("/qte/estimates").json()["items"]
+    assert (listed["missing_count"], listed["summary_text"]) == (4, made["summary_text"])
+    # 머리 칸을 채우면 그만큼 줄어든다(값의 없음 2건만 남는다)
+    head = {"customer_name": "가상 거래처", "validity": "견적일로부터 30일"}
+    filled = client.patch(f"/qte/estimates/{made['id']}", json=head, headers=CSRF)
+    assert filled.status_code == 200 and filled.json()["missing_count"] == 2
+    assert client.get("/qte/estimates").json()["items"][0]["missing_count"] == 2
     assert [item["no"] for item in made["checklist"]] == [1, 2, 3]
     assert made["checklist"][0]["what"] == "시험 품목 · 시험품 · 단가"
     # 확정을 막는 것: 비어 있는 머리 칸(받는 곳·유효기간), 없음, 확인하지 않은 추정
@@ -159,7 +171,8 @@ def test_qte03_edit_clears_alert_and_recalculates(
     price = _cell(body, "item:1", "unit_price")
     # 금액은 원 단위 정수
     assert (price["state"], price["origin"], D(price["value"])) == ("sure", "human", D(7654321))
-    assert D(body["total_amount"]) == 15308642 and body["missing_count"] == 1
+    # 없음: 값 1건(운송비) + 비어 있는 필수 머리 칸 2건
+    assert D(body["total_amount"]) == 15308642 and body["missing_count"] == 3
     assert [item["field"] for item in body["checklist"]] == ["fee", "rounding"]
     edits = client.get(f"/qte/estimates/{made['id']}/edits").json()["items"]
     assert (edits[0]["action"], edits[0]["old_state"], D(edits[0]["new_value"])) == (
@@ -236,7 +249,9 @@ def test_qte03_confirmed_values_feed_next_recommendation(
     assert "근거 건수가 적습니다" in price["reason"]
     # 운반은 확정한 0원이 가장 최근 값으로 추천된다
     assert _cell(made, "transport", "fee")["state"] == "estimated"
-    assert D(made["total_amount"]) == 3000 and made["missing_count"] == 0
+    # 값의 없음은 0건이고, 새 견적이라 필수 머리 칸 2건(받는 곳, 유효기간)만 비어 있다
+    assert D(made["total_amount"]) == 3000 and made["missing_count"] == 2
+    assert not any(item["state"] == "missing" for item in made["checklist"])
     _confirmed(client, "2000")
     _confirmed(client, "4000")
     later = _cell(_create(client), "item:1", "unit_price")
@@ -326,7 +341,8 @@ def test_qte03_downloads(make_client: MakeClient, test_engine: Engine) -> None:
     assert document.status_code == 200
     cells = [value for row in _sheet_rows(document.content) for value in row if value is not None]
     assert "시험 견적서" in cells and "합계" in cells and 2000 in cells
-    assert "추정 1건, 없음 1건 포함" in cells
+    # 없음 3건 = 값 1건(운송비) + 비어 있는 필수 머리 칸 2건. 화면과 같은 숫자다
+    assert "추정 1건, 없음 3건 포함" in cells
 
 
 def test_qte03_failures(
@@ -388,7 +404,9 @@ def test_qte03_groups_bulk_and_zero_ok(make_client: MakeClient, test_engine: Eng
     assert zero.status_code == 200, zero.text
     cell = _cell(zero.json(), "transport", "fee")
     assert (cell["state"], cell["origin"], D(cell["value"])) == ("sure", "zero_ok", D(0))
-    assert zero.json()["missing_count"] == 0
+    # 값의 없음은 다 풀렸고 비어 있는 필수 머리 칸 2건만 남는다
+    assert zero.json()["missing_count"] == 2
+    assert not any(item["state"] == "missing" for item in zero.json()["checklist"])
     # 추정 묶음 하나만 확인한다
     url = f"/qte/estimates/{made['id']}"
     accepted = client.post(
@@ -512,3 +530,65 @@ def test_qte03_head_fields(make_client: MakeClient, test_engine: Engine) -> None
     done = _confirmed(client, "1000")
     locked = client.patch(f"/qte/estimates/{done['id']}", json={"title": "x"}, headers=CSRF)
     assert locked.status_code == 409
+
+
+def _amounts(estimate: dict[str, Any]) -> dict[str, Any]:
+    """화면에 보이는 금액 전부: 합계, 합계 표, 줄 금액."""
+    return {
+        "total": D(estimate["total_amount"]),
+        "summary": [(row["key"], D(row["amount"])) for row in estimate["summary"]],
+        "lines": {
+            line["line_key"]: None if line["amount"] is None else D(line["amount"])
+            for section in estimate["sections"]
+            for line in section["lines"]
+        },
+    }
+
+
+def test_qte03_confirmed_amounts_stay_when_rule_changes(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-03: 확정한 견적은 다시 열어도, 엑셀로 받아도 확정할 때의 금액 그대로다.
+
+    계산 규칙이 나중에 바뀌어도(여기서는 줄 금액을 세 배로 내는 규칙으로 바꾼다) 확정한 견적의
+    합계·합계 표·줄 금액은 바뀌지 않는다. 화면의 인쇄는 다시 연 화면(같은 응답)을 그대로 찍는다.
+    """
+    client = admin_client(make_client, test_engine)
+    done = _confirmed(client, "1000")
+    url = f"/qte/estimates/{done['id']}"
+    at_confirm = _amounts(done)
+    assert at_confirm["total"] == 2000 and at_confirm["lines"]["item:1"] == 2000
+    sheet_at_confirm = _sheet_rows(client.get(f"{url}/document.xlsx").content)
+
+    # 계산 규칙을 바꾼다: 모든 금액이 세 배가 되는 규칙
+    kit = kit_for(get_settings())
+    assert kit is not None
+    old_compute = kit.compute
+
+    def tripled(cells: Cells) -> Computed:
+        before = old_compute(cells)
+        return Computed(
+            amounts={key: amount * 3 for key, amount in before.amounts.items()},
+            summary=tuple(replace(row, amount=row.amount * 3) for row in before.summary),
+            total=before.total * 3,
+        )
+
+    changed = replace(kit, compute=tripled)
+    monkeypatch.setattr("app.estimate_api.kit_for", lambda settings: changed)
+
+    # 다시 열기(상세), 목록, 엑셀: 확정할 때의 금액 그대로
+    assert _amounts(client.get(url).json()) == at_confirm
+    listed = next(e for e in client.get("/qte/estimates").json()["items"] if e["id"] == done["id"])
+    assert D(listed["total_amount"]) == 2000
+    assert _sheet_rows(client.get(f"{url}/document.xlsx").content) == sheet_at_confirm
+    # 새 판(작성 중)은 지금 규칙으로 계산한다 — 규칙이 정말 바뀌었다는 뜻이기도 하다
+    revised = client.post(f"{url}/revise", headers=CSRF)
+    assert revised.status_code == 201, revised.text
+    draft = client.get(f"/qte/estimates/{revised.json()['id']}").json()
+    assert _amounts(draft)["lines"]["item:1"] == 6000
+    # 새 판을 만든 뒤에도 확정한 판은 그대로다
+    assert _amounts(client.get(url).json()) == at_confirm
+    # 금액을 저장하기 전에 확정한 옛 견적(칸이 비어 있음)은 전처럼 계산해서 보여 준다
+    clear = "UPDATE estimates SET confirmed_amounts = NULL WHERE id = :i"
+    execute(test_engine, clear, i=done["id"])
+    assert _amounts(client.get(url).json())["lines"]["item:1"] == 6000
