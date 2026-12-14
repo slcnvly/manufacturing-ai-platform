@@ -139,8 +139,18 @@ def test_qte03_missing_values_still_total(make_client: MakeClient, test_engine: 
     assert _cell(made, "item:1", "quantity")["state"] == "sure"
     assert _cell(made, "rule", "rounding")["state"] == "estimated"
     assert D(made["total_amount"]) == 0
-    assert (made["estimated_count"], made["missing_count"]) == (1, 2)
-    assert made["summary_text"] == "추정 1건, 없음 2건 포함"
+    # 없음 = 값 2건(단가, 운송비) + 비어 있는 필수 머리 칸 2건(받는 곳, 유효기간).
+    # 목록·견적서 머리·첫 화면이 모두 이 숫자를 쓴다
+    assert (made["estimated_count"], made["missing_count"]) == (1, 4)
+    assert len(made["head_missing"]) == 2
+    assert made["summary_text"] == "추정 1건, 없음 4건 포함"
+    (listed,) = client.get("/qte/estimates").json()["items"]
+    assert (listed["missing_count"], listed["summary_text"]) == (4, made["summary_text"])
+    # 머리 칸을 채우면 그만큼 줄어든다(값의 없음 2건만 남는다)
+    head = {"customer_name": "가상 거래처", "validity": "견적일로부터 30일"}
+    filled = client.patch(f"/qte/estimates/{made['id']}", json=head, headers=CSRF)
+    assert filled.status_code == 200 and filled.json()["missing_count"] == 2
+    assert client.get("/qte/estimates").json()["items"][0]["missing_count"] == 2
     assert [item["no"] for item in made["checklist"]] == [1, 2, 3]
     assert made["checklist"][0]["what"] == "시험 품목 · 시험품 · 단가"
     # 확정을 막는 것: 비어 있는 머리 칸(받는 곳·유효기간), 없음, 확인하지 않은 추정
@@ -159,7 +169,8 @@ def test_qte03_edit_clears_alert_and_recalculates(
     price = _cell(body, "item:1", "unit_price")
     # 금액은 원 단위 정수
     assert (price["state"], price["origin"], D(price["value"])) == ("sure", "human", D(7654321))
-    assert D(body["total_amount"]) == 15308642 and body["missing_count"] == 1
+    # 없음: 값 1건(운송비) + 비어 있는 필수 머리 칸 2건
+    assert D(body["total_amount"]) == 15308642 and body["missing_count"] == 3
     assert [item["field"] for item in body["checklist"]] == ["fee", "rounding"]
     edits = client.get(f"/qte/estimates/{made['id']}/edits").json()["items"]
     assert (edits[0]["action"], edits[0]["old_state"], D(edits[0]["new_value"])) == (
@@ -236,7 +247,9 @@ def test_qte03_confirmed_values_feed_next_recommendation(
     assert "근거 건수가 적습니다" in price["reason"]
     # 운반은 확정한 0원이 가장 최근 값으로 추천된다
     assert _cell(made, "transport", "fee")["state"] == "estimated"
-    assert D(made["total_amount"]) == 3000 and made["missing_count"] == 0
+    # 값의 없음은 0건이고, 새 견적이라 필수 머리 칸 2건(받는 곳, 유효기간)만 비어 있다
+    assert D(made["total_amount"]) == 3000 and made["missing_count"] == 2
+    assert not any(item["state"] == "missing" for item in made["checklist"])
     _confirmed(client, "2000")
     _confirmed(client, "4000")
     later = _cell(_create(client), "item:1", "unit_price")
@@ -326,7 +339,8 @@ def test_qte03_downloads(make_client: MakeClient, test_engine: Engine) -> None:
     assert document.status_code == 200
     cells = [value for row in _sheet_rows(document.content) for value in row if value is not None]
     assert "시험 견적서" in cells and "합계" in cells and 2000 in cells
-    assert "추정 1건, 없음 1건 포함" in cells
+    # 없음 3건 = 값 1건(운송비) + 비어 있는 필수 머리 칸 2건. 화면과 같은 숫자다
+    assert "추정 1건, 없음 3건 포함" in cells
 
 
 def test_qte03_failures(
@@ -388,7 +402,9 @@ def test_qte03_groups_bulk_and_zero_ok(make_client: MakeClient, test_engine: Eng
     assert zero.status_code == 200, zero.text
     cell = _cell(zero.json(), "transport", "fee")
     assert (cell["state"], cell["origin"], D(cell["value"])) == ("sure", "zero_ok", D(0))
-    assert zero.json()["missing_count"] == 0
+    # 값의 없음은 다 풀렸고 비어 있는 필수 머리 칸 2건만 남는다
+    assert zero.json()["missing_count"] == 2
+    assert not any(item["state"] == "missing" for item in zero.json()["checklist"])
     # 추정 묶음 하나만 확인한다
     url = f"/qte/estimates/{made['id']}"
     accepted = client.post(

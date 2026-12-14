@@ -12,6 +12,7 @@
 """
 
 import io
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -45,6 +46,7 @@ from app.estimate import (
     count_states,
     head_missing,
     kit_for,
+    shown_missing,
     summary_text,
     won,
 )
@@ -500,6 +502,8 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         if detail
         else Counts(row.estimated_count, row.missing_count, row.missing_count, 0)
     )
+    # "없음"은 목록·견적서 머리·첫 화면이 같은 숫자를 쓴다(값의 없음 + 비어 있는 필수 머리 칸)
+    missing_shown = shown_missing(kit, row)
     out = EstimateOut(
         id=row.id,
         estimate_no=row.estimate_no,
@@ -517,9 +521,9 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         is_final=row.is_final,
         total_amount=row.total_amount,
         estimated_count=row.estimated_count,
-        missing_count=row.missing_count,
+        missing_count=missing_shown,
         open_count=counts.open_total if detail else row.estimated_count + row.missing_count,
-        summary_text=summary_text(counts),
+        summary_text=summary_text(replace(counts, missing=missing_shown)),
         notes=list(row.notes),
         data_source=row.data_source,
         created_at=row.created_at,
@@ -1364,7 +1368,7 @@ def download_document(
     row = _estimate(db, settings, estimate_id)
     values = _values(db, row.id)
     computed = kit.compute(_cells(values))
-    counts = _counts(values)
+    counts = replace(_counts(values), missing=shown_missing(kit, row))
     book = Workbook()
     sheet = book.active
     assert sheet is not None
