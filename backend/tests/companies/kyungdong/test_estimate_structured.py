@@ -92,7 +92,9 @@ def test_qte03_structured_estimate_from_bom(
     assert (persons["state"], persons["origin"]) == ("estimated", "default")
     assert _cell(made, "admin", "percent")["origin"] == "default"
     assert _cell(made, "rule", "rounding")["state"] == "estimated"
-    assert made["missing_count"] == 3 and made["estimated_count"] >= 5
+    # 없음 5건 = 값 3건(제어반, 운반, 설치) + 비어 있는 필수 머리 칸 2건(받는 곳, 유효기간)
+    assert made["missing_count"] == 5 and made["estimated_count"] >= 5
+    assert len(made["head_missing"]) == 2
     body = summary["material"] + summary["purchase"] + summary["fabrication"]
     assert summary["body"] == body
     assert D(made["total_amount"]) == body + summary["admin"] + summary["profit"]
@@ -101,6 +103,55 @@ def test_qte03_structured_estimate_from_bom(
     assert _edit(client, made, unit, text_value="장").status_code == 422
     blocked = client.post(f"/qte/estimates/{made['id']}/confirm", headers=CSRF)
     assert blocked.status_code == 409
+
+
+def _field(line: dict[str, Any], name: str) -> dict[str, Any]:
+    found: dict[str, Any] = next(c for c in line["cells"] if c["field"] == name)
+    return found
+
+
+def test_qte03_amount_is_shown_quantity_times_unit_price(
+    make_client: MakeClient, test_engine: Engine, structured: None
+) -> None:
+    """QTE-03: 금액 = 화면에 보이는 수량(소수 둘째 자리 반올림) × 단가, 원 단위 반올림.
+
+    손으로 계산한 값과 같아야 한다: 166.71 × 6,500 = 1,083,615원, 37.92 × 6,500 = 246,480원.
+    (긴 수량 그대로 곱하면 1,083,647원, 246,469원이 되어 화면의 수량과 맞지 않는다.)
+    """
+    kit = _structured_kit()
+    module = importlib.import_module(kit.compute.__module__)
+    assert module.shown_quantity(D("166.7149")) == D("166.71")
+    assert module.shown_quantity(D("37.9183")) == D("37.92")
+    assert module.shown_quantity(D("0.005")) == D("0.01")  # 5는 올린다
+    assert module.shown_quantity(D("0.0049")) == D("0.00")
+
+    client = admin_client(make_client, test_engine)
+    setup_structured(client, test_engine)
+    made = _make(client, "bom", make_bom(client, ready_drawing(client, test_engine))["id"])
+    # 처음 만든 견적: 줄마다 저장된 수량이 소수 둘째 자리까지이고, 금액은 그 수량 × 단가다
+    lines = _lines(made, "material")
+    assert lines
+    for line in lines:
+        quantity, price = D(_field(line, "quantity")["value"]), _field(line, "unit_price")["value"]
+        assert quantity == quantity.quantize(D("0.01"))
+        expected = (quantity * D(price or 0)).quantize(D(1), rounding="ROUND_HALF_UP")
+        assert D(line["amount"]) == expected
+
+    # 사람이 긴 수량을 넣어도 금액은 보이는 수량으로 계산한다(손 계산과 같다)
+    first, second = lines[0], lines[1]
+    for line, quantity, by_hand in ((first, "166.7149", 1083615), (second, "37.9183", 246480)):
+        assert _edit(client, made, _field(line, "quantity"), value=quantity).status_code == 200
+        edited = _edit(client, made, _field(line, "unit_price"), value="6500")
+        assert edited.status_code == 200, edited.text
+        key = line["line_key"]
+        now = next(x for x in _lines(edited.json(), "material") if x["line_key"] == key)
+        assert D(now["amount"]) == by_hand
+    body = edited.json()
+    rows = {x["line_key"]: x for x in _lines(body, "material")}
+    assert _summary(body)["material"] == sum(D(x["amount"]) for x in rows.values())
+    assert D(rows[first["line_key"]]["amount"]) == 1083615
+    # 실패 경로: 숫자가 아닌 수량은 받지 않는다
+    assert _edit(client, made, _field(first, "quantity"), value="많이").status_code == 422
 
 
 def test_qte03_structured_confirmed_values_are_recommended(
@@ -144,7 +195,9 @@ def test_qte03_structured_confirmed_values_are_recommended(
     assert _cell(second, "transport:2", "price")["state"] == "estimated"
     assert D(_cell(second, "admin", "percent")["value"]) == 8
     assert D(_cell(second, work_key, "persons")["value"]) == 4
-    assert second["missing_count"] == 0
+    # 값의 없음은 0건이고, 새 견적이라 필수 머리 칸 2건(받는 곳, 유효기간)만 비어 있다
+    assert second["missing_count"] == 2
+    assert not any(item["state"] == "missing" for item in second["checklist"])
 
 
 def test_qte03_structured_failures(
