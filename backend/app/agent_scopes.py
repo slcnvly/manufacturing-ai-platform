@@ -128,7 +128,7 @@ def examples(db: Session, scope: Scope, words: dict[str, str]) -> list[str]:
         ) or db.scalar(
             select(Shipment.product_lot_no)
             .where(Shipment.shipped_at.is_not(None))
-            .order_by(Shipment.shipped_at.desc())
+            .order_by(Shipment.shipped_at.desc(), Shipment.id.desc())
             .limit(1)
         )
         if lot_no is not None:

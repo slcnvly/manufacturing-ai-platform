@@ -229,7 +229,7 @@ def _estimate_sections(
         drafts = db.scalars(
             select(Estimate)
             .where(Estimate.status == "draft", Estimate.data_source == kind)
-            .order_by(Estimate.updated_at.desc())
+            .order_by(Estimate.updated_at.desc(), Estimate.id.desc())
             .limit(100)
         )
         rows = [
@@ -274,7 +274,7 @@ def _estimate_sections(
         finals = db.scalars(
             select(Estimate)
             .where(Estimate.is_final.is_(True), Estimate.data_source == kind)
-            .order_by(Estimate.confirmed_at.desc())
+            .order_by(Estimate.confirmed_at.desc(), Estimate.id.desc())
             .limit(ROWS)
         )
         rows = [
@@ -305,7 +305,7 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
         finals = db.scalars(
             select(Estimate)
             .where(Estimate.is_final.is_(True), Estimate.data_source == settings.data_kind)
-            .order_by(Estimate.confirmed_at.desc())
+            .order_by(Estimate.confirmed_at.desc(), Estimate.id.desc())
             .limit(100)
         )
         rows = [
