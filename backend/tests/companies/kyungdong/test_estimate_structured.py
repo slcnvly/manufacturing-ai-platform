@@ -139,8 +139,8 @@ def test_qte03_amount_is_shown_quantity_times_unit_price(
 
     # 사람이 긴 수량을 넣어도 금액은 보이는 수량으로 계산한다(손 계산과 같다)
     first, second = lines[0], lines[1]
-    for line, quantity, by_hand in ((first, "166.7149", 1083615), (second, "37.9183", 246480)):
-        assert _edit(client, made, _field(line, "quantity"), value=quantity).status_code == 200
+    for line, typed, by_hand in ((first, "166.7149", 1083615), (second, "37.9183", 246480)):
+        assert _edit(client, made, _field(line, "quantity"), value=typed).status_code == 200
         edited = _edit(client, made, _field(line, "unit_price"), value="6500")
         assert edited.status_code == 200, edited.text
         key = line["line_key"]
