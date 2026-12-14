@@ -109,6 +109,16 @@ def test_hub05_drawing_values_counts_and_versioned_export(
 
     second = client.get(f"{URL}/drawing_values/export")
     assert 'filename="training_drawing_values_v2_' in second.headers["content-disposition"]
+    # 내보낸 시각을 여기서 정한다(2판이 하루 늦다). 두 요청 사이에 컴퓨터 시계가
+    # 뒤로 보정되어도 "최신 먼저" 순서가 달라지지 않는다.
+    for version_no in (1, 2):
+        execute(
+            test_engine,
+            "UPDATE training_exports SET exported_at = :at"
+            " WHERE dataset = 'drawing_values' AND version_no = :version_no",
+            at=f"2026-01-0{version_no}T00:00:00+00",
+            version_no=version_no,
+        )
     body = client.get(URL).json()
     assert [(e["dataset"], e["version_no"]) for e in body["exports"]] == [
         ("drawing_values", 2),
