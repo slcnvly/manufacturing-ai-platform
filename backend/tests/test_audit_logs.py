@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit, strip_sensitive
 from app.main import app
-from tests.helpers import CSRF, audit_rows, create_user, login, login_ok
+from tests.helpers import CSRF, audit_rows, create_user, execute, login, login_ok
 
 
 @pytest.fixture
@@ -30,6 +30,16 @@ def test_list_filters_and_pagination(admin: TestClient, test_engine: Engine) -> 
         "password": "Initial-Temp-Passphrase-1",
     }
     admin.post("/admin/users", json=new_user, headers=CSRF)
+    # 기록 시각을 여기서 정한다(일어난 순서대로 하루씩 늦다). 요청 사이에 컴퓨터 시계가
+    # 뒤로 보정되어도 "최신 먼저" 순서가 달라지지 않는다.
+    in_order = ("auth.login_succeeded", "auth.login_failed", "user.created")
+    for day, action in enumerate(in_order, start=1):
+        execute(
+            test_engine,
+            "UPDATE audit_logs SET occurred_at = :at WHERE action = :action",
+            at=f"2026-01-0{day}T00:00:00+00",
+            action=action,
+        )
 
     everything = admin.get("/admin/audit-logs").json()
     assert everything["total"] == 3
