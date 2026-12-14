@@ -175,6 +175,38 @@ class Computed:
     derived: Mapping[str, Mapping[str, Decimal]] = default(default_factory=dict)
 
 
+def freeze(computed: Computed) -> dict[str, Any]:
+    """계산 결과 → 저장할 모양(JSON). 숫자는 글자로 둔다(자릿수를 잃지 않는다)."""
+    return {
+        "amounts": {key: str(amount) for key, amount in computed.amounts.items()},
+        "summary": [
+            {"key": s.key, "label": s.label, "amount": str(s.amount), "strong": s.strong}
+            for s in computed.summary
+        ],
+        "total": str(computed.total),
+        "derived": {
+            key: {name: str(value) for name, value in cells.items()}
+            for key, cells in computed.derived.items()
+        },
+    }
+
+
+def thaw(saved: Mapping[str, Any]) -> Computed:
+    """저장해 둔 확정 금액 → 계산 결과. freeze의 반대다."""
+    return Computed(
+        amounts={key: Decimal(amount) for key, amount in saved["amounts"].items()},
+        summary=tuple(
+            SummaryRow(s["key"], s["label"], Decimal(s["amount"]), bool(s["strong"]))
+            for s in saved["summary"]
+        ),
+        total=Decimal(saved["total"]),
+        derived={
+            key: {name: Decimal(value) for name, value in cells.items()}
+            for key, cells in saved.get("derived", {}).items()
+        },
+    )
+
+
 @dataclass(frozen=True)
 class BuildContext:
     db: Session

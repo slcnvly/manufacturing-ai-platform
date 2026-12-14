@@ -129,9 +129,19 @@ def test_hub01_cancel_preview(admin: TestClient, test_engine: Engine) -> None:
     assert len(audit_rows(test_engine, "order_import.cancelled")) == 1
 
 
-def test_hub01_history_lists_latest_first(admin: TestClient) -> None:
+def test_hub01_history_lists_latest_first(admin: TestClient, test_engine: Engine) -> None:
     first = upload_ok(admin, case_normal())
     second = upload_ok(admin, case_no_order_sheet())
+    # 업로드 시각을 여기서 정한다(뒤에 올린 묶음이 하루 늦다). 두 요청 사이에 컴퓨터 시계가
+    # 뒤로 보정되어도 "최신 먼저" 순서가 달라지지 않는다.
+    times = ((first, "2026-01-01T00:00:00+00"), (second, "2026-01-02T00:00:00+00"))
+    for batch, uploaded_at in times:
+        execute(
+            test_engine,
+            "UPDATE order_import_batches SET uploaded_at = :at WHERE id = :id",
+            at=uploaded_at,
+            id=batch["id"],
+        )
     history = admin.get("/hub/order-imports").json()
     assert history["total"] == 2
     assert [b["id"] for b in history["items"]] == [second["id"], first["id"]]
