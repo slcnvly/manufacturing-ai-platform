@@ -383,6 +383,18 @@ def test_agt01_summary_none_and_no_data(seeded: dict[str, int], test_engine: Eng
 def test_agt01_list_batches_and_errors_match_sql(
     seeded: dict[str, int], test_engine: Engine
 ) -> None:
+    # 업로드 시각을 여기서 정한다(뒤에 올린 미리보기 묶음이 하루 늦다). 두 요청 사이에
+    # 컴퓨터 시계가 뒤로 보정되어도 "최신 먼저" 순서가 달라지지 않는다.
+    for key, uploaded_at in (
+        ("confirmed", "2026-01-01T00:00:00+00"),
+        ("preview", "2026-01-02T00:00:00+00"),
+    ):
+        execute(
+            test_engine,
+            "UPDATE order_import_batches SET uploaded_at = :at WHERE id = :id",
+            at=uploaded_at,
+            id=seeded[key],
+        )
     listed = _run(
         test_engine,
         seeded["admin"],
