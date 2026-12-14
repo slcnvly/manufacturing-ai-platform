@@ -61,6 +61,35 @@ class Scenario:
     quantity_range: tuple[int, int, int] | None = None
     # 제품 LOT이 여러 개인 건 가운데 마지막 LOT이 아직 출하 전(예정만)인 비율
     partial_ship_share: float = 0.0
+    # 넣는 날(기준일)에 "납기 지남"으로 보일 진행 중 수주의 수. 진행 중인 수주 가운데 납기가 가장
+    # 이른 것부터 이만큼의 납기를 기준일 며칠 전(2일, 5일, 8일 …)으로 당긴다. 0이면 당기지 않는다.
+    # 출하가 끝난 건은 건드리지 않으므로 납기 준수율·리드타임 집계는 달라지지 않는다.
+    late_open_orders: int = 0
+
+
+LATE_FIRST_DAYS = 2
+LATE_STEP_DAYS = 3
+
+
+def _pull_due_dates(orders: "list[GenOrder]", anchor: date, count: int) -> None:
+    """진행 중인(시작했고 아직 출하 전인) 수주 가운데 납기가 이른 count건을 "납기 지남"으로 만든다.
+
+    난수를 쓰지 않는다(다른 값의 난수 순서가 달라지지 않는다). 같은 수주의 작업지시는 납기가 같다.
+    """
+    if count <= 0:
+        return
+    open_nos: dict[str, date] = {}
+    for order in orders:
+        started = bool(order.processes)
+        if started and order.shipped_at is None and order.due_date is not None:
+            open_nos.setdefault(order.order_no, order.due_date)
+    shipped_nos = {o.order_no for o in orders if o.shipped_at is not None}
+    picked = sorted((due, no) for no, due in open_nos.items() if no not in shipped_nos)[:count]
+    for index, (_, order_no) in enumerate(picked):
+        due = anchor - timedelta(days=LATE_FIRST_DAYS + LATE_STEP_DAYS * index)
+        for order in orders:
+            if order.order_no == order_no:
+                order.due_date = due
 
 
 @dataclass
@@ -370,6 +399,7 @@ def generate(
             order.work_order_confirmed_at = None  # 작업지시 확정 시각 누락
         if number % 31 == 9:
             order.order_confirmed_at = None  # 수주 확정 시각 누락
+    _pull_due_dates(orders, anchor, scenario.late_open_orders)
     return EtoData(
         partners=partners,
         lots=lots,

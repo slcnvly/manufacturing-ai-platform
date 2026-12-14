@@ -932,7 +932,8 @@ export function EstimatePage() {
                     doneText(e.estimated_count)
                   ) : (
                     <>
-                      <span style={{ color: e.missing_count + headMissing.length > 0 ? STATE_STYLE.missing.color : undefined }}>없음 {e.missing_count + headMissing.length}</span>
+                      {/* 없음 건수는 서버가 센 숫자 하나를 쓴다(값의 없음 + 비어 있는 필수 머리 칸). 목록·첫 화면과 같다 */}
+                      <span style={{ color: e.missing_count > 0 ? STATE_STYLE.missing.color : undefined }}>없음 {e.missing_count}</span>
                       {' · '}
                       <span style={{ color: e.estimated_count > 0 ? STATE_STYLE.estimated.color : undefined }}>추정 {e.estimated_count}</span>
                     </>
