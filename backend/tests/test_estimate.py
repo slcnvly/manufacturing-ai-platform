@@ -9,6 +9,7 @@
 
 import io
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -18,7 +19,8 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine
 
-from app.estimate import count_states, summary_text, won
+from app.config import get_settings
+from app.estimate import Cells, Computed, count_states, kit_for, summary_text, won
 from app.estimate_recommend import Observation, median, recommend
 from tests.helpers import CSRF, audit_holds_number, audit_rows, execute
 from tests.order_helpers import admin_client, role_client
@@ -528,3 +530,65 @@ def test_qte03_head_fields(make_client: MakeClient, test_engine: Engine) -> None
     done = _confirmed(client, "1000")
     locked = client.patch(f"/qte/estimates/{done['id']}", json={"title": "x"}, headers=CSRF)
     assert locked.status_code == 409
+
+
+def _amounts(estimate: dict[str, Any]) -> dict[str, Any]:
+    """화면에 보이는 금액 전부: 합계, 합계 표, 줄 금액."""
+    return {
+        "total": D(estimate["total_amount"]),
+        "summary": [(row["key"], D(row["amount"])) for row in estimate["summary"]],
+        "lines": {
+            line["line_key"]: None if line["amount"] is None else D(line["amount"])
+            for section in estimate["sections"]
+            for line in section["lines"]
+        },
+    }
+
+
+def test_qte03_confirmed_amounts_stay_when_rule_changes(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-03: 확정한 견적은 다시 열어도, 엑셀로 받아도 확정할 때의 금액 그대로다.
+
+    계산 규칙이 나중에 바뀌어도(여기서는 줄 금액을 세 배로 내는 규칙으로 바꾼다) 확정한 견적의
+    합계·합계 표·줄 금액은 바뀌지 않는다. 화면의 인쇄는 다시 연 화면(같은 응답)을 그대로 찍는다.
+    """
+    client = admin_client(make_client, test_engine)
+    done = _confirmed(client, "1000")
+    url = f"/qte/estimates/{done['id']}"
+    at_confirm = _amounts(done)
+    assert at_confirm["total"] == 2000 and at_confirm["lines"]["item:1"] == 2000
+    sheet_at_confirm = _sheet_rows(client.get(f"{url}/document.xlsx").content)
+
+    # 계산 규칙을 바꾼다: 모든 금액이 세 배가 되는 규칙
+    kit = kit_for(get_settings())
+    assert kit is not None
+    old_compute = kit.compute
+
+    def tripled(cells: Cells) -> Computed:
+        before = old_compute(cells)
+        return Computed(
+            amounts={key: amount * 3 for key, amount in before.amounts.items()},
+            summary=tuple(replace(row, amount=row.amount * 3) for row in before.summary),
+            total=before.total * 3,
+        )
+
+    changed = replace(kit, compute=tripled)
+    monkeypatch.setattr("app.estimate_api.kit_for", lambda settings: changed)
+
+    # 다시 열기(상세), 목록, 엑셀: 확정할 때의 금액 그대로
+    assert _amounts(client.get(url).json()) == at_confirm
+    listed = next(e for e in client.get("/qte/estimates").json()["items"] if e["id"] == done["id"])
+    assert D(listed["total_amount"]) == 2000
+    assert _sheet_rows(client.get(f"{url}/document.xlsx").content) == sheet_at_confirm
+    # 새 판(작성 중)은 지금 규칙으로 계산한다 — 규칙이 정말 바뀌었다는 뜻이기도 하다
+    revised = client.post(f"{url}/revise", headers=CSRF)
+    assert revised.status_code == 201, revised.text
+    draft = client.get(f"/qte/estimates/{revised.json()['id']}").json()
+    assert _amounts(draft)["lines"]["item:1"] == 6000
+    # 새 판을 만든 뒤에도 확정한 판은 그대로다
+    assert _amounts(client.get(url).json()) == at_confirm
+    # 금액을 저장하기 전에 확정한 옛 견적(칸이 비어 있음)은 전처럼 계산해서 보여 준다
+    clear = "UPDATE estimates SET confirmed_amounts = NULL WHERE id = :i"
+    execute(test_engine, clear, i=done["id"])
+    assert _amounts(client.get(url).json())["lines"]["item:1"] == 6000
