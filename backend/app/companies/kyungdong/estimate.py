@@ -18,7 +18,7 @@
 """
 
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -220,6 +220,9 @@ def _item_values(context: BuildContext, bom: GeneratedBom) -> list[ValueDraft]:
         unit = "kg" if by_weight else template_line.unit
         out.append(_text(section, key, sort, "name", f"{template_line.part} · {item.item_name}"))
         out.append(_text(section, key, sort, "unit", unit))
+        # 저장하는 수량도 화면 자릿수로 맞춘다(화면·내려받기·계산이 같은 수량을 쓴다)
+        if quantity is not None:
+            quantity = shown_quantity(quantity)
         amount = ValueDraft(section, key, sort, "quantity", value=quantity)
         if quantity is None:
             amount.state, amount.origin = "missing", "none"
@@ -426,12 +429,25 @@ def build(context: BuildContext) -> Built:
     return Built(title=title, values=values, source_label=file.file_name, notes=notes)
 
 
+# 수량(kg 등)은 소수 둘째 자리로 반올림한 값으로 금액을 계산한다. 화면이 수량을 소수 둘째
+# 자리까지 보여 주므로, 보이는 수량 × 단가가 보이는 금액과 같아진다(사용자 결정 2026-12-14,
+# PM 확인 필요 — docs/kyungdong/decisions-for-pm.md).
+QUANTITY_STEP = Decimal("0.01")
+
+
+def shown_quantity(quantity: Decimal) -> Decimal:
+    """화면에 보이는 수량: 소수 둘째 자리 반올림(5 이상 올림)."""
+    return quantity.quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP)
+
+
 def compute(cells: Cells) -> Computed:
     amounts: dict[str, Decimal] = {}
     totals: dict[str, Decimal] = {}
     for section in ("material", "purchase"):
         for key in cells.lines(section):
-            amounts[key] = won(cells.number(key, "quantity") * cells.number(key, "unit_price"))
+            # 금액 = 화면에 보이는 수량 × 단가. 수량을 먼저 화면 자릿수로 맞춘 뒤 곱한다
+            quantity = shown_quantity(cells.number(key, "quantity"))
+            amounts[key] = won(quantity * cells.number(key, "unit_price"))
         totals[section] = sum((amounts[k] for k in cells.lines(section)), Decimal(0))
     for key in cells.lines("fabrication"):
         amounts[key] = won(

@@ -21,7 +21,7 @@ from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.estimate import kit_for, money_text
+from app.estimate import kit_for, money_text, shown_missing
 from app.flow_api import _made
 from app.models import (
     Customer,
@@ -212,6 +212,22 @@ def _order_groups(
     }
 
 
+ORDER_CARDS = ("overdue", "due_soon", "in_progress")
+
+
+def _home_card_orders(db: Session, settings: Settings, role: str, today: date) -> set[str]:
+    """이 역할의 첫 화면 묶음(납기 지남·납기 임박·진행 중)에 실제로 보이는 수주번호.
+
+    묶음마다 앞의 ROWS줄만 보이므로("… 외 n건"으로 접힌 건은 뺀다) 접힌 건은 아래 표에 남는다.
+    """
+    wanted = [key for key in ORDER_CARDS if key in HOME.get(role, ())]
+    if not wanted:
+        return set()
+    limit = today + timedelta(days=settings.home_due_soon_days)
+    groups = _order_groups(_open_orders(db, settings), "", today, limit)
+    return {row.key for key in wanted for row in groups[key][:ROWS]}
+
+
 def _section(key: str, title: str, empty: str, rows: list[HomeRow], **more: str) -> HomeSection:
     return HomeSection(key=key, title=title, empty=empty, total=len(rows), rows=rows[:ROWS], **more)
 
@@ -236,7 +252,7 @@ def _estimate_sections(
             HomeRow(
                 key=str(e.id),
                 label=f"{e.estimate_no} (판 {e.revision}) · {e.title}",
-                detail=f"없음 {e.missing_count} · 추정 {e.estimated_count}",
+                detail=f"없음 {shown_missing(kit, e)} · 추정 {e.estimated_count}",
                 link=f"/qte-03?estimate={e.id}",
                 action="확인하기",
             )
@@ -485,6 +501,8 @@ class BoardOut(BaseModel):
     kind: str
     states: list[BoardState]
     items: list[BoardItem]
+    # 첫 화면: 위 묶음(납기 지남·납기 임박·진행 중)에 이미 보여서 이 표에서 뺀 건수
+    shown_above: int = 0
 
 
 ORDER_STATES = (
@@ -807,4 +825,11 @@ def get_board(
         board = _sites_board(db, settings)
     else:
         board = _orders_board(db, settings)
-    return _for_role(board, current.user.role, _today(db), home=scope == "home")
+    role, today = current.user.role, _today(db)
+    out = _for_role(board, role, today, home=scope == "home")
+    if scope == "home" and out.kind == "orders":
+        # 한 건은 첫 화면에 한 번만: 위 묶음에 보인 수주는 이 표에서 뺀다
+        above = _home_card_orders(db, settings, role, today)
+        items = [i for i in out.items if i.no not in above]
+        out = out.model_copy(update={"items": items, "shown_above": len(out.items) - len(items)})
+    return out

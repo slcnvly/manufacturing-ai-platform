@@ -1,7 +1,7 @@
-import { DownOutlined, UserOutlined } from '@ant-design/icons'
-import { App, Button, Dropdown, Layout, Menu, Typography } from 'antd'
+import { DownOutlined, MenuOutlined, UserOutlined } from '@ant-design/icons'
+import { App, Button, Dropdown, Flex, Layout, Menu, Typography } from 'antd'
 import type { MenuProps } from 'antd'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { CHANGE_PASSWORD_PATH } from '../auth/RequireAuth'
 import { useAuth, useMe } from '../auth/context'
@@ -16,6 +16,10 @@ export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { message } = App.useApp()
+  // 좁은 화면에서는 왼쪽 메뉴를 접는다. 여닫는 단추는 위 머리띠에 둔다
+  // (antd 기본 단추는 본문 왼쪽 위에 떠서 화면 제목 글자를 가린다).
+  const [narrow, setNarrow] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
 
   // 권한 없는 상위 메뉴는 숨긴다(편의 기능, 실제 권한 검사는 백엔드).
   // 이 회사에서 닫아 둔 기능(서버의 회사 프로필)은 메뉴에 내지 않는다.
@@ -62,9 +66,21 @@ export function AppLayout() {
       <Header
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
       >
-        <Typography.Title level={4} style={{ color: '#fff', margin: 0, cursor: 'pointer' }} onClick={() => void navigate('/')}>
-          제조 업무 시스템
-        </Typography.Title>
+        <Flex align="center" gap={8}>
+          {narrow && (
+            <Button
+              type="text"
+              style={{ color: '#fff' }}
+              icon={<MenuOutlined />}
+              aria-label={collapsed ? '메뉴 열기' : '메뉴 닫기'}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed((value) => !value)}
+            />
+          )}
+          <Typography.Title level={4} style={{ color: '#fff', margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => void navigate('/')}>
+            제조 업무 시스템
+          </Typography.Title>
+        </Flex>
         <Dropdown menu={{ items: userMenu, onClick: onUserMenu }}>
           <Button type="text" style={{ color: '#fff' }} icon={<UserOutlined />}>
             {me.display_name} ({me.role_name}) <DownOutlined />
@@ -72,13 +88,28 @@ export function AppLayout() {
         </Dropdown>
       </Header>
       <Layout>
-        <Sider width={240} theme="light" breakpoint="lg" collapsedWidth={0}>
+        <Sider
+          width={240}
+          theme="light"
+          breakpoint="lg"
+          collapsedWidth={0}
+          trigger={null}
+          collapsed={collapsed}
+          onBreakpoint={(broken) => {
+            setNarrow(broken)
+            setCollapsed(broken)
+          }}
+        >
           <Menu
             mode="inline"
             items={items}
             selectedKeys={[location.pathname]}
             defaultOpenKeys={openGroup ? [openGroup.code] : []}
-            onClick={({ key }) => void navigate(key)}
+            onClick={({ key }) => {
+              void navigate(key)
+              // 좁은 화면에서는 고른 뒤 메뉴를 접어 본문을 보여 준다
+              if (narrow) setCollapsed(true)
+            }}
             style={{ height: '100%', borderInlineEnd: 0 }}
           />
         </Sider>
