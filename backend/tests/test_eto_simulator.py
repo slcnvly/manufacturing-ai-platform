@@ -6,6 +6,7 @@
 """
 
 import importlib
+from dataclasses import replace
 from datetime import date
 from statistics import mean
 
@@ -195,3 +196,44 @@ def test_kpi01_replace_removes_only_generated_rows(test_engine: Engine) -> None:
         assert db.scalars(
             select(MaterialLot.lot_no).where(MaterialLot.lot_no == "RM-261122-001")
         ).one()
+
+
+def _generate_with(late_open_orders: int) -> EtoData:
+    company = scenario_company()
+    profile = load_profile(company)
+    scenario = importlib.import_module(f"app.companies.{company}.eto_scenario").SCENARIO
+    return generate(
+        replace(scenario, late_open_orders=late_open_orders),
+        outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
+        claim_types=tuple(profile.claim_types),
+        anchor=ANCHOR,
+    )
+
+
+def _open_late_days(data: EtoData) -> list[int]:
+    """진행 중(시작했고 출하 전)인데 기준일에 납기가 지난 수주: 지난 일수(수주마다 한 번)."""
+    late = {
+        o.order_no: (ANCHOR - o.due_date).days
+        for o in data.orders
+        if o.processes and o.shipped_at is None and o.due_date < ANCHOR
+    }
+    return sorted(late.values())
+
+
+def test_prc01_generator_makes_a_few_open_orders_late_on_the_anchor_day() -> None:
+    """PRC-01: 넣는 날 기준으로 "납기 지남"이 정한 건수만큼만 나온다. 끝난 건은 그대로다."""
+    base, pulled = _generate_with(0), _generate_with(2)
+    assert _open_late_days(pulled) == [2, 5]
+    # 당긴 두 건 말고는 모든 값이 같다(난수 순서가 바뀌지 않는다). 출하가 끝난 건은 하나도 안 바뀐다
+    changed = [(a, b) for a, b in zip(base.orders, pulled.orders, strict=True) if a != b]
+    assert len({a.order_no for a, _ in changed}) == 2
+    assert all(a.shipped_at is None and replace(a, due_date=b.due_date) == b for a, b in changed)
+    assert base.lots == pulled.lots and base.plans == pulled.plans
+    # 0이면 아무것도 당기지 않는다(기본값)
+    assert base == make_data()
+    # 실패 경로: 진행 중인 건보다 많이 달라고 해도 진행 중인 건만 당기고 멈추지 않는다
+    everything = _generate_with(10_000)
+    open_orders = {o.order_no for o in everything.orders if o.processes and o.shipped_at is None}
+    assert 0 < len(_open_late_days(everything)) <= len(open_orders)
+    shipped = [o for o in everything.orders if o.shipped_at]
+    assert shipped == [o for o in base.orders if o.shipped_at]
