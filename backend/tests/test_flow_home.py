@@ -36,7 +36,10 @@ def test_home_sections_follow_role(make_client: MakeClient, test_engine: Engine)
     assert list(seen) == ["estimate_open", "new_sources", "estimate_done"]
     (row,) = seen["estimate_open"]["rows"]
     assert row["link"] == f"/qte-03?estimate={draft['id']}" and row["action"] == "확인하기"
-    assert "없음 2 · 추정 1" in row["detail"]
+    # 값의 없음 2건 + 비어 있는 필수 머리 칸 2건(받는 곳, 유효기간). 견적 목록과 같은 숫자다
+    assert "없음 4 · 추정 1" in row["detail"]
+    listed = next(e for e in admin.get("/qte/estimates").json()["items"] if e["id"] == draft["id"])
+    assert listed["missing_count"] == 4 and listed["estimated_count"] == 1
     assert seen["estimate_done"]["rows"][0]["link"] == f"/qte-03?estimate={done['id']}"
 
     production = role_client(make_client, test_engine, "prod1", "production")
@@ -143,6 +146,13 @@ def test_home_overdue_is_separate_and_no_row_appears_twice(
         far["estimate_no"],
     ]
     assert [i["overdue"] for i in board] == [True, False, False]
+    # 첫 화면의 표에는 위 묶음에 나온 건이 다시 나오지 않는다(한 건은 첫 화면에 한 번만)
+    home = admin.get("/flow/board", params={"scope": "home"}).json()
+    assert home["items"] == [] and home["shown_above"] == 3
+    assert admin.get("/flow/board").json()["shown_above"] == 0
+    # 묶음이 없는 역할(입고·출하 담당)의 첫 화면에서는 빼지 않는다
+    logistics = role_client(make_client, test_engine, "logi9", "logistics")
+    assert logistics.get("/flow/board", params={"scope": "home"}).json()["shown_above"] == 0
 
 
 def test_home_board_shows_each_role_its_own_steps(
@@ -152,7 +162,8 @@ def test_home_board_shows_each_role_its_own_steps(
     admin = admin_client(make_client, test_engine)
     _customer(test_engine)
     done = _confirmed(admin, "1000", "가상 거래처")
-    assert _work(admin, done["id"]).status_code == 201  # 단계 = 생산 시작 전
+    # 단계 = 생산 시작 전. 납기가 멀어 위 묶음(납기 지남·임박·진행 중)에는 없고 표에만 나온다
+    assert _work(admin, done["id"], due_date="2099-01-01").status_code == 201
 
     def home_board(login_id: str, role: str) -> dict[str, Any]:
         client = role_client(make_client, test_engine, login_id, role)

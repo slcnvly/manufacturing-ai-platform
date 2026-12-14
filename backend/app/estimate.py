@@ -322,6 +322,16 @@ def head_missing(kit: EstimateKit, row: Any) -> list[tuple[str, str]]:
     ]
 
 
+def shown_missing(kit: EstimateKit, row: Any) -> int:
+    """화면·목록·내려받기에 보이는 "없음" 건수. 어디서나 이 숫자 하나를 쓴다.
+
+    값의 없음(row.missing_count)에, 작성 중이면 비어 있는 확정 필수 머리 칸(받는 곳·유효기간 등)을
+    더한다. 확정한 견적은 머리 칸이 다 차 있으므로 값의 없음뿐이다.
+    """
+    head = len(head_missing(kit, row)) if row.status == "draft" else 0
+    return int(row.missing_count) + head
+
+
 def confirm_blockers(counts: Counts, missing_head: Sequence[tuple[str, str]] = ()) -> list[str]:
     blockers: list[str] = []
     if missing_head:
