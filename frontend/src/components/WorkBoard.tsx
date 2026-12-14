@@ -33,6 +33,8 @@ interface Board {
   kind: 'orders' | 'sites'
   states: { code: string; label: string; done: boolean }[]
   items: BoardItem[]
+  // 첫 화면: 위 묶음(납기 지남·납기 임박·진행 중)에 이미 보여서 이 표에서 뺀 건수
+  shown_above: number
 }
 type GroupBy = 'state' | 'due' | 'customer'
 
@@ -79,7 +81,8 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
   const columns: TableColumnsType<BoardItem> = [
     // 긴 번호도 한 줄로(줄바꿈하지 않는다)
     { title: `${unit}번호`, dataIndex: 'no', render: (value: string) => <span style={{ whiteSpace: 'nowrap' }}>{value}</span> },
-    { title: '건명', dataIndex: 'title' },
+    // 건명은 낱말 중간에서 줄을 바꾸지 않는다(칸이 좁으면 낱말 사이에서만 바뀐다)
+    { title: '건명', dataIndex: 'title', render: (value: string) => <span style={{ wordBreak: 'keep-all', overflowWrap: 'break-word' }}>{value}</span> },
     { title: '거래처', dataIndex: 'customer_name', width: 170 },
     {
       title: '납기',
@@ -134,7 +137,7 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
   return (
     <Card
       size="small"
-      title={`지금 처리할 것 ${active.length}건`}
+      title={`${data.shown_above > 0 ? '그 밖에 처리할 것' : '지금 처리할 것'} ${active.length}건`}
       aria-label="지금 처리할 것"
       extra={
         <Flex gap={8} align="center">
@@ -151,7 +154,16 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
         </Flex>
       }
     >
-      {active.length === 0 && <Typography.Paragraph type="secondary">지금 처리할 {unit}이(가) 없습니다.</Typography.Paragraph>}
+      {data.shown_above > 0 && (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }} data-testid="board-shown-above">
+          위 묶음(납기 지남·납기 임박·진행 중)에 나온 {data.shown_above}건은 여기에 다시 나오지 않습니다.
+        </Typography.Paragraph>
+      )}
+      {active.length === 0 && (
+        <Typography.Paragraph type="secondary">
+          {data.shown_above > 0 ? `그 밖에 처리할 ${unit}이(가) 없습니다.` : `지금 처리할 ${unit}이(가) 없습니다.`}
+        </Typography.Paragraph>
+      )}
       {shown.length > 0 && (
         <Collapse
           size="small"
