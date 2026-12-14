@@ -79,7 +79,10 @@ def test_qte03_weight_estimate_from_member_list(
     assert D(_cell(again, bolt, "quantity")["value"]) == 100
     transport = _cell(again, "transport:1", "price")
     assert (transport["state"], D(transport["value"])) == ("estimated", D(300000))
-    assert again["missing_count"] == 0
+    # 값의 없음은 0건이고, 비어 있는 필수 머리 칸 1건(유효기간)만 남는다
+    assert again["missing_count"] == 1
+    assert [h["key"] for h in again["head_missing"]] == ["validity"]
+    assert not any(item["state"] == "missing" for item in again["checklist"])
 
 
 def test_qte03_weight_general_rate_and_new_line(
