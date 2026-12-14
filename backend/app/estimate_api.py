@@ -44,10 +44,12 @@ from app.estimate import (
     ValueDraft,
     confirm_blockers,
     count_states,
+    freeze,
     head_missing,
     kit_for,
     shown_missing,
     summary_text,
+    thaw,
     won,
 )
 from app.estimate_recommend import Recommender
@@ -120,6 +122,16 @@ def _cells(values: list[EstimateValue]) -> Cells:
         Cell(v.section, v.line_key, v.line_sort, v.field, v.value, v.text_value, v.state)
         for v in values
     )
+
+
+def _computed(kit: EstimateKit, row: Estimate, values: list[EstimateValue]) -> Computed:
+    """이 견적의 금액. 확정한 견적은 확정할 때 저장한 값을 그대로 쓴다(다시 계산하지 않는다).
+
+    작성 중인 견적과, 금액을 저장하기 전에 확정한 옛 견적은 값으로 계산한다.
+    """
+    if row.status == "confirmed" and row.confirmed_amounts:
+        return thaw(row.confirmed_amounts)
+    return kit.compute(_cells(values))
 
 
 def _counts(values: list[EstimateValue]) -> Counts:
@@ -531,7 +543,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         confirmed_at=row.confirmed_at,
     )
     if detail:
-        computed = kit.compute(_cells(values))
+        computed = _computed(kit, row, values)
         out.sections = _sections(kit, values, computed)
         out.summary = [
             SummaryRowOut(key=s.key, label=s.label, amount=won(s.amount), strong=s.strong)
@@ -1247,6 +1259,8 @@ def confirm_estimate(
     row.confirmed_by = current.user.id
     row.confirmed_at = func.now()
     _refresh(db, kit, row, current.user.id)
+    # 확정한 금액을 고정한다: 지금 계산한 줄 금액·합계 표·합계를 저장하고 뒤에는 이 값만 보여 준다
+    row.confirmed_amounts = freeze(kit.compute(_cells(_values(db, row.id))))
     _audit(db, request, current, "estimate.confirmed", row)
     db.commit()
     db.refresh(row)
@@ -1367,7 +1381,7 @@ def download_document(
     kit = _kit(settings, current)
     row = _estimate(db, settings, estimate_id)
     values = _values(db, row.id)
-    computed = kit.compute(_cells(values))
+    computed = _computed(kit, row, values)
     counts = replace(_counts(values), missing=shown_missing(kit, row))
     book = Workbook()
     sheet = book.active
