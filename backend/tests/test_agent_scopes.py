@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app import permissions
 from app.agent_scopes import SCOPES
@@ -156,3 +156,30 @@ def test_agt03_delivery_risks_match_tool_and_shipping_screen(
         monkeypatch.setitem(permissions.PERMISSIONS, "agt_prc", {"AGT": "read", "PRC": "read"})
         partial = role_client(make_client, test_engine, "agtprc", "agt_prc")
         assert partial.get("/agt/delivery-risks").status_code == 403
+
+
+def test_shp05_example_lot_is_stable_when_ship_times_are_equal(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """출하 시각이 같으면 id가 큰 출하의 LOT를 예시로 쓴다 — 고를 때마다 같다 (SHP-05)."""
+    with override_settings(company=scenario_company()):
+        client = admin_client(make_client, test_engine)
+        seed_generated(test_engine)
+        with test_engine.begin() as connection:
+            connection.execute(text("DELETE FROM claims"))
+            # id가 작은 것부터 고쳐서 표에는 id가 작은 출하가 먼저 놓이게 한다
+            ids = connection.execute(
+                text("SELECT id FROM shipments WHERE shipped_at IS NOT NULL ORDER BY id")
+            ).scalars()
+            for shipment_id in list(ids):
+                connection.execute(
+                    text("UPDATE shipments SET shipped_at = '2026-01-01T00:00+00' WHERE id = :i"),
+                    {"i": shipment_id},
+                )
+        expected = scalar(
+            test_engine,
+            "SELECT product_lot_no FROM shipments WHERE shipped_at IS NOT NULL"
+            " ORDER BY id DESC LIMIT 1",
+        )
+        for _ in range(3):
+            assert expected in client.get("/agt/scopes/SHP-05").json()["examples"][0]
