@@ -10,9 +10,9 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
-from tests.helpers import execute
+from tests.helpers import CSRF, execute
 from tests.order_helpers import admin_client, role_client
-from tests.test_estimate import _create
+from tests.test_estimate import _cell, _create, _edit
 from tests.test_flow import _confirmed, _customer, _work
 
 MakeClient = Callable[[], TestClient]
@@ -183,3 +183,45 @@ def test_board_scope_rejects_unknown_value(make_client: MakeClient, test_engine:
     """실패 경로: scope에 모르는 값을 주면 422."""
     admin = admin_client(make_client, test_engine)
     assert admin.get("/flow/board", params={"scope": "mine"}).status_code == 422
+
+
+def test_home_estimate_rows_with_same_time_come_newest_id_first(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """시각이 같은 견적은 id가 큰 것부터 나온다 — 순서가 매번 같다 (QTE-03, PRC-01)."""
+    admin = admin_client(make_client, test_engine)
+    _customer(test_engine)
+    drafts = [_create(admin)["id"] for _ in range(3)]
+    finals = [_confirmed(admin, "1000", "가상 거래처")["id"]]
+    for price in ("2000", "3000"):
+        # 두 번째부터는 운송비가 앞 견적에서 채워져 있어 "0원 확인"이 필요 없다
+        made = _create(admin)
+        url = f"/qte/estimates/{made['id']}"
+        head = {"customer_name": "가상 거래처", "validity": "견적일로부터 30일"}
+        assert admin.patch(url, json=head, headers=CSRF).status_code == 200
+        cell = _cell(made, "item:1", "unit_price")
+        assert _edit(admin, made, cell, value=price).status_code == 200
+        assert admin.post(f"{url}/accept-estimated", headers=CSRF).status_code == 200
+        done = admin.post(f"{url}/confirm", headers=CSRF)
+        assert done.status_code == 200, done.text
+        finals.append(done.json()["id"])
+    # 가운데 것부터 고쳐서 표에 놓인 순서가 id 순서와 달라지게 한다
+    for estimate_id in (drafts[1], drafts[0], drafts[2], finals[1], finals[0], finals[2]):
+        execute(
+            test_engine,
+            "UPDATE estimates SET updated_at = '2026-01-01T00:00:00+00',"
+            " confirmed_at = CASE WHEN confirmed_at IS NULL THEN NULL"
+            " ELSE '2026-01-01T00:00:00+00'::timestamptz END WHERE id = :id",
+            id=estimate_id,
+        )
+
+    def links(ids: list[int]) -> list[str]:
+        return [f"/qte-03?estimate={i}" for i in sorted(ids, reverse=True)]
+
+    estimator = role_client(make_client, test_engine, "est1", "estimator")
+    seen = _sections(estimator)
+    assert [r["link"] for r in seen["estimate_open"]["rows"]] == links(drafts)
+    assert [r["link"] for r in seen["estimate_done"]["rows"]] == links(finals)
+    production = role_client(make_client, test_engine, "prod1", "production")
+    todo = _sections(production)["work_todo"]["rows"]
+    assert [r["key"] for r in todo] == [str(i) for i in sorted(finals, reverse=True)]
