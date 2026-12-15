@@ -165,6 +165,19 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat()
 
 
+def business_now(now: datetime | None = None) -> datetime:
+    """지금을 업무 시간대의 시각으로. 이 시각의 날짜(.date())가 화면의 "오늘"이다.
+
+    UTC 시각을 그대로 쓰면 업무 시간대의 새벽에는 날짜가 하루 전이 된다
+    (수주일, 클레임 접수일, 번호의 연도).
+    """
+    from zoneinfo import ZoneInfo
+
+    from app.trace import TIME_ZONE
+
+    return (now or datetime.now(UTC)).astimezone(ZoneInfo(TIME_ZONE))
+
+
 def ensure_baseline(api: Caller, db: Session) -> bool:
     """가상 표준 BOM·단가가 없으면 가상 기초데이터 양식을 올려 확정하고 산식을 채운다."""
     from app.config import get_settings
@@ -457,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         api.call("POST", "/auth/login", {"login_id": login_id, "password": password})
         seed_master()
         with Session(get_engine()) as db:
-            for line in run(api, db, args.count, datetime.now(UTC)):
+            for line in run(api, db, args.count, business_now()):
                 print(line)
     except FlowError as exc:
         print(f"오류: {exc}", file=sys.stderr)

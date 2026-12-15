@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from tests.companies.kyungdong.company_generators import FlowError, wait_for_job
+from tests.companies.kyungdong.company_generators import FlowError, business_now, wait_for_job
 from tests.companies.kyungdong.company_generators import run_quote_flow as run
 from tests.companies.kyungdong.scenario import scenario_company
 from tests.helpers import CSRF, audit_rows
@@ -86,6 +86,20 @@ def test_flow_stops_waiting_after_timeout() -> None:
     api = JobCaller(["running"])
     detail = wait_for_job(api, 1, timeout=3.0, poll=1.0, sleep=slept.append)
     assert detail["job_status"] == "running" and slept == [1.0, 1.0, 1.0]
+
+
+def test_flow_today_at_dawn_is_the_korean_day() -> None:
+    """생성기의 "오늘"은 한국 시간의 날짜다. 시계를 한국 시간 새벽 01:00(UTC로는 전날)에 고정한다.
+
+    실패하던 경우: UTC 시각을 그대로 써서 새벽에는 클레임 접수일·수주일이 하루 전, 1월 1일 새벽에는
+    번호의 연도가 작년이 됐다.
+    """
+    dawn = datetime(2026, 12, 31, 16, 0, tzinfo=UTC)  # 한국 시간 2027-01-01 01:00
+    now = business_now(dawn)
+    assert now == dawn  # 같은 순간이다(시간대만 다르다)
+    assert now.date().isoformat() == "2027-01-01" and f"{now:%y}" == "27"
+    assert dawn.date().isoformat() == "2026-12-31"  # UTC 날짜를 그대로 쓰면 틀린다는 뜻
+    assert business_now().utcoffset() == now.utcoffset()
 
 
 def generate(client: TestClient, engine: Engine, count_: int = 4) -> list[str]:
