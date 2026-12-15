@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 from simulator.company_modules import run as run_company
+from simulator.eto import business_today
 from simulator.flow_api import Api, Caller, FlowError
 
 DEFAULT_COUNT = 4
@@ -101,7 +102,8 @@ def main_with(values: Values, argv: list[str] | None = None) -> int:
     api: Any = Api(os.environ.get("FLOW_BASE_URL", "http://127.0.0.1:8000"))
     try:
         api.call("POST", "/auth/login", {"login_id": login_id, "password": password})
-        for line in run(api, values, date.today()):
+        # 기준일은 화면이 "오늘"로 보는 날(업무 시간대)이다. 컨테이너 시계(UTC)의 날짜가 아니다
+        for line in run(api, values, business_today()):
             print(line)
     except FlowError as exc:
         print(f"오류: {exc}", file=sys.stderr)
