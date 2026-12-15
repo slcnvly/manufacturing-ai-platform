@@ -19,6 +19,7 @@ import {
   Image,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Popover,
   Row,
@@ -565,6 +566,8 @@ export function EstimatePage() {
   const selectedId = params.get('estimate') ? Number(params.get('estimate')) : null
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const [bulk, setBulk] = useState<string | null>(null)
+  // 확정은 되돌릴 수 없어서, 단추를 누르면 확인 창을 먼저 띄운다
+  const [confirming, setConfirming] = useState(false)
   const kit = useQuery({ queryKey: ['qte', 'estimate-kit'], queryFn: () => apiFetch<Kit>('/qte/estimate-kit'), retry: false })
   const list = useQuery({
     queryKey: LIST_KEY,
@@ -758,6 +761,14 @@ export function EstimatePage() {
       {summaryRows('합계 표')}
     </Card>
   )
+  // 확정 확인 창에 보여 줄 것: 받는 곳, 유효기간(머리 칸 이름은 회사 견적 도구가 준다), 합계 줄
+  const headLabel = (key: HeadKey, fallback: string) => k.head.find((field) => field.key === key)?.label ?? fallback
+  const totalRow = e?.summary?.find((row) => row.key === 'total')
+  const confirmRows = [
+    { label: headLabel('customer_name', '받는 곳'), text: e?.customer_name || '-', strong: false },
+    { label: headLabel('validity', '유효기간'), text: e?.validity || '-', strong: false },
+    { label: totalRow?.label ?? '합계(부가세 별도)', text: `${money(totalRow?.amount ?? e?.total_amount)} 원`, strong: true },
+  ]
   // 한꺼번에 확인한 줄은 건수만 보여 준다(고친 기록이 묻히지 않게)
   const editRows = (edits.data?.items ?? []).filter((row) => row.action !== 'accept')
   const acceptCount = (edits.data?.items ?? []).filter((row) => row.action === 'accept').reduce((sum, row) => sum + row.count, 0)
@@ -876,6 +887,30 @@ export function EstimatePage() {
       {detail.isError && <Alert type="error" showIcon title={errorMessage(detail.error)} />}
       {e && (
         <>
+          <Modal
+            title="이 견적을 확정할까요?"
+            open={confirming && !locked}
+            okText="확정"
+            cancelText="취소"
+            confirmLoading={change.isPending}
+            onCancel={() => setConfirming(false)}
+            onOk={() => change.mutate({ path: '/confirm' }, { onSettled: () => setConfirming(false) })}
+            destroyOnHidden
+          >
+            <table style={{ width: '100%', borderCollapse: 'collapse' }} aria-label="확정할 내용">
+              <tbody>
+                {confirmRows.map((row) => (
+                  <tr key={row.label} style={{ fontWeight: row.strong ? 600 : 400 }}>
+                    <td style={{ padding: '3px 8px', whiteSpace: 'nowrap' }}>{row.label}</td>
+                    <td style={{ padding: '3px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} className="estimate-wrap">
+                      {row.text}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Alert type="warning" showIcon style={{ marginTop: 12 }} title="확정하면 금액이 고정되고 되돌릴 수 없습니다." />
+          </Modal>
           <Card size="small" className="estimate-no-print">
             <Steps
               size="small"
@@ -957,7 +992,7 @@ export function EstimatePage() {
                     추천값 모두 그대로 씀
                   </Button>
                   <Tooltip title={(e.blockers ?? []).join(' ')}>
-                    <Button type="primary" disabled={(e.blockers ?? []).length > 0} loading={change.isPending} onClick={() => change.mutate({ path: '/confirm' })}>
+                    <Button type="primary" disabled={(e.blockers ?? []).length > 0} loading={change.isPending} onClick={() => setConfirming(true)}>
                       확정
                     </Button>
                   </Tooltip>
