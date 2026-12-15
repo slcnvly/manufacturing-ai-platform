@@ -8,10 +8,11 @@ from datetime import date, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
+from simulator.orders import case_normal
 from tests.helpers import CSRF, execute
-from tests.order_helpers import admin_client, role_client
+from tests.order_helpers import admin_client, confirm, role_client, seed_master, upload_ok
 from tests.test_estimate import _cell, _create, _edit
 from tests.test_flow import _confirmed, _customer, _work
 
@@ -153,6 +154,78 @@ def test_home_overdue_is_separate_and_no_row_appears_twice(
     # 묶음이 없는 역할(입고·출하 담당)의 첫 화면에서는 빼지 않는다
     logistics = role_client(make_client, test_engine, "logi9", "logistics")
     assert logistics.get("/flow/board", params={"scope": "home"}).json()["shown_above"] == 0
+
+
+def test_home_overdue_includes_orders_without_work_order_and_is_same_for_roles(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-02, PRC-01: 작업지시를 만들기 전인 수주도 납기가 지났으면 "납기 지남"에 나온다.
+
+    실패하던 경우: 납기 지남 묶음이 작업지시가 있는 제작 건만 봐서, 작업지시도 없이 납기가 지난
+    수주(가장 급한 일)가 아래 표의 "작업지시 만들기 전"에만 있었다.
+    같은 시점·같은 자료라면 관리자·생산·조회의 납기 지남 건수와 주문이 같다.
+    """
+    seed_master(test_engine)
+    admin = admin_client(make_client, test_engine)
+    today = date.fromisoformat(admin.get("/flow/home").json()["today"])
+    assert confirm(admin, upload_ok(admin, case_normal())["id"]).status_code == 200
+    with test_engine.connect() as connection:
+        numbers = list(
+            connection.execute(text("SELECT DISTINCT order_no FROM sales_orders ORDER BY 1"))
+            .scalars()
+            .all()
+        )
+    assert len(numbers) >= 3
+    late, soon, far = numbers[0], numbers[1], numbers[2]
+    set_due = "UPDATE sales_orders SET due_date = :due WHERE order_no = :no"
+    execute(test_engine, "UPDATE sales_orders SET due_date = :due", due=today + timedelta(days=90))
+    execute(test_engine, set_due, due=today - timedelta(days=59), no=late)
+    execute(test_engine, set_due, due=today + timedelta(days=1), no=soon)
+    # 작업지시가 있는 건도 하나 둔다(납기 2일 지남, 시작 전)
+    _customer(test_engine)
+    done = _confirmed(admin, "1000", "가상 거래처")
+    made = _work(admin, done["id"], due_date=(today - timedelta(days=2)).isoformat())
+    assert made.status_code == 201, made.text
+
+    seen = _sections(admin)
+    overdue = seen["overdue"]["rows"]
+    # 납기가 이른 것부터: 작업지시 없는 수주(59일 지남) → 작업지시 있는 건(2일 지남)
+    assert [row["key"] for row in overdue] == [late, done["estimate_no"]]
+    assert seen["overdue"]["total"] == 2 and all(row["late"] for row in overdue)
+    assert "59일 지남" in overdue[0]["detail"] and "작업지시 없음" in overdue[0]["detail"]
+    assert (overdue[0]["action"], overdue[0]["link"]) == ("작업지시 만들기", "/prc-01")
+    assert [row["key"] for row in seen["due_soon"]["rows"]] == [soon]
+    assert "작업지시 없음" in seen["due_soon"]["rows"][0]["detail"]
+    # 납기가 먼 작업지시 전 수주는 묶음에 없고 아래 표에만 있다. 위에 나온 건은 표에서 빠진다
+    cards = ("overdue", "due_soon", "in_progress")
+    shown = {row["key"] for key in cards for row in seen[key]["rows"]}
+    assert far not in shown
+    board = admin.get("/flow/board", params={"scope": "home"}).json()
+    below = {item["no"] for item in board["items"]}
+    assert far in below and not below & {late, soon, done["estimate_no"]}
+    assert board["shown_above"] == 3
+
+    # 역할이 달라도 납기 지남의 건수와 주문은 같다(단추만 다르다)
+    production = _sections(role_client(make_client, test_engine, "prod7", "production"))
+    viewer = _sections(role_client(make_client, test_engine, "view7", "viewer"))
+    for other in (production, viewer):
+        assert other["overdue"]["total"] == seen["overdue"]["total"]
+        assert [row["key"] for row in other["overdue"]["rows"]] == [row["key"] for row in overdue]
+        assert [row["key"] for row in other["due_soon"]["rows"]] == [soon]
+    assert production["overdue"]["rows"][0]["action"] == "작업지시 만들기"
+    # 조회 역할은 만들 수 없으므로 "보기"로 수주를 연다
+    assert viewer["overdue"]["rows"][0]["action"] == "보기"
+    assert viewer["overdue"]["rows"][0]["link"].startswith("/hub-02?q=")
+    # 작업지시를 만들면(제작 건이 생기면) 그 건은 제작 건으로 한 번만 나온다
+    execute(
+        test_engine,
+        "UPDATE production_orders SET order_no = :no WHERE order_no = :old",
+        no=late,
+        old=done["estimate_no"],
+    )
+    again = _sections(admin)["overdue"]
+    assert [row["key"] for row in again["rows"]] == [late] and again["total"] == 1
+    assert "작업지시 없음" not in again["rows"][0]["detail"]
 
 
 def test_home_board_shows_each_role_its_own_steps(
