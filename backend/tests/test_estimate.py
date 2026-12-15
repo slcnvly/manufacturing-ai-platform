@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from app.config import get_settings
 from app.estimate import Cells, Computed, count_states, kit_for, summary_text, won
@@ -592,3 +592,59 @@ def test_qte03_confirmed_amounts_stay_when_rule_changes(
     clear = "UPDATE estimates SET confirmed_amounts = NULL WHERE id = :i"
     execute(test_engine, clear, i=done["id"])
     assert _amounts(client.get(url).json())["lines"]["item:1"] == 6000
+
+
+def test_qte03_draft_total_is_same_everywhere_after_rule_change(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-03: 작성 중인 견적은 계산 규칙이 바뀐 뒤에도 목록·상세·엑셀의 합계가 같다.
+
+    합계를 견적 행에 저장해 두는데, 그 값은 마지막으로 고친 때의 규칙으로 낸 것이다. 규칙이
+    바뀌면(여기서는 세 배) 목록은 옛 합계, 상세의 합계 표는 새 합계를 보여 주던 문제를 막는다.
+    확정한 견적은 확정할 때의 합계 그대로다(읽는 것만으로 저장된 값이 바뀌지도 않는다).
+    """
+    client = admin_client(make_client, test_engine)
+    done = _confirmed(client, "1000")
+    made = _create(client)
+    assert _edit(client, made, _cell(made, "item:1", "unit_price"), value="1000").status_code == 200
+    url = f"/qte/estimates/{made['id']}"
+
+    def listed(estimate_id: int) -> Decimal:
+        items = client.get("/qte/estimates").json()["items"]
+        return D(next(e for e in items if e["id"] == estimate_id)["total_amount"])
+
+    def summary_total(estimate: dict[str, Any]) -> Decimal:
+        return next(D(row["amount"]) for row in estimate["summary"] if row["key"] == "total")
+
+    before = client.get(url).json()
+    assert listed(made["id"]) == D(before["total_amount"]) == summary_total(before) == 2000
+
+    kit = kit_for(get_settings())
+    assert kit is not None
+    old_compute = kit.compute
+
+    def tripled(cells: Cells) -> Computed:
+        computed = old_compute(cells)
+        return Computed(
+            amounts={key: amount * 3 for key, amount in computed.amounts.items()},
+            summary=tuple(replace(row, amount=row.amount * 3) for row in computed.summary),
+            total=computed.total * 3,
+        )
+
+    changed = replace(kit, compute=tripled)
+    monkeypatch.setattr("app.estimate_api.kit_for", lambda settings: changed)
+
+    # 아무것도 고치지 않았는데도 목록 합계 = 상세 합계 = 합계 표 = 엑셀의 합계(새 규칙)
+    after = client.get(url).json()
+    assert summary_total(after) == 6000
+    assert D(after["total_amount"]) == 6000
+    assert listed(made["id"]) == 6000
+    sheet = _sheet_rows(client.get(f"{url}/document.xlsx").content)
+    assert any(6000 in row for row in sheet)
+    # 읽기만 했으므로 저장된 값은 그대로다(고칠 때 다시 저장된다)
+    stored = "SELECT total_amount FROM estimates WHERE id = :i"
+    with test_engine.connect() as connection:
+        assert connection.execute(text(stored), {"i": made["id"]}).scalar_one() == 2000
+    # 확정한 견적은 목록과 상세 모두 확정할 때의 합계 그대로다
+    assert listed(done["id"]) == 2000
+    assert D(client.get(f"/qte/estimates/{done['id']}").json()["total_amount"]) == 2000

@@ -508,7 +508,12 @@ def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed)
 
 
 def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> EstimateOut:
-    values = _values(db, row.id) if detail else []
+    # 작성 중인 견적의 합계는 저장해 둔 값이 아니라 지금 규칙으로 계산한 값을 쓴다. 저장한 값은
+    # 마지막으로 고친 때의 규칙으로 낸 것이라, 규칙이 바뀌면 목록과 상세의 합계가 달라진다.
+    # 확정한 견적은 확정할 때 저장한 합계 그대로다.
+    draft = row.status == "draft"
+    values = _values(db, row.id) if detail or draft else []
+    computed = _computed(kit, row, values) if detail or draft else None
     counts = (
         _counts(values)
         if detail
@@ -531,7 +536,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         delivery_place=row.delivery_place,
         status=row.status,
         is_final=row.is_final,
-        total_amount=row.total_amount,
+        total_amount=won(computed.total) if draft and computed else row.total_amount,
         estimated_count=row.estimated_count,
         missing_count=missing_shown,
         open_count=counts.open_total if detail else row.estimated_count + row.missing_count,
@@ -542,8 +547,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         updated_at=row.updated_at,
         confirmed_at=row.confirmed_at,
     )
-    if detail:
-        computed = _computed(kit, row, values)
+    if detail and computed is not None:
         out.sections = _sections(kit, values, computed)
         out.summary = [
             SummaryRowOut(key=s.key, label=s.label, amount=won(s.amount), strong=s.strong)
