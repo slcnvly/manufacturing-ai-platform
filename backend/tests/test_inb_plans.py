@@ -5,14 +5,14 @@
 """
 
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
 from app.models import InboundPlan
-from simulator.eto import generate_plans, load_plans
+from simulator.eto import business_today, generate_plans, load_plans
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, count, role_client
 from tests.test_eto_simulator import ANCHOR, make_data
@@ -151,6 +151,26 @@ def test_inb01_generator_makes_plans_around_the_anchor() -> None:
     scenario = importlib.import_module(f"app.companies.{scenario_company()}.eto_scenario").SCENARIO
     later = generate_plans(scenario, anchor=ANCHOR + timedelta(days=30))
     assert not {p.plan_no for p in later} & {p.plan_no for p in data.plans}
+
+
+def test_inb01_generator_anchor_is_the_business_day() -> None:
+    """가상 생성기의 기준일은 화면의 "오늘"(업무 시간대)이다. 지난 입고 예정은 1건뿐이다 (INB-01).
+
+    실패하던 경우: 한국 시각 새벽(UTC로는 전날)에 돌리면 기준일이 하루 전이 되어, 그날 "오늘"로
+    만든 예정 3건까지 화면에서 지난 예정(모두 4건)으로 보였다.
+    """
+    import importlib
+
+    from tests.test_eto_simulator import scenario_company
+
+    dawn = datetime(2026, 12, 14, 18, 50, tzinfo=UTC)  # 한국 시각 12월 15일 03:50
+    today = business_today(dawn)
+    assert today == date(2026, 12, 15)
+    assert business_today(datetime(2026, 12, 15, 5, 0, tzinfo=UTC)) == date(2026, 12, 15)
+    scenario = importlib.import_module(f"app.companies.{scenario_company()}.eto_scenario").SCENARIO
+    days = [p.expected_on for p in generate_plans(scenario, anchor=today)]
+    assert sum(day < today for day in days) == 1
+    assert days.count(today) == 3
 
 
 def test_inb01_load_plans_adds_once(test_engine: Engine) -> None:

@@ -176,9 +176,27 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await band.getByRole('button', { name: '추천값 모두 그대로 씀' }).click()
   await expect(estimated.first()).toContainText('추정·확인')
   // antd는 두 글자 단추에 빈칸을 넣는다("확 정"). 저장 중 표시 그림이 이름에 섞일 수 있어 글자로 찾는다
-  const confirm = page.locator('button').filter({ hasText: /^확\s?정$/ })
+  const confirm = band.locator('button').filter({ hasText: /^확\s?정$/ })
   await expect(confirm).toBeEnabled()
+  // 확정 단추는 바로 확정하지 않고 확인 창을 띄운다: 받는 곳, 유효기간, 합계, 되돌릴 수 없다는 말
   await confirm.click()
+  const ask = dialog(page)
+  await expect(ask).toContainText('이 견적을 확정할까요?')
+  const asked = ask.getByLabel('확정할 내용')
+  await expect(asked).toContainText(`받는 곳${await head.getByLabel('받는 곳').inputValue()}`)
+  await expect(asked).toContainText(`유효기간${await head.getByLabel('유효기간').inputValue()}`)
+  await expect(asked).toContainText(/합계\(부가세 별도\)[\d,]+ 원/)
+  await expect(ask).toContainText('확정하면 금액이 고정되고 되돌릴 수 없습니다')
+  await page.screenshot({ path: join(OUT, `${shot}-2b-confirm-dialog.png`), fullPage: true })
+  // 취소하면 그대로 작성 중이다(고칠 수 있고, 확정 단추가 그대로 있다)
+  await ask.getByRole('button', { name: '취소' }).click()
+  await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
+  await expect(page.locator('.ant-tag').filter({ hasText: '작성 중(자동 저장)' })).toBeVisible()
+  await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ })).toHaveCount(0)
+  await expect(head.getByLabel('납기')).toBeEditable()
+  await expect(confirm).toBeEnabled()
+  // 다시 눌러 창에서 확정을 누르면 확정된다
+  await confirmInDialog(page)
   await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ }).first()).toBeVisible()
   await expect(page.locator('.ant-steps').first()).toContainText('확정(최종)')
   // 확정한 뒤: 확인한 추정은 작은 "추천값" 표시만, 고친 기록은 무엇을 고쳤는지 보인다
@@ -191,6 +209,18 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await page.getByRole('button', { name: '새 판 만들기' }).click()
   await expect(toast(page, '판 2을 만들었습니다.')).toBeVisible()
   await expect(page.getByText(/ES-\d{6}-\d+ · 판 2/)).toBeVisible()
+}
+
+// 상태 띠의 확정 단추를 누르고, 뜨는 확인 창에서 확정을 누른다.
+// antd는 두 글자 단추에 빈칸을 넣는다("확 정"). 저장 중 표시 그림이 이름에 섞일 수 있어 글자로 찾는다
+export async function confirmInDialog(page: Page): Promise<void> {
+  const confirm = page.getByLabel('견적 상태').locator('button').filter({ hasText: /^확\s?정$/ })
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  const ask = dialog(page)
+  await expect(ask).toContainText('확정하면 금액이 고정되고 되돌릴 수 없습니다')
+  await ask.locator('button').filter({ hasText: /^확\s?정$/ }).click()
+  await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
 }
 
 // 확정에 필요한 머리 칸(받는 곳, 유효기간)을 채운다. 비어 있는 칸은 확인 목록에 빨강 "없음"으로 나와 있고,
@@ -250,9 +280,7 @@ export async function confirmEstimate(page: Page, sourceText: string, title: str
   }
   const band = page.getByLabel('견적 상태')
   await band.getByRole('button', { name: '추천값 모두 그대로 씀' }).click()
-  const confirm = page.locator('button').filter({ hasText: /^확\s?정$/ })
-  await expect(confirm).toBeEnabled()
-  await confirm.click()
+  await confirmInDialog(page)
   await expect(page.locator('.ant-tag').filter({ hasText: /^최종$/ }).first()).toBeVisible()
   const chain = page.getByLabel('이어진 서류')
   await expect(chain).toContainText('다음 할 일: 작업지시 만들기')
