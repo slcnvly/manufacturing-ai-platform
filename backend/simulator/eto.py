@@ -189,6 +189,19 @@ class EtoData:
 PLAN_DAY_OFFSETS = (-1, 0, 0, 0, 1, 2, 3)
 
 
+def business_today(now: datetime | None = None) -> date:
+    """화면이 "오늘"로 보는 날(업무 시간대의 날짜). 가상 자료의 기준일로 쓴다.
+
+    UTC 날짜를 쓰면 업무 시간대의 새벽에 돌렸을 때 기준일이 하루 전이 되어, "오늘" 예정이
+    화면에서는 모두 지난 예정으로 보인다.
+    """
+    from zoneinfo import ZoneInfo
+
+    from app.trace import TIME_ZONE
+
+    return (now or datetime.now(UTC)).astimezone(ZoneInfo(TIME_ZONE)).date()
+
+
 def generate_plans(scenario: Scenario, *, anchor: date, seed: int = SEED) -> list[GenPlan]:
     """기준일 앞뒤의 입고 예정. 같은 (scenario, anchor, seed)이면 같은 결과.
 
@@ -680,7 +693,7 @@ def main() -> int:
         module.SCENARIO,
         outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
         claim_types=tuple(profile.claim_types),
-        anchor=datetime.now(UTC).date(),
+        anchor=business_today(),
         count=args.count,
     )
     with Session(engine) as db, db.begin():
