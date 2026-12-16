@@ -4,6 +4,7 @@ import { DownloadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Flex, Progress, Spin, Table, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
+import dayjs from 'dayjs'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { TrainingData, TrainingExportRecord, TrainingKind } from '../api/types'
 import { HelpNote } from '../components/HelpNote'
@@ -42,7 +43,8 @@ export function TrainingDataPage() {
     mutationFn: async (kind: TrainingKind) => {
       const blob = await apiFetchBlob(`/hub/training-data/${encodeURIComponent(kind.key)}/export`)
       const version = (kind.last_export?.version_no ?? 0) + 1
-      const today = new Date().toISOString().slice(0, 10).replaceAll('-', '')
+      // 파일 이름의 날짜는 쓰는 사람의 오늘이다(toISOString은 UTC 날짜라 새벽에는 하루 전이 된다)
+      const today = dayjs().format('YYYYMMDD')
       saveFile(blob, `training_${kind.key}_v${version}_${today}.xlsx`)
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['hub', 'training-data'] }),

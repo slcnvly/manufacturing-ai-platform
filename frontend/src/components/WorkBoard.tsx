@@ -137,7 +137,9 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
   return (
     <Card
       size="small"
-      title={`${data.shown_above > 0 ? '그 밖에 처리할 것' : '지금 처리할 것'} ${active.length}건`}
+      // 수주 단위 회사의 첫 화면에서는 위에 할 일 묶음이 있으므로 이 표는 늘 "그 밖에 처리할 것"이다
+      // (위 묶음에서 뺀 건이 없는 역할, 예: 입고·출하 담당도 같은 제목)
+      title={`${data.shown_above > 0 || (scope === 'home' && data.kind === 'orders') ? '그 밖에 처리할 것' : '지금 처리할 것'} ${active.length}건`}
       aria-label="지금 처리할 것"
       extra={
         <Flex gap={8} align="center">
