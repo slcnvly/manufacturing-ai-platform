@@ -41,9 +41,7 @@ def upgrade() -> None:
         "quote_work_standards",
         sa.Column("pricing", sa.String(length=8), server_default="md", nullable=False),
     )
-    op.add_column(
-        "quote_work_standards", sa.Column("memo", sa.String(length=1000), nullable=True)
-    )
+    op.add_column("quote_work_standards", sa.Column("memo", sa.String(length=1000), nullable=True))
     op.create_check_constraint(
         op.f("ck_quote_work_standards_pricing"), "quote_work_standards", "pricing IN ('md', 'lot')"
     )
