@@ -63,15 +63,38 @@ def test_qte03_short_work_lot_and_blank_persons() -> None:
     """QTE-03: 금액만 적힌 줄은 lot(인원 1 × 일수 1 × 금액, 쓰는 기준), 보통 인원이 빈 줄은 1명."""
     data = _parsed(
         [
-            {"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 BENDING",
-             "memo": "lot 425,000원 (300,000~4,000,000원)"},
-            {"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 DESIGN",
-             "days": 3, "rate": 300_000, "memo": "가상: 일수 3~5일"},
-            {"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 WELDING",
-             "quote_persons": "가상 기술자 1, 보조 2", "days": 10, "rate": 450_000},
+            {
+                "family": "가상 탱크",
+                "size": "500L 미만",
+                "work_name": "가상 BENDING",
+                "memo": "lot 425,000원 (300,000~4,000,000원)",
+            },
+            {
+                "family": "가상 탱크",
+                "size": "500L 미만",
+                "work_name": "가상 DESIGN",
+                "days": 3,
+                "rate": 300_000,
+                "memo": "가상: 일수 3~5일",
+            },
+            {
+                "family": "가상 탱크",
+                "size": "500L 미만",
+                "work_name": "가상 WELDING",
+                "quote_persons": "가상 기술자 1, 보조 2",
+                "days": 10,
+                "rate": 450_000,
+            },
             # 비고에 lot 금액이 있어도 인원·일수를 적었으면 인원 × 일수다
-            {"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 LASER",
-             "persons": 1, "days": 2, "rate": 200_000, "memo": "lot 6,000,000원"},
+            {
+                "family": "가상 탱크",
+                "size": "500L 미만",
+                "work_name": "가상 LASER",
+                "persons": 1,
+                "days": 2,
+                "rate": 200_000,
+                "memo": "lot 6,000,000원",
+            },
         ]
     )
     rows = [r for r in data.sheets[SHORT_WORK]]
@@ -97,8 +120,11 @@ def test_qte03_short_parts_blank_price_is_an_answer() -> None:
     data = _parsed(
         [],
         [
-            {"name": "가상 베어링", "spec": "가상 BEARING #6002ZZ / 가상 ROLLER BEARING",
-             "memo": "가상: 규격마다 다름"},
+            {
+                "name": "가상 베어링",
+                "spec": "가상 BEARING #6002ZZ / 가상 ROLLER BEARING",
+                "memo": "가상: 규격마다 다름",
+            },
             {"name": "가상 오링", "spec": "가상 O-RING"},
             {"name": "가상 사이트 글라스(투시창)", "spec": "가상 SIGHT GLASS", "price": 300_000},
         ],
@@ -208,7 +234,9 @@ def _work_line(estimate: dict[str, Any], code: str) -> dict[str, dict[str, Any]]
 
 
 def test_qte03_standard_for_drawing_size_is_company_standard(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03: 도면의 설비 종류·크기 구간에 맞는 줄은 인원·일수·하루 단가가 "회사 기준"(확실)."""
     client = admin_client(make_client, test_engine)
@@ -228,7 +256,9 @@ def test_qte03_standard_for_drawing_size_is_company_standard(
 
 
 def test_qte03_standard_without_size_row_stays_estimated_with_reason(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03: 그 크기의 줄이 없어 "크기 모름" 줄을 쓰면 추정이고, 확인 목록에 이유가 보인다."""
     client = admin_client(make_client, test_engine)
@@ -250,7 +280,9 @@ def test_qte03_standard_without_size_row_stays_estimated_with_reason(
 
 
 def test_qte03_lot_work_is_estimated_one_by_one(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03: 금액만 적힌 작업(lot)은 인원 1 × 일수 1 × lot 금액이고, 비고가 이유인 추정이다."""
     client = admin_client(make_client, test_engine)
@@ -291,7 +323,9 @@ def _drop_purchase_rate(engine: Engine, estimate: dict[str, Any]) -> str:
 
 
 def test_qte03_part_price_fills_purchase_as_estimate_with_memo(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03: 구매품 줄 이름에 단가표의 글자가 들어 있으면 대표 단가(추정, 이유 = 비고)."""
     client = admin_client(make_client, test_engine)
@@ -326,7 +360,9 @@ def test_qte03_part_price_fills_purchase_as_estimate_with_memo(
 
 
 def test_qte03_part_without_price_stays_missing(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03: 단가표에서 단가가 빈 품목은 지난 견적이 있어도 없음(빨간 칸)으로 남는다."""
     client = admin_client(make_client, test_engine)
@@ -334,8 +370,12 @@ def test_qte03_part_without_price_stays_missing(
     name = _drop_purchase_rate(test_engine, make_estimate(client, "bom", bom["id"]))
     with Session(test_engine) as db:
         db.add(
-            QuotePartPrice(name="가상 단가 모름", match_texts=[name.split("·")[-1].strip()],
-                           memo="가상: 규격마다 다름", data_source="synthetic")
+            QuotePartPrice(
+                name="가상 단가 모름",
+                match_texts=[name.split("·")[-1].strip()],
+                memo="가상: 규격마다 다름",
+                data_source="synthetic",
+            )
         )
         db.commit()
     price = _purchase_line(make_estimate(client, "bom", bom["id"]))["unit_price"]
@@ -344,7 +384,9 @@ def test_qte03_part_without_price_stays_missing(
 
 
 def test_qte03_part_price_does_not_override_rate_or_unrelated_lines(
-    make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
+    make_client: MakeClient,
+    test_engine: Engine,
+    structured: None,  # noqa: F811
 ) -> None:
     """QTE-03 실패 경로: 단가 기준에 있는 품목은 그 단가(확실)가 먼저고, 안 맞는 글자는 안 쓴다."""
     client = admin_client(make_client, test_engine)
@@ -352,10 +394,19 @@ def test_qte03_part_price_does_not_override_rate_or_unrelated_lines(
     first = _purchase_line(make_estimate(client, "bom", bom["id"]))
     word = first["name"]["text_value"].split("·")[-1].strip()
     with Session(test_engine) as db:
-        db.add(QuotePartPrice(name="가상 구매품", match_texts=[word], unit_price=D(1),
-                              data_source="synthetic"))
-        db.add(QuotePartPrice(name="가상 무관", match_texts=["가상 맞지 않는 글자"],
-                              unit_price=D(2), data_source="synthetic"))
+        db.add(
+            QuotePartPrice(
+                name="가상 구매품", match_texts=[word], unit_price=D(1), data_source="synthetic"
+            )
+        )
+        db.add(
+            QuotePartPrice(
+                name="가상 무관",
+                match_texts=["가상 맞지 않는 글자"],
+                unit_price=D(2),
+                data_source="synthetic",
+            )
+        )
         db.commit()
     again = _purchase_line(make_estimate(client, "bom", bom["id"]))["unit_price"]
     before = first["unit_price"]
@@ -379,8 +430,10 @@ def test_qte03_virtual_company_table_seeds_and_is_idempotent(test_engine: Engine
     assert again[SHORT_WORK] == {"unchanged": 7} and again[SHORT_PARTS] == {"unchanged": 2}
     with test_engine.connect() as connection:
         lot = connection.execute(
-            text("SELECT persons, days, pricing, is_active FROM quote_work_standards "
-                 "WHERE work_type_name = '가상 BENDING & PRESSING'")
+            text(
+                "SELECT persons, days, pricing, is_active FROM quote_work_standards "
+                "WHERE work_type_name = '가상 BENDING & PRESSING'"
+            )
         ).one()
         blank = connection.execute(
             text("SELECT unit_price FROM quote_part_prices WHERE name = '가상 베어링'")

@@ -203,9 +203,7 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
     }
     assert rates[0]["target_name"] == "가상 WELDING (가상 반응기 · 500L 이상 2,000L 미만)"
     # ③ → 구매품 단가표(품목 이름, 규격 글자, 단가, 구매처, 비고)
-    parts = {
-        r["name"]: r for r in _all(test_engine, "SELECT * FROM quote_part_prices ORDER BY id")
-    }
+    parts = {r["name"]: r for r in _all(test_engine, "SELECT * FROM quote_part_prices ORDER BY id")}
     assert {name: r["unit_price"] for name, r in parts.items()} == {
         "가상 사이트 글라스": Decimal("180000"),
         "가상 제어반": Decimal("1500000"),

@@ -319,8 +319,8 @@ def _memo_note(standard: QuoteWorkStandard) -> str:
 def _size_reason(found: WorkMatch) -> str:
     """회사 기준표 줄이 이 도면 크기의 값이 아닐 때의 이유(확인 목록에 보인다)."""
     if found.size is None:
-        return "도면에서 용량을 읽지 못해 기준표의 \"크기 모름\" 줄을 썼습니다."
-    return f"기준표에 이 크기({found.size.normalize():f}L) 값이 없어 \"크기 모름\" 줄을 썼습니다."
+        return '도면에서 용량을 읽지 못해 기준표의 "크기 모름" 줄을 썼습니다.'
+    return f'기준표에 이 크기({found.size.normalize():f}L) 값이 없어 "크기 모름" 줄을 썼습니다.'
 
 
 def _reason(text: str) -> str:
@@ -409,7 +409,13 @@ def _lot_values(
     )
     out = [
         ValueDraft(
-            "fabrication", key, sort, name, value=Decimal(1), state="estimated", origin="standard",
+            "fabrication",
+            key,
+            sort,
+            name,
+            value=Decimal(1),
+            state="estimated",
+            origin="standard",
             reason=why,
         )
         for name in ("persons", "days")
@@ -420,7 +426,10 @@ def _lot_values(
         price.reason = "단가 기준에 이 작업의 lot 금액이 없습니다."
     else:
         price.value, price.state, price.origin, price.reason = (
-            rate.unit_price, "estimated", "standard", why,
+            rate.unit_price,
+            "estimated",
+            "standard",
+            why,
         )
     out.append(price)
     return out

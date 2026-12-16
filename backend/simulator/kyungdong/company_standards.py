@@ -43,33 +43,54 @@ LARGE = "2,000L 이상 10,000L 미만"
 UNKNOWN = "(크기 모름)"
 
 
+def _work(
+    size: str,
+    name: str,
+    persons: int | None = None,
+    days: int | None = None,
+    rate: int | None = None,
+    memo: str | None = None,
+) -> dict[str, Any]:
+    """② 한 줄(빈 값은 적지 않는다)."""
+    row: dict[str, Any] = {"family": FAMILY, "size": size, "work_name": name}
+    values = {"persons": persons, "days": days, "rate": rate, "memo": memo}
+    row.update({key: value for key, value in values.items() if value is not None})
+    return row
+
+
 def rows() -> dict[str, list[dict[str, Any]]]:
     """회사가 노란 칸을 채운 것처럼 만든 가상 ②·③ 줄."""
     work: list[dict[str, Any]] = [
-        {"family": FAMILY, "size": MIDDLE, "work_name": "가상 ASSEMBLING", "persons": 2, "days": 4,
-         "rate": 350_000, "memo": "가상 비고: 일수 3~6일"},
-        {"family": FAMILY, "size": LARGE, "work_name": "가상 ASSEMBLING", "persons": 2, "days": 6,
-         "rate": 380_000, "memo": "가상 비고: 일수 5~9일"},
-        {"family": FAMILY, "size": UNKNOWN, "work_name": "가상 ASSEMBLING", "persons": 2, "days": 5,
-         "rate": 350_000},
-        {"family": FAMILY, "size": MIDDLE, "work_name": "가상 WELDING", "persons": 3, "days": 8,
-         "rate": 450_000},
-        {"family": FAMILY, "size": LARGE, "work_name": "가상 WELDING", "persons": 3, "days": 12,
-         "rate": 480_000},
+        _work(MIDDLE, "가상 ASSEMBLING", 2, 4, 350_000, "가상 비고: 일수 3~6일"),
+        _work(LARGE, "가상 ASSEMBLING", 2, 6, 380_000, "가상 비고: 일수 5~9일"),
+        _work(UNKNOWN, "가상 ASSEMBLING", 2, 5, 350_000),
+        _work(MIDDLE, "가상 WELDING", 3, 8, 450_000),
+        _work(LARGE, "가상 WELDING", 3, 12, 480_000),
         # 크기 구간 줄이 없는 작업: 견적에서는 "기준표에 이 크기 값 없음"으로 추정
-        {"family": FAMILY, "size": UNKNOWN, "work_name": "가상 POLISHING", "persons": 1, "days": 3,
-         "rate": 250_000},
+        _work(UNKNOWN, "가상 POLISHING", 1, 3, 250_000),
         # 금액만 적힌 작업(lot): 인원·일수·단가가 비어 있고 비고에만 금액이 있다
-        {"family": FAMILY, "size": UNKNOWN, "work_name": "가상 BENDING & PRESSING",
-         "memo": "lot 400,000원 (가상 범위 200,000~900,000원)"},
+        _work(
+            UNKNOWN,
+            "가상 BENDING & PRESSING",
+            memo="lot 400,000원 (가상 범위 200,000~900,000원)",
+        ),
     ]
     parts: list[dict[str, Any]] = [
-        {"name": "가상 사이트 글라스(투시창)", "spec": "가상 SIGHT GLASS / 가상 LEVEL SIGHT GLASS",
-         "count": 3, "price": 300_000, "vendor": "가상상사",
-         "memo": "가상 비고: Ø100 기준. Ø150 380,000원"},
+        {
+            "name": "가상 사이트 글라스(투시창)",
+            "spec": "가상 SIGHT GLASS / 가상 LEVEL SIGHT GLASS",
+            "count": 3,
+            "price": 300_000,
+            "vendor": "가상상사",
+            "memo": "가상 비고: Ø100 기준. Ø150 380,000원",
+        },
         # 단가가 빈 품목: 견적에서 없음(빨간 칸)으로 남는다
-        {"name": "가상 베어링", "spec": "가상 BEARING #6002ZZ", "count": 2,
-         "memo": "가상 비고: 규격마다 단가가 다르다"},
+        {
+            "name": "가상 베어링",
+            "spec": "가상 BEARING #6002ZZ",
+            "count": 2,
+            "memo": "가상 비고: 규격마다 단가가 다르다",
+        },
     ]
     return {SHORT_WORK: work, SHORT_PARTS: parts}
 
