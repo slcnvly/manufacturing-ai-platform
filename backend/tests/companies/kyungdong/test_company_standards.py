@@ -34,7 +34,7 @@ from tests.companies.kyungdong.test_qte_bom import make_bom, ready_drawing
 from tests.companies.kyungdong.test_qte_cost_structure import setup_structured
 from tests.flow_helpers import lines_of, make_estimate
 from tests.helpers import create_user
-from tests.order_helpers import admin_client, override_settings
+from tests.order_helpers import admin_client
 
 MakeClient = Callable[[], TestClient]
 LIMITS = UploadLimits(50_000_000, 200, 5000)
@@ -310,12 +310,15 @@ def _purchase_line(estimate: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _drop_purchase_rate(engine: Engine, estimate: dict[str, Any]) -> str:
-    """구매품 줄의 이름(품명)과, 그 품목의 단가 기준을 지운 뒤의 견적을 위한 준비."""
+    """구매품 줄의 이름(품명). 그 품목의 단가 기준을 다른 코드로 옮겨 단가 기준에 없게 한다.
+
+    (지난 원가 계산 줄이 그 단가를 가리켜 지울 수는 없다.)
+    """
     name: str = _purchase_line(estimate)["name"]["text_value"]
     with engine.begin() as connection:
         connection.execute(
             text(
-                "DELETE FROM quote_rates WHERE target_code IN "
+                "UPDATE quote_rates SET target_code = 'GONE-' || target_code WHERE target_code IN "
                 "(SELECT item_code FROM items WHERE material_form LIKE '구매품%')"
             )
         )
@@ -444,9 +447,10 @@ def test_qte03_virtual_company_table_seeds_and_is_idempotent(test_engine: Engine
 def test_qte03_virtual_company_table_refuses_real_environment(test_engine: Engine) -> None:
     """QTE-03 실패 경로: 실제 데이터 환경에서는 가상 기준표를 넣지 않는다."""
     admin = _create_admin(test_engine)
-    with override_settings(data_kind="real"), Session(test_engine) as db:
+    real = get_settings().model_copy(update={"data_kind": "real"})
+    with Session(test_engine) as db:
         with pytest.raises(ValueError, match="synthetic"):
-            company_standards.seed(db, get_settings(), admin)
+            company_standards.seed(db, real, admin)
     with test_engine.connect() as connection:
         count = connection.execute(text("SELECT count(*) FROM quote_work_standards")).scalar_one()
     assert count == 0
