@@ -5,10 +5,14 @@
 
 값의 출처와 상태
 - 원재료·구매품의 수량(중량): 도면 BOM의 값 = 확실. BOM이 구하지 못했으면 없음.
-- 원재료·구매품 단가: 단가 기준에 있으면 확실, 없으면 지난 견적의 값으로 추천(추정),
-  그것도 없으면 없음.
-- 제작비의 인원·일수: 지난 견적(용량이 가까운 건)으로 추천, 없으면 작업량 기준의 제안값(추정).
-- 제작비의 하루 단가: 단가 기준의 임률이 있으면 확실, 없으면 추천 또는 없음.
+- 원재료·구매품 단가: 단가 기준에 있으면 확실. 없으면 구매품은 회사 구매품 단가표(이름·규격
+  글자가 맞는 줄)의 대표 단가(추정, 비고가 이유. 단가가 빈 품목은 없음), 그다음 지난 견적의 값으로
+  추천(추정), 그것도 없으면 없음.
+- 제작비의 인원·일수: 회사 작업량 기준표에서 이 도면의 설비 종류·크기 구간에 맞는 줄이 있으면
+  "회사 기준"(확실). 크기를 모르거나 그 크기의 줄이 없으면 지난 견적(용량이 가까운 건)으로 추천,
+  없으면 기준의 "크기 모름" 줄 값(추정, 이유에 "기준표에 이 크기 값 없음"). 금액만 정해진
+  작업(lot)은 인원 1 × 일수 1 × lot 금액(추정).
+- 제작비의 하루 단가: 단가 기준의 임률(기준 줄의 임률 코드)이 있으면 확실, 없으면 추천 또는 없음.
 - 제어반, 운반, 설치: 지난 견적으로 추천, 없으면 없음.
 - 일반관리비·기업이윤 비율: 지난 견적으로 추천, 없으면 회사 기본값(추정). 바탕과 끝자리 규칙은
   회사 기본값(추정)이고 사람이 고른다.
@@ -17,13 +21,15 @@
 추천 방법은 저장소 밖에서 실제 자료로 겨뤄 고른다(결과는 결정 기록). 값은 모두 DB와 설정에서 온다.
 """
 
+import re
+import unicodedata
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.companies.kyungdong.quote_structure import suggest_work, work_standards
+from app.companies.kyungdong.quote_structure import WorkMatch, match_work
 from app.company import OVERHEAD_BASES, OVERHEAD_ROUNDINGS, drawing_spec, profile_for
 from app.config import Settings
 from app.estimate import (
@@ -50,6 +56,8 @@ from app.models import (
     GeneratedBomLine,
     Item,
     ProductModel,
+    QuotePartPrice,
+    QuoteRate,
     QuoteWorkStandard,
 )
 from app.qte_bom import find_rate, is_purchase, price_per, unit_key
@@ -198,6 +206,44 @@ def _drawing_values(context: BuildContext, file_id: int) -> list[ValueDraft]:
     return out
 
 
+_NOT_WORD = re.compile(r"[^0-9A-Za-z가-힣]+")
+
+
+def _squash(text: str) -> str:
+    """견주기용 글자: 대문자, 글자·숫자만(빈칸·기호를 뺀다)."""
+    return _NOT_WORD.sub("", unicodedata.normalize("NFKC", text)).upper()
+
+
+def _part_price(parts: Sequence[QuotePartPrice], line_name: str) -> QuotePartPrice | None:
+    """구매품 줄 이름에 회사 단가표의 글자(품목 이름 조각·도면 규격 글자)가 들어 있는 줄.
+
+    여러 줄이 맞으면 가장 긴 글자로 맞은 줄(가장 구체적인 것). 두 글자 미만은 보지 않는다.
+    """
+    target = _squash(line_name)
+    best: tuple[int, QuotePartPrice] | None = None
+    for part in parts:
+        for text in (part.name, *part.match_texts):
+            squashed = _squash(text)
+            if len(squashed) < 2 or squashed not in target:
+                continue
+            if best is None or len(squashed) > best[0]:
+                best = (len(squashed), part)
+    return None if best is None else best[1]
+
+
+def _fill_part(price: ValueDraft, part: QuotePartPrice) -> None:
+    """회사 단가표의 대표 단가(추정). 단가가 빈 품목은 없음으로 남긴다. 비고가 이유다."""
+    memo = f" 비고: {part.memo}" if part.memo else ""
+    if part.unit_price is None:
+        price.state, price.origin = "missing", "none"
+        price.reason = f"회사 단가표에 '{part.name}'의 단가가 비어 있습니다.{memo}"[:300]
+        return
+    price.value, price.state, price.origin = part.unit_price, "estimated", "standard"
+    price.reason = (
+        f"회사 단가표 '{part.name}'의 대표 단가입니다. 규격에 따라 다를 수 있습니다.{memo}"
+    )[:300]
+
+
 def _item_values(context: BuildContext, bom: GeneratedBom) -> list[ValueDraft]:
     settings, db = context.settings, context.db
     rows = db.execute(
@@ -207,6 +253,13 @@ def _item_values(context: BuildContext, bom: GeneratedBom) -> list[ValueDraft]:
         .where(GeneratedBomLine.bom_id == bom.id)
         .order_by(GeneratedBomLine.line_no)
     ).all()
+    parts = list(
+        db.scalars(
+            select(QuotePartPrice).where(
+                QuotePartPrice.data_source == bom.data_source, QuotePartPrice.is_active
+            )
+        )
+    )
     out: list[ValueDraft] = []
     for line, template_line, item in rows:
         section = "purchase" if is_purchase(settings, item) else "material"
@@ -234,8 +287,15 @@ def _item_values(context: BuildContext, bom: GeneratedBom) -> list[ValueDraft]:
         usable = rate is not None and (
             per == "kg" or (per is not None and unit_key(per) == unit_key(template_line.unit))
         )
+        part = (
+            _part_price(parts, f"{template_line.part} {item.item_name}")
+            if section == "purchase" and not by_weight
+            else None
+        )
         if rate is not None and usable:
             price.value = rate.unit_price
+        elif part is not None:
+            _fill_part(price, part)
         else:
             fill(
                 price,
@@ -252,52 +312,81 @@ def _capacity(context: BuildContext, bom: GeneratedBom) -> Decimal | None:
     return Decimal(text) if text else None
 
 
+def _memo_note(standard: QuoteWorkStandard) -> str:
+    return f" 비고: {standard.memo}" if standard.memo else ""
+
+
+def _size_reason(found: WorkMatch) -> str:
+    """회사 기준표 줄이 이 도면 크기의 값이 아닐 때의 이유(확인 목록에 보인다)."""
+    if found.size is None:
+        return '도면에서 용량을 읽지 못해 기준표의 "크기 모름" 줄을 썼습니다.'
+    return f'기준표에 이 크기({found.size.normalize():f}L) 값이 없어 "크기 모름" 줄을 썼습니다.'
+
+
+def _reason(text: str) -> str:
+    return text[:300]
+
+
 def _work_values(
     context: BuildContext, bom: GeneratedBom, size: Decimal | None
 ) -> list[ValueDraft]:
+    """제작비 줄: 작업 종류마다 인원 × 일수 × 하루 단가.
+
+    회사 기준표(작업량 기준)를 먼저 쓴다 [가정: 결정 기록].
+    - 이 도면의 설비 종류·크기 구간에 맞는 줄(md): 인원·일수·하루 단가가 "회사 기준"(확실).
+    - 크기를 모르거나 그 크기의 줄이 없어 "크기 모름" 줄을 쓴 경우: 전처럼 지난 견적(용량이 가까운
+      건)으로 추천하고, 없으면 기준 줄의 값. 추정이고 이유에 "기준표에 이 크기 값 없음"을 적는다.
+    - lot 줄(금액만 정해진 작업): 인원 1 × 일수 1 × lot 금액. 회사가 대표값만 준 것이라 늘 추정이고
+      비고(값의 범위)를 이유로 보인다.
+    """
     settings, db = context.settings, context.db
-    standards: dict[str, QuoteWorkStandard] = {}
-    for standard in work_standards(db, bom.data_source, active_only=False):
-        standards.setdefault(standard.work_type_code, standard)
     out: list[ValueDraft] = []
-    for index, work in enumerate(suggest_work(db, settings, bom), start=1):
-        standard = standards[work.work_type_code]
-        key, sort = f"work:{work.work_type_code}"[:80], _SORT["fabrication"] + index
-        out.append(_text("fabrication", key, sort, "name", standard.work_type_name))
-        for name, proposed in (("persons", work.persons), ("days", work.days)):
+    for index, found in enumerate(match_work(db, settings, bom), start=1):
+        standard = found.standard
+        code = standard.work_type_code
+        key, sort = f"work:{code}"[:80], _SORT["fabrication"] + index
+        lot = standard.pricing == "lot"
+        label = standard.work_type_name + (" (lot)" if lot else "")
+        out.append(_text("fabrication", key, sort, "name", label))
+        labor = settings.qte_rate_type_labor
+        rate = find_rate(db, labor, standard.rate_code, bom.data_source, context.quote_date)
+        if lot:
+            out += _lot_values(key, sort, standard, rate)
+            continue
+        for name, proposed in (("persons", standard.persons), ("days", standard.days)):
             draft = ValueDraft(
                 "fabrication",
                 key,
                 sort,
                 name,
-                rec_key=f"work|{work.work_type_code}|{name}",
+                rec_key=f"work|{code}|{name}",
                 rec_feature=size,
             )
-            found = context.recommender.suggest(
+            if found.sized:
+                draft.value, draft.origin = proposed, "standard"
+                out.append(draft)
+                continue
+            why = _size_reason(found)
+            recommended = context.recommender.suggest(
                 [draft.rec_key or ""],
                 METHODS["제작 인원·일수"],
                 feature=size,
                 quantum=Decimal("0.5"),
             )
-            if found is None:
+            if recommended is None:
                 draft.value, draft.state, draft.origin = proposed, "estimated", "default"
-                draft.reason = "작업량 기준의 제안값입니다(지난 견적이 없습니다)."
+                draft.reason = _reason(f"{why} 그 줄의 값입니다(지난 견적이 없습니다).")
             else:
-                fill(draft, found)
+                fill(draft, recommended)
+                draft.reason = _reason(f"{why} {draft.reason or ''}".strip())
             out.append(draft)
-        rate = find_rate(
-            db,
-            settings.qte_rate_type_labor,
-            standard.rate_code,
-            bom.data_source,
-            context.quote_date,
-        )
         price = ValueDraft(
             "fabrication", key, sort, "day_rate", "money", rec_key=f"day_rate|{standard.rate_code}"
         )
         per = price_per(rate.price_unit) if rate is not None else None
-        if rate is not None and per == "md":
+        if rate is not None and per in ("md", "일"):
             price.value = rate.unit_price
+            price.origin = "standard" if found.sized else "read"
         elif rate is not None and per == "h":
             price.value = won(rate.unit_price * settings.qte_labor_hours_per_day)
         else:
@@ -307,6 +396,42 @@ def _work_values(
                 "단가 기준에 이 작업의 임률이 없고 지난 견적에도 없습니다.",
             )
         out.append(price)
+    return out
+
+
+def _lot_values(
+    key: str, sort: int, standard: QuoteWorkStandard, rate: QuoteRate | None
+) -> list[ValueDraft]:
+    """금액만 정해진 작업: 인원 1 × 일수 1 × lot 금액(모두 추정, 이유 = 회사 비고)."""
+    why = _reason(
+        "회사 기준표에 금액만 적힌 작업(lot)입니다. 이 견적에 맞는지 확인해 주세요."
+        + _memo_note(standard)
+    )
+    out = [
+        ValueDraft(
+            "fabrication",
+            key,
+            sort,
+            name,
+            value=Decimal(1),
+            state="estimated",
+            origin="standard",
+            reason=why,
+        )
+        for name in ("persons", "days")
+    ]
+    price = ValueDraft("fabrication", key, sort, "day_rate", "money")
+    if rate is None:
+        price.state, price.origin = "missing", "none"
+        price.reason = "단가 기준에 이 작업의 lot 금액이 없습니다."
+    else:
+        price.value, price.state, price.origin, price.reason = (
+            rate.unit_price,
+            "estimated",
+            "standard",
+            why,
+        )
+    out.append(price)
     return out
 
 

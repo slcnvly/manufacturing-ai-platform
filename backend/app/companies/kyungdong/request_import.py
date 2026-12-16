@@ -17,9 +17,13 @@
 - ① 견적과 도면 짝 → 견적 이력(위 ①과 같다. 견적 합계는 숨긴 칸에서 읽는다).
 - ② 제작 작업량 기준 → 작업량 기준(설비 종류 × 크기 구간 × 작업 종류).
   보통 값을 적은 줄은 쓰는 기준, 견적서 값만 있는 줄은 쓰지 않음 상태의 후보.
-  하루 단가는 단가 기준의 임률로 넣는다.
-- ③ 단가 없는 구매품·제어반 → 단가 기준의 자재 단가(원/개).
-  기준 연-월 칸이 없으므로 가장 최근 단가와 같으면 그대로 두고 다르면 오늘부터의 단가로 쌓는다.
+  하루 단가는 단가 기준의 임률(원/md)로 넣는다. 임률 코드는 줄마다 따로다(같은 작업도
+  설비 종류·크기 구간마다 단가가 다르다). 기준 연-월 칸이 없으므로 가장 최근 단가와 같으면
+  그대로 두고 다르면 오늘부터의 단가로 쌓는다.
+  비고에 "lot ○○원"만 있는 작업은 lot 줄(인원 1 × 일수 1 × lot 금액, 견적에서는 늘 추정)
+  [가정: 결정 기록].
+- ③ 단가 없는 구매품·제어반 → 구매품 단가표(품목 이름이 열쇠, 규격 글자·구매처·비고 함께).
+  단가를 비우고 비고만 적은 줄도 넣는다(견적에서 그 품목은 없음으로 남는다).
 ✎ 칸이 빈 줄(답 없음)은 아무것도 바꾸지 않는다. 답이 있는 칸만 덮어쓴다
 (빈 칸으로 기존 값을 지우지 않는다).
 미리보기는 같은 반영 코드를 savepoint 안에서 돌린 뒤 되돌려서 만든다
@@ -59,6 +63,7 @@ from app.models import (
     Item,
     QuoteHistory,
     QuoteOptionPrice,
+    QuotePartPrice,
     QuoteRate,
     QuoteWorkStandard,
 )
@@ -489,9 +494,24 @@ def _set_rate(
     changes[label] = {"before": before, "after": _show(price)}
 
 
+def standard_rate_code(values: dict[str, Any]) -> str:
+    """작업량 기준 한 줄의 임률 대상 코드. 같은 작업이라도 설비 종류·크기 구간마다 하루 단가가 달라
+    줄마다 따로 둔다(작업 코드 + 설비 종류·크기 구간·방식의 해시)."""
+    key = "|".join(
+        str(values.get(name) or "")
+        for name in ("work_code", "family", "size_min", "size_max", "pricing")
+    )
+    return f"{values['work_code']}-{hashlib.sha256(key.encode()).hexdigest()[:8].upper()}"
+
+
 def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
-    """설비 종류 × 크기 구간 × 작업 종류 한 줄 → 작업량 기준 한 줄(하루 단가는 임률로)."""
+    """설비 종류 × 크기 구간 × 작업 종류 한 줄 → 작업량 기준 한 줄(하루 단가는 그 줄의 임률로).
+
+    lot 줄(금액만 정해진 작업)은 인원 1 × 일수 1 × lot 금액으로 넣는다(견적에서는 늘 추정).
+    """
     code = values["work_code"]
+    pricing = values.get("pricing") or "md"
+    rate_code = standard_rate_code(values)
     size_min, size_max = _decimal(values["size_min"]), _decimal(values["size_max"])
     query = select(QuoteWorkStandard).where(
         QuoteWorkStandard.data_source == ctx.data_source,
@@ -512,17 +532,23 @@ def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
         _set_rate(
             ctx,
             ctx.settings.qte_rate_type_labor,
-            code,
-            values["work_name"],
+            rate_code,
+            f"{values['work_name']} ({values['family']} · {values['size'] or '크기 모름'})"[:200],
             Decimal(values["rate"]),
-            "원/일",
-            None,
+            # 하루 단가는 원/md(1인 1일)로 둔다. 견적·원가 계산이 md와 h만 읽는다
+            "원/lot" if pricing == "lot" else "원/md",
+            values.get("memo"),
             changes,
-            "하루 단가",
+            "lot 금액" if pricing == "lot" else "하루 단가",
         )
     else:
         warnings.append(
             "하루 단가가 없습니다. 이 작업의 제작비는 단가를 넣기 전에는 계산되지 않습니다."
+        )
+    if pricing == "lot":
+        warnings.append(
+            "금액만 적힌 작업(lot)입니다. "
+            "견적에서는 인원 1 × 일수 1 × lot 금액의 추정으로 보입니다."
         )
     if not values["confirmed"]:
         warnings.append(
@@ -540,7 +566,9 @@ def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
                 size_max=size_max,
                 persons=persons,
                 days=days,
-                rate_code=code,
+                rate_code=rate_code,
+                pricing=pricing,
+                memo=values.get("memo"),
                 is_active=values["confirmed"],
                 data_source=ctx.data_source,
                 created_by=ctx.actor_id,
@@ -551,6 +579,10 @@ def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
     before = dict(changes)
     _set(row, "persons", persons, "인원", changes)
     _set(row, "days", days, "일수", changes)
+    _set(row, "pricing", pricing, "방식", changes)
+    _set(row, "rate_code", rate_code, "임률 코드", changes)
+    if values.get("memo") is not None:
+        _set(row, "memo", values["memo"], "비고", changes)
     # 보통 값을 받은 줄은 쓰는 기준으로 올린다. 이미 쓰고 있는 기준을 후보로 내리지는 않는다
     if values["confirmed"]:
         _set(row, "is_active", True, "사용", changes)
@@ -562,54 +594,50 @@ def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
 
 
 def _apply_short_parts(ctx: Context, values: dict[str, Any]) -> Outcome:
-    """단가가 없던 구매품·제어반 한 줄 → 단가 기준의 자재 단가(원/개)."""
+    """단가가 없던 구매품·제어반 한 줄 → 구매품 단가표 한 줄(품목 이름이 열쇠).
+
+    견적은 도면 BOM의 구매품 줄 이름에 이 줄의 글자(품목 이름 조각·규격 글자)가 들어 있으면
+    대표 단가를 추정으로 채우고 비고를 이유로 보인다. 단가가 빈 줄은 그 품목을 없음으로 남긴다.
+    """
     name = values["name"]
-    codes = ctx.db.scalars(
-        select(Item.item_code)
-        .where(
-            or_(Item.item_code == name, Item.item_name == name),
-            Item.data_source == ctx.data_source,
-        )
-        .limit(2)
-    ).all()
+    price = _decimal(values["price"])
+    texts = list(values.get("match_texts") or [])
     warnings = []
-    if len(codes) == 1:
-        target_code = codes[0]
-    else:
-        target_code = name
-        warnings.append(
-            "품목 코드나 품목 이름과 같지 않아 적힌 이름 그대로 넣습니다. "
-            "품목에 이어 주기 전에는 원가 계산에 쓰이지 않습니다."
+    if price is None:
+        warnings.append("단가가 비어 있습니다. 견적에서 이 품목은 없음(빨간 칸)으로 남습니다.")
+    row = ctx.db.scalars(
+        select(QuotePartPrice)
+        .where(QuotePartPrice.name == name, QuotePartPrice.data_source == ctx.data_source)
+        .with_for_update()
+    ).first()
+    if row is None:
+        ctx.db.add(
+            QuotePartPrice(
+                name=name,
+                match_texts=texts,
+                unit_price=price,
+                price_unit="원/개",
+                vendor=values.get("vendor"),
+                memo=values.get("memo"),
+                data_source=ctx.data_source,
+                source_batch_id=ctx.batch_id,
+            )
         )
-    notes = [
-        f"{label}: {values[key]}"
-        for key, label in (("spec", "규격"), ("vendor", "구매처"), ("memo", "비고"))
-        if values.get(key)
-    ]
-    changes: Changes = {}
-    existed = ctx.db.scalar(
-        select(QuoteRate.id)
-        .where(
-            QuoteRate.rate_type == ctx.settings.qte_rate_type_material,
-            QuoteRate.target_code == target_code,
-            QuoteRate.data_source == ctx.data_source,
-        )
-        .limit(1)
-    )
-    _set_rate(
-        ctx,
-        ctx.settings.qte_rate_type_material,
-        target_code,
-        name,
-        Decimal(values["price"]),
-        "원/개",
-        "; ".join(notes)[:1000] or None,
-        changes,
-        "단가",
-    )
-    ctx.db.flush()
-    if existed is None:
+        ctx.db.flush()
         return _result(True, {}, warnings)
+    changes: Changes = {}
+    # 빈 칸으로 있던 단가를 지우지 않는다(답이 있는 칸만 덮어쓴다)
+    if price is not None:
+        _set(row, "unit_price", price, "단가", changes)
+    if texts:
+        _set(row, "match_texts", texts, "규격 글자", changes)
+    for key, label in (("vendor", "구매처"), ("memo", "비고")):
+        if values.get(key) is not None:
+            _set(row, key, values[key], label, changes)
+    if changes:
+        row.source_batch_id = ctx.batch_id
+        _touch(ctx, row)
+    ctx.db.flush()
     return _result(False, changes, warnings)
 
 

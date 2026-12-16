@@ -731,12 +731,26 @@ def _parse_short_work(row: RequestRow, sheet: Sheet) -> None:
     persons = _cell(row, sheet, "persons", lambda v: number(v, maximum=Decimal(1000)))
     days = _cell(row, sheet, "days", lambda v: number(v, maximum=Decimal(10000)))
     rate = _cell(row, sheet, "rate", number)
+    memo = _cell(row, sheet, "memo", lambda v: text_of(v, 1000))
+    if persons is not None and days is None:
+        row.error(_header(sheet, "days"), "보통 인원을 적었으면 보통 일수도 적어 주세요.")
+    # 보통 일수만 적고 인원을 비운 줄은 견적서의 인원, 그것도 없으면 1명으로 본다
+    # (견적서 값에서 인원이 없는 작업을 1명으로 보는 것과 같다 [가정: 결정 기록])
+    if days is not None and persons is None:
+        persons = quote_persons or Decimal(1)
+        message = f"보통 인원이 비어 있어 {persons.normalize():f}명으로 봅니다."
+        row.warn(_header(sheet, "persons"), message)
     usual = persons is not None and days is not None
-    if (persons is None) != (days is None):
-        row.error(_header(sheet, "persons"), "보통 인원과 보통 일수를 둘 다 적어 주세요.")
     # 보통 값을 적었으면 그 값, 아니면 견적서 값. 견적서에 인원이 없는 작업은 1명으로 본다
     final_days = days if usual else quote_days
     final_persons = persons if usual else (quote_persons or (Decimal(1) if quote_days else None))
+    final_rate = rate if rate is not None else quote_rate
+    pricing = "md"
+    # 인원·일수·단가가 모두 비어 있고 비고에 "lot ○○원"만 있는 작업: 금액만 정해진 작업(lot)
+    lot = lot_amount(memo)
+    if final_days is None and final_persons is None and final_rate is None and lot is not None:
+        pricing, final_rate, usual = "lot", lot, True
+        final_persons = final_days = Decimal(1)
     answered = final_days is not None and final_persons is not None
     if answered and (family is None or name is None):
         row.error(_header(sheet, "work_name"), "설비 종류 또는 작업 종류가 비어 있습니다.")
@@ -749,27 +763,73 @@ def _parse_short_work(row: RequestRow, sheet: Sheet) -> None:
         "work_code": work_code(name) if name else None,
         "persons": num_text(final_persons),
         "days": num_text(final_days),
-        "rate": num_text(rate if rate is not None else quote_rate),
-        # 보통 값을 적어 준 줄만 바로 쓰는 기준이 된다. 견적서 값만 있는 줄은 후보(쓰지 않음)다
+        "rate": num_text(final_rate),
+        "pricing": pricing,
+        # 보통 값을 적어 준 줄(과 lot 금액을 적어 준 줄)만 바로 쓰는 기준이 된다.
+        # 견적서 값만 있는 줄은 후보(쓰지 않음)다
         "confirmed": usual,
-        "memo": _cell(row, sheet, "memo", lambda v: text_of(v, 1000)),
+        "memo": memo,
         "answered": answered,
     }
+
+
+_LOT = re.compile(r"(?i)(?<![A-Za-z])lot\s*([\d,]+(?:\.\d+)?)\s*원")
+
+
+def lot_amount(memo: str | None) -> Decimal | None:
+    """비고의 "lot 425,000원 (300,000~4,000,000원)"에서 대표 금액(첫 번째 lot 금액). 없으면 없음."""
+    found = _LOT.search(memo or "")
+    if found is None:
+        return None
+    try:
+        amount = Decimal(found[1].replace(",", ""))
+    except InvalidOperation:
+        return None
+    return amount if 0 < amount <= MAX_AMOUNT else None
 
 
 def _parse_short_parts(row: RequestRow, sheet: Sheet) -> None:
     name = _cell(row, sheet, "name", lambda v: text_of(v, 100))
     price = _cell(row, sheet, "price", number)
-    if price is not None and name is None:
+    vendor = _cell(row, sheet, "vendor", lambda v: text_of(v, 200))
+    memo = _cell(row, sheet, "memo", lambda v: text_of(v, 1000))
+    spec = _cell(row, sheet, "spec", text_of)
+    # 단가를 비우고 비고·구매처만 적은 줄도 답이다(회사도 대표 단가를 모르는 품목).
+    # 견적에서 그 품목은 없음(빨간 칸)으로 남긴다
+    answered = price is not None or memo is not None or vendor is not None
+    if answered and name is None:
         row.error(_header(sheet, "name"), "품목 이름이 비어 있습니다.")
+    if answered and price is None:
+        message = "단가가 비어 있습니다. 견적에서 이 품목은 없음으로 남습니다."
+        row.warn(_header(sheet, "price"), message)
     row.values = {
         "name": name,
-        "spec": _cell(row, sheet, "spec", text_of),
+        "spec": spec,
+        "match_texts": match_texts(name, spec),
         "price": num_text(price),
-        "vendor": _cell(row, sheet, "vendor", lambda v: text_of(v, 200)),
-        "memo": _cell(row, sheet, "memo", lambda v: text_of(v, 500)),
-        "answered": price is not None,
+        "vendor": vendor,
+        "memo": memo,
+        "answered": answered,
     }
+
+
+_NAME_PARTS = re.compile(r"[·()（）]")
+_SPEC_PARTS = re.compile(r"\s+/\s+|\n")
+
+
+def match_texts(name: str | None, spec: str | None) -> list[str]:
+    """견적의 구매품 줄 이름과 견줄 글자: 품목 이름을 ·와 괄호로 나눈 것 + 규격 글자를 " / "로
+    나눈 것.
+
+    같은 글자는 한 번만, 앞뒤 빈칸은 뺀다. 한 글자는 너무 넓게 맞아서 뺀다.
+    """
+    pieces = [*_NAME_PARTS.split(name or ""), *_SPEC_PARTS.split(spec or "")]
+    out: list[str] = []
+    for piece in pieces:
+        text = _SPACES.sub(" ", piece).strip()
+        if len(text) >= 2 and text not in out:
+            out.append(text[:200])
+    return out[:30]
 
 
 _PARSERS = {

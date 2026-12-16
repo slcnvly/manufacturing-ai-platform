@@ -110,7 +110,7 @@ def test_short_bad_cells_become_row_errors() -> None:
         for name, sheet_rows in data.sheets.items()
     }
     assert errors[SHORT_PAIRS] == ["예 또는 아니요로 적어 주세요."]
-    assert "보통 인원과 보통 일수를 둘 다" in errors[SHORT_WORK][0]
+    assert "보통 일수도 적어 주세요" in errors[SHORT_WORK][0]
     assert "크기 구간은" in errors[SHORT_WORK][1] and "같은 줄입니다" in errors[SHORT_WORK][2]
     assert errors[SHORT_PARTS] == ["숫자로 적어 주세요."]
 
@@ -188,22 +188,32 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
         ("가상 WELDING", None, Decimal(500), Decimal(2), Decimal("2.5"), True),
     ]
     assert all(s["product_family"] == "가상 반응기" for s in standards)
-    assert all(s["rate_code"] == s["work_type_code"] for s in standards)
+    # 임률 코드는 줄마다 따로다(같은 작업도 크기 구간마다 하루 단가가 다를 수 있다)
+    assert all(s["rate_code"].startswith(s["work_type_code"] + "-") for s in standards)
+    assert len({s["rate_code"] for s in standards}) == 4
 
     rates = _all(test_engine, "SELECT * FROM quote_rates ORDER BY id")
-    labor = {r["target_name"]: r for r in rates if r["price_unit"] == "원/일"}
-    assert {name: r["unit_price"] for name, r in labor.items()} == {
-        "가상 WELDING": Decimal("480000"),
-        "가상 ASSEMBLING": Decimal("400000"),
-        "가상 DESIGN": Decimal("300000"),
+    # 하루 단가는 원/md(1인 1일)로 넣는다. 단가가 없는 줄(크기 500L 미만 WELDING)은 임률이 없다
+    assert {r["price_unit"] for r in rates} == {"원/md"}
+    labor = {r["target_code"]: r["unit_price"] for r in rates}
+    assert labor == {
+        standards[0]["rate_code"]: Decimal("480000"),
+        standards[1]["rate_code"]: Decimal("400000"),
+        standards[2]["rate_code"]: Decimal("300000"),
     }
-    assert labor["가상 WELDING"]["target_code"] == standards[0]["rate_code"]
-    parts = {r["target_name"]: r for r in rates if r["price_unit"] == "원/개"}
+    assert rates[0]["target_name"] == "가상 WELDING (가상 반응기 · 500L 이상 2,000L 미만)"
+    # ③ → 구매품 단가표(품목 이름, 규격 글자, 단가, 구매처, 비고)
+    parts = {r["name"]: r for r in _all(test_engine, "SELECT * FROM quote_part_prices ORDER BY id")}
     assert {name: r["unit_price"] for name, r in parts.items()} == {
         "가상 사이트 글라스": Decimal("180000"),
         "가상 제어반": Decimal("1500000"),
     }
-    assert "구매처: 가상 상사" in parts["가상 사이트 글라스"]["remarks"]
+    assert parts["가상 사이트 글라스"]["vendor"] == "가상 상사"
+    assert parts["가상 사이트 글라스"]["match_texts"] == [
+        "가상 사이트 글라스",
+        "가상 SIGHT GLASS Ø150",
+    ]
+    assert parts["가상 제어반"]["memo"] == "가상: 인버터 1대 기준"
     assert not audit_holds_number(test_engine, "1500000")
 
     # 작업량 기준 화면과 견적 이력 화면에 바로 보인다
@@ -222,7 +232,7 @@ def test_short_resaved_file_does_not_duplicate(
     assert _confirm(client, first["id"], SHORT_SHEET_ORDER).status_code == 200
     counts = {
         table: _all(test_engine, f"SELECT count(*) AS n FROM {table}")[0]["n"]
-        for table in ("quote_history", "quote_history_drawings", "quote_rates")
+        for table in ("quote_history", "quote_history_drawings", "quote_rates", "quote_part_prices")
     }
     standards = _all(test_engine, "SELECT count(*) AS n FROM quote_work_standards")[0]["n"]
     assert _upload(client, content).status_code == 409  # 바이트까지 같은 파일은 올릴 수 없다
@@ -254,14 +264,21 @@ def test_short_second_upload_updates_values(make_client: MakeClient, test_engine
     assert (sheets[SHORT_WORK]["update_rows"], sheets[SHORT_WORK]["insert_rows"]) == (2, 0)
     assert sheets[SHORT_PARTS]["update_rows"] == 1
     assert _confirm(client, second["id"], SHORT_SHEET_ORDER).status_code == 200
-    standards = _all(test_engine, "SELECT days, is_active FROM quote_work_standards ORDER BY id")
-    assert len(standards) == 4 and standards[1] == {"days": Decimal(6), "is_active": True}
+    standards = _all(
+        test_engine, "SELECT days, is_active, rate_code FROM quote_work_standards ORDER BY id"
+    )
+    assert len(standards) == 4
+    assert (standards[1]["days"], standards[1]["is_active"]) == (Decimal(6), True)
     prices = {
-        r["target_name"]: r["unit_price"]
-        for r in _all(test_engine, "SELECT target_name, unit_price FROM quote_rates")
+        r["target_code"]: r["unit_price"]
+        for r in _all(test_engine, "SELECT target_code, unit_price FROM quote_rates")
     }
-    assert prices["가상 WELDING"] == Decimal("500000")
-    assert prices["가상 사이트 글라스"] == Decimal("200000") and len(prices) == 5
+    assert prices[standards[0]["rate_code"]] == Decimal("500000") and len(prices) == 3
+    parts = {
+        r["name"]: r["unit_price"]
+        for r in _all(test_engine, "SELECT name, unit_price FROM quote_part_prices")
+    }
+    assert parts["가상 사이트 글라스"] == Decimal("200000") and len(parts) == 2
 
 
 def test_short_and_full_tables_are_both_accepted(

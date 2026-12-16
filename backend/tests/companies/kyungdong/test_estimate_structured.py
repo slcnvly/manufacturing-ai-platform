@@ -86,10 +86,11 @@ def test_qte03_structured_estimate_from_bom(
     assert summary["control"] == 0 and summary["transport"] == 0
     assert _cell(made, "control:1", "price")["state"] == "missing"
     assert _cell(made, "transport:2", "price")["state"] == "missing"
-    # 제작 인원·일수는 작업량 기준의 제안값(추정), 비율과 규칙은 회사 기본값(추정)
+    # 제작 인원·일수는 도면의 설비 종류·크기에 맞는 작업량 기준 줄의 값(회사 기준, 확실),
+    # 비율과 규칙은 회사 기본값(추정)
     work = _lines(made, "fabrication")[0]
     persons = next(c for c in work["cells"] if c["field"] == "persons")
-    assert (persons["state"], persons["origin"]) == ("estimated", "default")
+    assert (persons["state"], persons["origin"]) == ("sure", "standard")
     assert _cell(made, "admin", "percent")["origin"] == "default"
     assert _cell(made, "rule", "rounding")["state"] == "estimated"
     # 없음 5건 = 값 3건(제어반, 운반, 설치) + 비어 있는 필수 머리 칸 2건(받는 곳, 유효기간)
@@ -194,7 +195,9 @@ def test_qte03_structured_confirmed_values_are_recommended(
     # "0이 맞음"으로 확인한 설치도 지난 값(0)으로 추천된다
     assert _cell(second, "transport:2", "price")["state"] == "estimated"
     assert D(_cell(second, "admin", "percent")["value"]) == 8
-    assert D(_cell(second, work_key, "persons")["value"]) == 4
+    # 제작 인원은 지난 견적에서 고친 값(4)보다 회사 작업량 기준표(크기에 맞는 줄)가 먼저다
+    persons = _cell(second, work_key, "persons")
+    assert (persons["origin"], D(persons["value"])) == ("standard", D(1))
     # 값의 없음은 0건이고, 새 견적이라 필수 머리 칸 2건(받는 곳, 유효기간)만 비어 있다
     assert second["missing_count"] == 2
     assert not any(item["state"] == "missing" for item in second["checklist"])
