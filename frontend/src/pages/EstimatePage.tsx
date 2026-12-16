@@ -1,6 +1,6 @@
 // 견적 작성 화면 (QTE-03): 추정값으로 견적이 끝까지 나오고, 사람이 확인·수정한 뒤 확정한다.
 // - 묶음·칸·말은 서버의 회사 견적 도구(/qte/estimate-kit)가 준다. 이 화면에는 회사별 값이 없다.
-// - 값의 상태: 확실(표시 없음) / 추정(노랑 + "추정") / 없음(빨강 + "없음", 0으로 계산). 빨강은 없음에만 쓴다.
+// - 값의 상태: 확실(표시 없음, 회사 기준표 값은 "회사 기준") / 추정(노랑 + "추정") / 없음(빨강 + "없음", 0으로 계산). 빨강은 없음에만 쓴다.
 // - 칸을 고치면 바로 저장하고(자동 임시 저장) 합계를 다시 받는다. 확정은 따로 한다.
 // - 왼쪽 견적서 본문(머리 칸, 합계, 명세). 오른쪽은 화면을 내려도 따라온다: 합계, 확인 필요 묶음, 도면, 고친 기록.
 // - 같은 종류·같은 이유의 확인 항목은 한 묶음이다. 묶음 단위로 확인하거나 값을 한 번에 넣는다.
@@ -191,6 +191,7 @@ const ACTION: Record<string, string> = {
   remove_line: '줄 삭제',
 }
 const ZERO_OK = 'zero_ok'
+const STANDARD = 'standard'
 // 칸 너비(픽셀). 품명 칸은 남는 폭을 쓴다. 숫자와 규격은 줄바꿈하지 않는다
 const NAME_MIN = 64
 const DELETE_WIDTH = 32
@@ -250,6 +251,8 @@ function widthOf(column: KitColumn): number | undefined {
 
 function StateTag({ cell, locked }: { cell: Cell; locked: boolean }) {
   if (cell.origin === ZERO_OK) return <Tag style={{ marginInlineEnd: 0 }}>해당 없음(확인함)</Tag>
+  // 회사 기준표에서 온 확실한 값은 출처만 작게 보인다(인쇄에는 나오지 않는다)
+  if (cell.state === 'sure' && cell.origin === STANDARD) return <Tag className="estimate-no-print" color="blue" style={{ marginInlineEnd: 0 }}>회사 기준</Tag>
   if (cell.state === 'sure') return null
   // 확정한 뒤에는 확인한 추정을 작게만 표시한다
   if (locked && cell.state === 'estimated' && cell.accepted) return <Tag style={{ marginInlineEnd: 0 }}>추천값</Tag>
