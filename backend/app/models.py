@@ -1132,6 +1132,9 @@ class QuoteWorkStandard(Base):
     기준은 제안값이고 견적 담당이 견적마다 고친다.
     product_family가 비면 모든 제품, 크기(용량 L) 구간은 size_min 이상 size_max 미만(비면 열림).
     지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    pricing: md = 인원 × 일수 × 하루 단가, lot = 금액만 정해진 작업(인원 1 × 일수 1 × 그 금액).
+    lot 금액은 회사가 대표값만 준 것이라 견적에서는 늘 추정(확인 필요)으로 보인다.
+    memo: 회사가 적은 비고(값의 범위·출처). 견적 확인 목록에 이유로 보인다.
     """
 
     __tablename__ = "quote_work_standards"
@@ -1141,6 +1144,7 @@ class QuoteWorkStandard(Base):
         CheckConstraint(
             "size_min IS NULL OR size_max IS NULL OR size_max > size_min", name="size_range"
         ),
+        CheckConstraint("pricing IN ('md', 'lot')", name="pricing"),
         Index("ix_quote_work_standards_work_type_code", "work_type_code"),
     )
 
@@ -1159,9 +1163,45 @@ class QuoteWorkStandard(Base):
     )
     sort_order: Mapped[int] = mapped_column(Integer, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    pricing: Mapped[str] = mapped_column(String(8), server_default="md")
+    memo: Mapped[str | None] = mapped_column(String(1000))
     data_source: Mapped[str] = mapped_column(String(16))
     created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class QuotePartPrice(Base):
+    """구매품·부속의 회사 단가표(QTE-03): 품목 이름 + 도면에 적힌 규격 글자들 → 대표 단가.
+
+    도면 BOM의 구매품 줄 이름에 match_texts 가운데 하나가 들어 있으면 그 단가를 추천한다.
+    대표 단가는 규격에 따라 다를 수 있어(비고에 규격별 단가) 견적에서는 늘 추정으로 보인다.
+    unit_price가 비면 회사도 단가를 모르는 품목이다: 견적에서 없음(빨간 칸)으로 남긴다.
+    같은 이름은 한 줄(값이 바뀌면 고친다). 지우지 않는다. 쓰지 않는 줄은 is_active = false.
+    열람은 permissions.can_view_prices 역할만(단가).
+    """
+
+    __tablename__ = "quote_part_prices"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="unit_price_non_negative"),
+        UniqueConstraint("name", "data_source"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    # 도면에 적힌 글자(규격) 목록. 견적의 구매품 줄 이름과 견준다
+    match_texts: Mapped[list[str]] = mapped_column(JSONB, server_default="[]")
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
+    price_unit: Mapped[str] = mapped_column(String(50), server_default="원/개")
+    vendor: Mapped[str | None] = mapped_column(String(200))
+    memo: Mapped[str | None] = mapped_column(String(1000))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    source_batch_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("baseline_import_batches.id")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -2325,7 +2365,8 @@ class EstimateValue(Base):
         UniqueConstraint("estimate_id", "line_key", "field"),
         CheckConstraint("state IN ('sure', 'estimated', 'missing')", name="state"),
         CheckConstraint(
-            "origin IN ('read', 'weak_read', 'recommended', 'default', 'human', 'zero_ok', 'none')",
+            "origin IN ('read', 'weak_read', 'recommended', 'default', 'human', 'zero_ok', "
+            "'standard', 'none')",
             name="origin",
         ),
         CheckConstraint("kind IN ('number', 'money', 'text', 'choice')", name="kind"),
