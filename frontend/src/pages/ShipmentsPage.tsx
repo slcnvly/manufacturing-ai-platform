@@ -221,10 +221,13 @@ export function ShipmentsPage() {
     },
   })
 
+  // 표가 화면 폭 안에 들어오게 한다: 번호·날짜 칸은 줄을 바꾸지 않고, 제품·고객사처럼 긴 글자 칸이
+  // 줄을 바꾼다. 그래도 넘치는 좁은 화면에서만 가로로 민다(오른쪽 끝 칸이 가려지지 않게).
+  const oneLine = { onCell: () => ({ style: { whiteSpace: 'nowrap' as const } }) }
   const columns: TableColumnsType<Shipment> = [
-    { title: '출하번호', dataIndex: 'shipment_no', fixed: 'left' },
-    { title: '제품 LOT', dataIndex: 'product_lot_no' },
-    { title: '수주번호', dataIndex: 'order_no' },
+    { title: '출하번호', dataIndex: 'shipment_no', ...oneLine },
+    { title: '제품 LOT', dataIndex: 'product_lot_no', ...oneLine },
+    { title: '수주번호', dataIndex: 'order_no', onCell: () => ({ style: { wordBreak: 'break-all' as const } }) },
     // 한 건에 제품 LOT을 여러 개 내는 회사만 작업지시번호와 LOT 수량을 보인다
     ...(manyLots()
       ? [
@@ -234,13 +237,14 @@ export function ShipmentsPage() {
       : []),
     { title: '제품', dataIndex: 'product_name' },
     { title: '고객사', dataIndex: 'customer_name' },
-    { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '없음' },
-    { title: '출하 예정일', dataIndex: 'planned_ship_date', render: (_, r) => r.planned_ship_date ?? '-' },
-    { title: '출하 완료 시각', render: (_, r) => dateTime(r.shipped_at) },
-    { title: '납기 준수', render: (_, r) => <OnTimeTag shipment={r} /> },
+    { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '없음', ...oneLine },
+    { title: '출하 예정일', dataIndex: 'planned_ship_date', render: (_, r) => r.planned_ship_date ?? '-', ...oneLine },
+    { title: '출하 완료 시각', render: (_, r) => dateTime(r.shipped_at), ...oneLine },
+    { title: '납기 준수', render: (_, r) => <OnTimeTag shipment={r} />, ...oneLine },
     {
       title: '클레임',
       dataIndex: 'claim_count',
+      ...oneLine,
       render: (_, r) => (r.claim_count > 0 ? <Tag color="red">{r.claim_count}건</Tag> : '없음'),
     },
     ...(canWrite
@@ -316,7 +320,7 @@ export function ShipmentsPage() {
         columns={columns}
         dataSource={shipments.data?.items}
         loading={shipments.isFetching}
-        scroll={{ x: 'max-content' }}
+        scroll={{ x: true }}
         expandable={lineExpand()}
         locale={{ emptyText: '출하 내역이 없습니다.' }}
         pagination={{
