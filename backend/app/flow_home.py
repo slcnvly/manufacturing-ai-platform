@@ -163,14 +163,67 @@ def _open_orders(db: Session, settings: Settings) -> list[tuple[ProductionOrder,
     return out
 
 
+class WaitingOrder(BaseModel):
+    """작업지시를 아직 만들지 않은 수주 한 건(수주번호 단위)."""
+
+    order_no: str
+    customer_name: str
+    due_date: date | None
+    title: str
+    link: str
+    action: str
+
+
+def _waiting_orders(db: Session, settings: Settings, role: str) -> list[WaitingOrder]:
+    """작업지시를 아직 만들지 않은 수주(수주 단위 회사). 납기가 지났으면 가장 급한 일이다.
+
+    처리할 것 표의 "작업지시 만들기 전" 단계와 같은 건이다. 현장 단위 회사는 현장으로 일하므로
+    여기에 넣지 않는다.
+    """
+    if profile_for(settings).weight_quote_module:
+        return []
+    kind = settings.data_kind
+    made = select(ProductionOrder.order_no).where(ProductionOrder.data_source == kind)
+    rows = db.execute(
+        select(
+            SalesOrder.order_no,
+            func.min(Customer.customer_name),
+            func.min(SalesOrder.due_date),
+            func.min(Item.item_name),
+            func.count(),
+        )
+        .join(Customer, Customer.id == SalesOrder.customer_id)
+        .join(Item, Item.id == SalesOrder.item_id)
+        .where(SalesOrder.data_source == kind, SalesOrder.order_no.not_in(made))
+        .group_by(SalesOrder.order_no)
+    ).all()
+    can_make = _can_act(role, "register")
+    return [
+        WaitingOrder(
+            order_no=order_no,
+            customer_name=customer,
+            due_date=due,
+            title=item if count == 1 else f"{item} 외 {count - 1}건",
+            link="/prc-01" if can_make else f"/hub-02?q={_q(order_no)}",
+            action=NEXT["register"] if can_make else "보기",
+        )
+        for order_no, customer, due, item, count in rows
+    ]
+
+
 def _order_groups(
-    found: list[tuple[ProductionOrder, str, bool]], action: str, today: date, limit: date
+    found: list[tuple[ProductionOrder, str, bool]],
+    action: str,
+    today: date,
+    limit: date,
+    waiting: list[WaitingOrder] | None = None,
 ) -> dict[str, list[HomeRow]]:
     """끝나지 않은 건을 수주번호(현장 번호)마다 한 줄로 모아 묶음 셋으로 가른다.
 
     한 건은 한 묶음에만 나온다: 납기가 지났으면 "납기 지남", 오늘부터 limit까지면 "납기 임박",
     그 밖에 시작한 건은 "진행 중". 납기가 먼(또는 없는) 시작 전 건은 어느 묶음에도 없다
-    (그 건은 "지금 처리할 것"에 있다).
+    (그 건은 "지금 처리할 것"에 있다). waiting(작업지시를 만들기 전인 수주)도 납기가 지났거나
+    가까우면 같은 묶음에 나온다: 납기 지남은 단계와 상관없이 모두 보여야 한다.
     """
     seen: dict[str, list[tuple[ProductionOrder, str, bool]]] = {}
     for order, name, started in found:
@@ -205,6 +258,27 @@ def _order_groups(
             late=key == "overdue",
         )
         groups[key].append((due, row))
+    # 작업지시를 만들기 전인 수주도 납기가 지났거나 가까우면 같은 묶음에 나온다(단계와 상관없다)
+    for wait in waiting or []:
+        if wait.due_date is None or wait.due_date > limit or wait.order_no in seen:
+            continue
+        late = wait.due_date < today
+        text = f"{wait.customer_name} · 납기 {wait.due_date.isoformat()}"
+        if late:
+            text += f" ({(today - wait.due_date).days}일 지남)"
+        groups["overdue" if late else "due_soon"].append(
+            (
+                wait.due_date,
+                HomeRow(
+                    key=wait.order_no,
+                    label=f"{wait.order_no} · {wait.title}",
+                    detail=f"{text} · 작업지시 없음",
+                    link=wait.link,
+                    action=wait.action,
+                    late=late,
+                ),
+            )
+        )
     # 납기가 이른 것부터(납기 없는 것은 맨 뒤)
     return {
         key: [row for _, row in sorted(rows, key=lambda pair: (pair[0] is None, pair[0] or today))]
@@ -224,7 +298,8 @@ def _home_card_orders(db: Session, settings: Settings, role: str, today: date) -
     if not wanted:
         return set()
     limit = today + timedelta(days=settings.home_due_soon_days)
-    groups = _order_groups(_open_orders(db, settings), "", today, limit)
+    waiting = _waiting_orders(db, settings, role)
+    groups = _order_groups(_open_orders(db, settings), "", today, limit, waiting)
     return {row.key for key in wanted for row in groups[key][:ROWS]}
 
 
@@ -341,7 +416,8 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
     if {"in_progress", "due_soon", "overdue"} & set(wanted):
         action = "실적 넣기" if has_permission(role, "PRC", "write") else "보기"
         limit = today + timedelta(days=settings.home_due_soon_days)
-        groups = _order_groups(_open_orders(db, settings), action, today, limit)
+        no_work = _waiting_orders(db, settings, role)
+        groups = _order_groups(_open_orders(db, settings), action, today, limit, no_work)
         if "overdue" in wanted:
             made["overdue"] = _section(
                 "overdue",
