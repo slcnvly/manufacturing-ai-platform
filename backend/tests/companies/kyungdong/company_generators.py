@@ -37,6 +37,7 @@ short_sent_workbook: Any = _request_table.short_sent_workbook
 _quote_flow = generator("quote_flow")
 FlowError: Any = _quote_flow.FlowError
 run_quote_flow: Any = _quote_flow.run
+business_now: Any = _quote_flow.business_now
 wait_for_job: Any = _quote_flow.wait_for_job
 
 _qte_ml = generator("qte_ml")
