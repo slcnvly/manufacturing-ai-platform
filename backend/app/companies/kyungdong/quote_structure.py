@@ -6,7 +6,7 @@
 (app.qte_bom.structure_kit). 공통 쪽은 줄을 저장하고 합계를 내는 일만 한다.
 """
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -69,13 +69,23 @@ def work_standards(
     return list(db.scalars(query.order_by(QuoteWorkStandard.sort_order, QuoteWorkStandard.id)))
 
 
-def suggest_work(db: Session, settings: Settings, bom: GeneratedBom) -> tuple[WorkInput, ...]:
-    """작업량 기준에서 이 BOM에 맞는 제안값(작업 종류마다 한 줄).
+@dataclass(frozen=True)
+class WorkMatch:
+    """작업 종류 하나에 고른 작업량 기준 줄과, 그 줄이 이 도면의 크기에 맞는 값인가.
 
-    제품 종류 = 표준 BOM의 모델 제품군, 크기 = 회사 도면 정의가 정한 크기 값.
-    제품 종류가 적힌 줄이 안 적힌 줄보다, 크기 구간이 있는 줄이 없는 줄보다 먼저다.
-    크기를 모르면 구간이 없는 줄만 맞는다.
+    sized: 크기 구간이 있는 줄이 도면의 크기(용량)에 맞았다. False면 크기를 모르거나 그 크기의
+    줄이 없어 구간 없는 줄("크기 모름")을 쓴 것이다.
     """
+
+    standard: QuoteWorkStandard
+    sized: bool
+    size: Decimal | None
+
+
+def bom_family_and_size(
+    db: Session, settings: Settings, bom: GeneratedBom
+) -> tuple[str | None, Decimal | None]:
+    """제품 종류 = 표준 BOM의 모델 제품군, 크기 = 회사 도면 정의가 정한 크기 값(용량 L)."""
     family = None
     if bom.template_id is not None:
         family = db.scalar(
@@ -86,7 +96,16 @@ def suggest_work(db: Session, settings: Settings, bom: GeneratedBom) -> tuple[Wo
     # 제품 크기(표준 공수의 크기 구간을 고르는 값)로 보는 산식 변수는 회사 도면 정의가 정한다
     size_variable = drawing_spec(settings).size_variable
     size_text = bom.variables.get(size_variable) if size_variable else None
-    size = Decimal(size_text) if size_text else None
+    return family, (Decimal(size_text) if size_text else None)
+
+
+def match_work(db: Session, settings: Settings, bom: GeneratedBom) -> list[WorkMatch]:
+    """작업량 기준에서 이 BOM에 맞는 줄(작업 종류마다 하나, 기준의 순서대로).
+
+    제품 종류가 적힌 줄이 안 적힌 줄보다, 크기 구간이 있는 줄이 없는 줄보다 먼저다.
+    크기를 모르면 구간이 없는 줄만 맞는다. 쓰지 않음(후보) 줄은 보지 않는다.
+    """
+    family, size = bom_family_and_size(db, settings, bom)
     best: dict[str, tuple[tuple[bool, bool], QuoteWorkStandard]] = {}
     for row in work_standards(db, bom.data_source):
         if row.product_family is not None and row.product_family != family:
@@ -101,11 +120,42 @@ def suggest_work(db: Session, settings: Settings, bom: GeneratedBom) -> tuple[Wo
         rank = (row.product_family is not None, bounded)
         if row.work_type_code not in best or rank > best[row.work_type_code][0]:
             best[row.work_type_code] = (rank, row)
-    return tuple(WorkInput(code, row.persons, row.days) for code, (_rank, row) in best.items())
+    return [WorkMatch(row, rank[1], size) for rank, row in best.values()]
+
+
+def suggest_work(db: Session, settings: Settings, bom: GeneratedBom) -> tuple[WorkInput, ...]:
+    """작업량 기준에서 이 BOM에 맞는 제안값(작업 종류마다 한 줄). 고르는 규칙은 match_work."""
+    return tuple(
+        WorkInput(m.standard.work_type_code, m.standard.persons, m.standard.days)
+        for m in match_work(db, settings, bom)
+    )
+
+
+def _standard_for(
+    db: Session, settings: Settings, bom: GeneratedBom | None, source: str
+) -> dict[str, QuoteWorkStandard]:
+    """작업 종류 → 이 BOM에 맞는 기준 줄(맞는 줄이 없으면 그 작업 종류의 첫 줄).
+
+    임률 코드가 줄마다 다를 수 있어(회사 기준표는 설비 종류·크기 구간마다 하루 단가가 다르다)
+    이 BOM의 제품 종류·크기에 맞는 줄의 임률을 쓴다.
+    """
+    known: dict[str, QuoteWorkStandard] = {}
+    if bom is not None:
+        for found in match_work(db, settings, bom):
+            known[found.standard.work_type_code] = found.standard
+    for standard in work_standards(db, source, active_only=False):
+        known.setdefault(standard.work_type_code, standard)
+    return known
 
 
 def _fabrication_rows(
-    db: Session, settings: Settings, inputs: QuoteInputs, source: str, on: date, entered: bool
+    db: Session,
+    settings: Settings,
+    inputs: QuoteInputs,
+    source: str,
+    on: date,
+    entered: bool,
+    bom: GeneratedBom | None = None,
 ) -> list[dict[str, Any]]:
     """제작 줄: 작업 종류마다 인원 × 일수(md) × 1인 1일 단가(단가 기준의 임률)."""
     origin = "입력" if entered else "기준 제안"
@@ -119,9 +169,7 @@ def _fabrication_rows(
                 "missing": [f"빠진 입력값: 제작 작업량({reason})"],
             }
         ]
-    known: dict[str, QuoteWorkStandard] = {}
-    for standard in work_standards(db, source, active_only=False):
-        known.setdefault(standard.work_type_code, standard)
+    known = _standard_for(db, settings, bom, source)
     rows: list[dict[str, Any]] = []
     for work in inputs.work:
         reference = known.get(work.work_type_code)
@@ -147,7 +195,8 @@ def _fabrication_rows(
             continue
         row.update(rate_id=rate.id, unit_price=rate.unit_price, price_unit=rate.price_unit)
         per = price_per(rate.price_unit)
-        if per == "md":
+        # 원/lot = 금액만 정해진 작업(인원 1 × 일수 1 × 그 금액), 원/일 = 원/md(옛 가져오기)
+        if per in ("md", "일", "lot"):
             amount = row["basis_quantity"] * rate.unit_price
         elif per == "h":
             amount = row["basis_quantity"] * settings.qte_labor_hours_per_day * rate.unit_price
@@ -299,7 +348,7 @@ def quote_rows(
         ]
         if not entered:
             inputs = replace(inputs, work=suggest_work(db, settings, bom))
-        work = _fabrication_rows(db, settings, inputs, source, on, entered)
+        work = _fabrication_rows(db, settings, inputs, source, on, entered, bom)
         rows, subtotal = _structured_rows(db, settings, inputs, source, materials, work)
     used_inputs = {**inputs.as_json(), "work_source": "entered" if entered else "suggested"}
     return rows, subtotal, used_inputs
