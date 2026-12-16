@@ -738,17 +738,19 @@ def _parse_short_work(row: RequestRow, sheet: Sheet) -> None:
     # (견적서 값에서 인원이 없는 작업을 1명으로 보는 것과 같다 [가정: 결정 기록])
     if days is not None and persons is None:
         persons = quote_persons or Decimal(1)
-        row.warn(_header(sheet, "persons"), f"보통 인원이 비어 있어 {persons.normalize():f}명으로 봅니다.")
+        message = f"보통 인원이 비어 있어 {persons.normalize():f}명으로 봅니다."
+        row.warn(_header(sheet, "persons"), message)
     usual = persons is not None and days is not None
     # 보통 값을 적었으면 그 값, 아니면 견적서 값. 견적서에 인원이 없는 작업은 1명으로 본다
     final_days = days if usual else quote_days
     final_persons = persons if usual else (quote_persons or (Decimal(1) if quote_days else None))
     final_rate = rate if rate is not None else quote_rate
     pricing = "md"
-    # 인원·일수·단가가 모두 비고 비고에 "lot ○○원"만 있는 작업: 금액만 정해진 작업(lot)
+    # 인원·일수·단가가 모두 비어 있고 비고에 "lot ○○원"만 있는 작업: 금액만 정해진 작업(lot)
     lot = lot_amount(memo)
     if final_days is None and final_persons is None and final_rate is None and lot is not None:
-        pricing, final_persons, final_days, final_rate, usual = "lot", Decimal(1), Decimal(1), lot, True
+        pricing, final_rate, usual = "lot", lot, True
+        final_persons = final_days = Decimal(1)
     answered = final_days is not None and final_persons is not None
     if answered and (family is None or name is None):
         row.error(_header(sheet, "work_name"), "설비 종류 또는 작업 종류가 비어 있습니다.")
@@ -798,7 +800,8 @@ def _parse_short_parts(row: RequestRow, sheet: Sheet) -> None:
     if answered and name is None:
         row.error(_header(sheet, "name"), "품목 이름이 비어 있습니다.")
     if answered and price is None:
-        row.warn(_header(sheet, "price"), "단가가 비어 있습니다. 견적에서 이 품목은 없음으로 남습니다.")
+        message = "단가가 비어 있습니다. 견적에서 이 품목은 없음으로 남습니다."
+        row.warn(_header(sheet, "price"), message)
     row.values = {
         "name": name,
         "spec": spec,
@@ -815,7 +818,8 @@ _SPEC_PARTS = re.compile(r"\s+/\s+|\n")
 
 
 def match_texts(name: str | None, spec: str | None) -> list[str]:
-    """견적의 구매품 줄 이름과 견줄 글자: 품목 이름을 ·와 괄호로 나눈 것 + 규격 글자를 " / "로 나눈 것.
+    """견적의 구매품 줄 이름과 견줄 글자: 품목 이름을 ·와 괄호로 나눈 것 + 규격 글자를 " / "로
+    나눈 것.
 
     같은 글자는 한 번만, 앞뒤 빈칸은 뺀다. 한 글자는 너무 넓게 맞아서 뺀다.
     """

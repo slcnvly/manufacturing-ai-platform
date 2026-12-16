@@ -5,8 +5,8 @@
 - 모두 지어낸 값이다(실제 회사의 작업량·단가가 아니다). 설비 종류·크기 구간은 가상 도면
   흐름(simulator.quote_flow)의 가상 반응기에 맞췄다: 용량 800L·1,500L는 "500L 이상 2,000L 미만",
   2,000L는 "2,000L 이상 10,000L 미만" 줄에 맞는다.
-- 표를 엑셀로 만든 뒤, 화면의 "자료 요청 표 가져오기"와 같은 코드(읽기 → 검증 → 반영)로 ②·③만 넣는다.
-  같은 값으로 다시 돌리면 바뀌는 것이 없다.
+- 표를 엑셀로 만든 뒤, 화면의 "자료 요청 표 가져오기"와 같은 코드(읽기 → 검증 → 반영)로 ②·③만
+  넣는다. 같은 값으로 다시 돌리면 바뀌는 것이 없다.
 - 가상(synthetic) 환경에서만 돈다. 실제 데이터 DB에서는 거부한다.
 - 넣은 행의 만든 사람(작업량 기준의 created_by)은 --login-id의 계정이다.
 
@@ -45,7 +45,7 @@ UNKNOWN = "(크기 모름)"
 
 def rows() -> dict[str, list[dict[str, Any]]]:
     """회사가 노란 칸을 채운 것처럼 만든 가상 ②·③ 줄."""
-    work = [
+    work: list[dict[str, Any]] = [
         {"family": FAMILY, "size": MIDDLE, "work_name": "가상 ASSEMBLING", "persons": 2, "days": 4,
          "rate": 350_000, "memo": "가상 비고: 일수 3~6일"},
         {"family": FAMILY, "size": LARGE, "work_name": "가상 ASSEMBLING", "persons": 2, "days": 6,
@@ -63,7 +63,7 @@ def rows() -> dict[str, list[dict[str, Any]]]:
         {"family": FAMILY, "size": UNKNOWN, "work_name": "가상 BENDING & PRESSING",
          "memo": "lot 400,000원 (가상 범위 200,000~900,000원)"},
     ]
-    parts = [
+    parts: list[dict[str, Any]] = [
         {"name": "가상 사이트 글라스(투시창)", "spec": "가상 SIGHT GLASS / 가상 LEVEL SIGHT GLASS",
          "count": 3, "price": 300_000, "vendor": "가상상사",
          "memo": "가상 비고: Ø100 기준. Ø150 380,000원"},
@@ -101,9 +101,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = get_settings()
     with Session(get_engine()) as db:
-        actor = db.scalar(
-            select(User.id).where(User.login_id == args.login_id, User.is_active, User.role == "admin")
-        )
+        admin = User.login_id == args.login_id, User.is_active, User.role == "admin"
+        actor = db.scalar(select(User.id).where(*admin))
         if actor is None:
             print("켜져 있는 관리자 계정을 찾을 수 없습니다.", file=sys.stderr)
             return 1

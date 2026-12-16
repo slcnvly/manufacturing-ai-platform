@@ -547,7 +547,8 @@ def _apply_short_work(ctx: Context, values: dict[str, Any]) -> Outcome:
         )
     if pricing == "lot":
         warnings.append(
-            "금액만 적힌 작업(lot)입니다. 견적에서는 인원 1 × 일수 1 × lot 금액의 추정으로 보입니다."
+            "금액만 적힌 작업(lot)입니다. "
+            "견적에서는 인원 1 × 일수 1 × lot 금액의 추정으로 보입니다."
         )
     if not values["confirmed"]:
         warnings.append(

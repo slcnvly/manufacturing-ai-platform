@@ -5,13 +5,13 @@
 
 값의 출처와 상태
 - 원재료·구매품의 수량(중량): 도면 BOM의 값 = 확실. BOM이 구하지 못했으면 없음.
-- 원재료·구매품 단가: 단가 기준에 있으면 확실. 없으면 구매품은 회사 구매품 단가표(이름·규격 글자가
-  맞는 줄)의 대표 단가(추정, 비고가 이유. 단가가 빈 품목은 없음), 그다음 지난 견적의 값으로 추천(추정),
-  그것도 없으면 없음.
+- 원재료·구매품 단가: 단가 기준에 있으면 확실. 없으면 구매품은 회사 구매품 단가표(이름·규격
+  글자가 맞는 줄)의 대표 단가(추정, 비고가 이유. 단가가 빈 품목은 없음), 그다음 지난 견적의 값으로
+  추천(추정), 그것도 없으면 없음.
 - 제작비의 인원·일수: 회사 작업량 기준표에서 이 도면의 설비 종류·크기 구간에 맞는 줄이 있으면
   "회사 기준"(확실). 크기를 모르거나 그 크기의 줄이 없으면 지난 견적(용량이 가까운 건)으로 추천,
-  없으면 기준의 "크기 모름" 줄 값(추정, 이유에 "기준표에 이 크기 값 없음"). 금액만 정해진 작업(lot)은
-  인원 1 × 일수 1 × lot 금액(추정).
+  없으면 기준의 "크기 모름" 줄 값(추정, 이유에 "기준표에 이 크기 값 없음"). 금액만 정해진
+  작업(lot)은 인원 1 × 일수 1 × lot 금액(추정).
 - 제작비의 하루 단가: 단가 기준의 임률(기준 줄의 임률 코드)이 있으면 확실, 없으면 추천 또는 없음.
 - 제어반, 운반, 설치: 지난 견적으로 추천, 없으면 없음.
 - 일반관리비·기업이윤 비율: 지난 견적으로 추천, 없으면 회사 기본값(추정). 바탕과 끝자리 규칙은
@@ -224,7 +224,9 @@ def _part_price(parts: Sequence[QuotePartPrice], line_name: str) -> QuotePartPri
     for part in parts:
         for text in (part.name, *part.match_texts):
             squashed = _squash(text)
-            if len(squashed) >= 2 and squashed in target and (best is None or len(squashed) > best[0]):
+            if len(squashed) < 2 or squashed not in target:
+                continue
+            if best is None or len(squashed) > best[0]:
                 best = (len(squashed), part)
     return None if best is None else best[1]
 
@@ -344,12 +346,10 @@ def _work_values(
         code = standard.work_type_code
         key, sort = f"work:{code}"[:80], _SORT["fabrication"] + index
         lot = standard.pricing == "lot"
-        out.append(
-            _text("fabrication", key, sort, "name", standard.work_type_name + (" (lot)" if lot else ""))
-        )
-        rate = find_rate(
-            db, settings.qte_rate_type_labor, standard.rate_code, bom.data_source, context.quote_date
-        )
+        label = standard.work_type_name + (" (lot)" if lot else "")
+        out.append(_text("fabrication", key, sort, "name", label))
+        labor = settings.qte_rate_type_labor
+        rate = find_rate(db, labor, standard.rate_code, bom.data_source, context.quote_date)
         if lot:
             out += _lot_values(key, sort, standard, rate)
             continue

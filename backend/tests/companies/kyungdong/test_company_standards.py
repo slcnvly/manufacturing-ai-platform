@@ -87,7 +87,8 @@ def test_qte03_short_work_lot_and_blank_persons() -> None:
 
 def test_qte03_short_work_persons_without_days_is_error() -> None:
     """QTE-03 실패 경로: 보통 인원만 적고 일수를 비우면 오류다."""
-    data = _parsed([{"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 W", "persons": 2}])
+    row = {"family": "가상 탱크", "size": "500L 미만", "work_name": "가상 W", "persons": 2}
+    data = _parsed([row])
     assert "보통 일수도 적어 주세요" in data.sheets[SHORT_WORK][0].errors[0]["message"]
 
 
@@ -209,7 +210,7 @@ def _work_line(estimate: dict[str, Any], code: str) -> dict[str, dict[str, Any]]
 def test_qte03_standard_for_drawing_size_is_company_standard(
     make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
 ) -> None:
-    """QTE-03: 도면의 설비 종류·크기 구간에 맞는 기준 줄은 인원·일수·하루 단가가 "회사 기준"(확실)."""
+    """QTE-03: 도면의 설비 종류·크기 구간에 맞는 줄은 인원·일수·하루 단가가 "회사 기준"(확실)."""
     client = admin_client(make_client, test_engine)
     bom, family, size = _ready(client, test_engine)
     assert size is not None, "테스트 도면에서 용량을 읽어야 한다"
@@ -235,7 +236,8 @@ def test_qte03_standard_without_size_row_stays_estimated_with_reason(
     assert size is not None
     # 다른 크기 구간의 줄만 있고, 이 도면 크기에는 "크기 모름" 줄만 맞는다
     _add_standard(test_engine, family, (size + 1, None), "VS-GAP", persons="7")
-    _add_standard(test_engine, family, (None, None), "VS-GAP", price=D(250000), persons="1", days="3")
+    unknown = (None, None)
+    _add_standard(test_engine, family, unknown, "VS-GAP", price=D(250000), persons="1", days="3")
     made = make_estimate(client, "bom", bom["id"])
     cells = _work_line(made, "VS-GAP")
     persons = cells["persons"]
@@ -254,14 +256,16 @@ def test_qte03_lot_work_is_estimated_one_by_one(
     client = admin_client(make_client, test_engine)
     bom, family, _size = _ready(client, test_engine)
     memo = "lot 400,000원 (가상 범위 200,000~900,000원)"
-    _add_standard(test_engine, family, (None, None), "VS-LOT", pricing="lot", price=D(400000), memo=memo)
-    _add_standard(test_engine, family, (None, None), "VS-NOLOT", pricing="lot", memo="lot 1원")
+    unknown = (None, None)
+    _add_standard(test_engine, family, unknown, "VS-LOT", pricing="lot", price=D(400000), memo=memo)
+    _add_standard(test_engine, family, unknown, "VS-NOLOT", pricing="lot", memo="lot 1원")
     made = make_estimate(client, "bom", bom["id"])
     cells = _work_line(made, "VS-LOT")
     assert cells["name"]["text_value"] == "가상 VS-LOT (lot)"
     for field, value in (("persons", 1), ("days", 1), ("day_rate", 400000)):
         cell = cells[field]
-        assert (cell["state"], cell["origin"], D(cell["value"])) == ("estimated", "standard", D(value))
+        assert (cell["state"], cell["origin"]) == ("estimated", "standard")
+        assert D(cell["value"]) == D(value)
         assert "금액만 적힌 작업(lot)" in cell["reason"] and memo in cell["reason"]
     # 실패 경로: lot 금액이 단가 기준에 없으면 없음(0으로 계산)
     missing = _work_line(made, "VS-NOLOT")["day_rate"]
@@ -297,15 +301,26 @@ def test_qte03_part_price_fills_purchase_as_estimate_with_memo(
     with Session(test_engine) as db:
         db.add_all(
             [
-                QuotePartPrice(name="가상 다른 품목", match_texts=["가상 없는 글자"],
-                               unit_price=D(1), data_source="synthetic"),
-                QuotePartPrice(name="가상 구매품", match_texts=[word], unit_price=D(123000),
-                               vendor="가상상사", memo="가상: 규격마다 다름", data_source="synthetic"),
+                QuotePartPrice(
+                    name="가상 다른 품목",
+                    match_texts=["가상 없는 글자"],
+                    unit_price=D(1),
+                    data_source="synthetic",
+                ),
+                QuotePartPrice(
+                    name="가상 구매품",
+                    match_texts=[word],
+                    unit_price=D(123000),
+                    vendor="가상상사",
+                    memo="가상: 규격마다 다름",
+                    data_source="synthetic",
+                ),
             ]
         )
         db.commit()
     price = _purchase_line(make_estimate(client, "bom", bom["id"]))["unit_price"]
-    assert (price["state"], price["origin"], D(price["value"])) == ("estimated", "standard", D(123000))
+    assert (price["state"], price["origin"]) == ("estimated", "standard")
+    assert D(price["value"]) == D(123000)
     assert "회사 단가표 '가상 구매품'의 대표 단가" in price["reason"]
     assert "가상: 규격마다 다름" in price["reason"]
 
@@ -331,7 +346,7 @@ def test_qte03_part_without_price_stays_missing(
 def test_qte03_part_price_does_not_override_rate_or_unrelated_lines(
     make_client: MakeClient, test_engine: Engine, structured: None  # noqa: F811
 ) -> None:
-    """QTE-03 실패 경로: 단가 기준에 있는 품목은 그 단가(확실)를 쓰고, 맞는 글자가 없으면 쓰지 않는다."""
+    """QTE-03 실패 경로: 단가 기준에 있는 품목은 그 단가(확실)가 먼저고, 안 맞는 글자는 안 쓴다."""
     client = admin_client(make_client, test_engine)
     bom, _family, _size = _ready(client, test_engine)
     first = _purchase_line(make_estimate(client, "bom", bom["id"]))
@@ -343,7 +358,8 @@ def test_qte03_part_price_does_not_override_rate_or_unrelated_lines(
                               unit_price=D(2), data_source="synthetic"))
         db.commit()
     again = _purchase_line(make_estimate(client, "bom", bom["id"]))["unit_price"]
-    assert (again["state"], again["value"]) == (first["unit_price"]["state"], first["unit_price"]["value"])
+    before = first["unit_price"]
+    assert (again["state"], again["value"]) == (before["state"], before["value"])
     assert again["origin"] != "standard"
 
 
@@ -379,7 +395,8 @@ def test_qte03_virtual_company_table_refuses_real_environment(test_engine: Engin
         with pytest.raises(ValueError, match="synthetic"):
             company_standards.seed(db, get_settings(), admin)
     with test_engine.connect() as connection:
-        assert connection.execute(text("SELECT count(*) FROM quote_work_standards")).scalar_one() == 0
+        count = connection.execute(text("SELECT count(*) FROM quote_work_standards")).scalar_one()
+    assert count == 0
 
 
 def _create_admin(engine: Engine) -> int:
