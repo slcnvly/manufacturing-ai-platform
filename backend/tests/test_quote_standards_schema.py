@@ -41,7 +41,7 @@ def test_qte03_standard_origin_is_allowed_and_labelled(test_engine: Engine) -> N
 
 
 def test_qte03_work_standard_pricing_defaults_to_md_and_accepts_lot(test_engine: Engine) -> None:
-    """QTE-03: 작업량 기준은 기본이 인원 × 일수(md)이고, 금액만 정해진 작업(lot)과 비고를 둘 수 있다."""
+    """QTE-03: 작업량 기준은 기본이 인원 × 일수(md)이고, 금액만 정한 작업(lot)·비고를 둘 수 있다."""
     user_id = create_user(test_engine, "std_schema_ok")
     with Session(test_engine) as db:
         plain = _standard(user_id)
