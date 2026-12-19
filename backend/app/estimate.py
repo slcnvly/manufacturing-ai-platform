@@ -27,7 +27,9 @@ if TYPE_CHECKING:
     from app.estimate_recommend import Recommender
 
 State = Literal["sure", "estimated", "missing"]
-Origin = Literal["read", "weak_read", "recommended", "default", "human", "zero_ok", "none"]
+Origin = Literal[
+    "read", "weak_read", "recommended", "default", "human", "zero_ok", "standard", "none"
+]
 ValueKind = Literal["number", "money", "text", "choice"]
 
 STATE_LABELS: dict[str, str] = {"sure": "확실", "estimated": "추정", "missing": "없음"}
@@ -38,6 +40,7 @@ ORIGIN_LABELS: dict[str, str] = {
     "default": "기본값",
     "human": "사람이 넣음",
     "zero_ok": "해당 없음(확인함)",
+    "standard": "회사 기준",
     "none": "근거 없음",
 }
 
