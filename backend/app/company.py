@@ -284,6 +284,9 @@ class CompanyProfile:
     # 남는 쪽 화면으로 간다.
     # 기능(API·권한)은 그대로다.
     merged_features: Mapping[str, str] = field(default_factory=dict)
+    # 목록 화면 맨 위에 요약(오늘·이번 주 건수, 납기 지남·임박, 단계별 건수, 급한 순서)을 보여 줄
+    # 화면(app/list_summary.py SCREENS의 이름). 비우면 어느 화면에도 요약이 없다.
+    list_summaries: frozenset[str] = frozenset()
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

@@ -26,6 +26,7 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import Claim, Customer, ProductionOrder, Shipment, ShipmentLine
 from app.numbering import next_day_number
 from app.permissions import require_action, require_permission
@@ -240,11 +241,15 @@ def list_shipments(
     settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
     state: Annotated[Literal["all", "planned", "shipped"], Query()] = "all",
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> ShipmentPage:
-    """출하 목록(최근 등록 먼저). q는 출하번호·제품 LOT·수주번호·고객사 이름의 일부."""
-    conditions = []
+    """출하 목록(최근 등록 먼저). q는 출하번호·제품 LOT·수주번호·고객사 이름의 일부.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
+    conditions = focus_conditions("shipments", focus, db, settings)
     if q and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(
