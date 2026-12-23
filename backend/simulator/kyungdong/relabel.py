@@ -7,8 +7,7 @@
 from simulator.kyungdong.quote_flow import CLAIM_DESCRIPTION
 
 _DOC_HEAD = (
-    "가상 문서입니다. 시스템 시연과 시험을 위해 지어낸 내용이며 "
-    "실제 회사의 기준이 아닙니다."
+    "가상 문서입니다. 시스템 시연과 시험을 위해 지어낸 내용이며 실제 회사의 기준이 아닙니다."
 )
 
 PHRASES: tuple[tuple[str, str], ...] = (

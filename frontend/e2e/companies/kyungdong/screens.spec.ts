@@ -538,9 +538,10 @@ test.describe('관리자', () => {
 
   test('19 데이터시각화 — 리드타임 KPI 요약', async ({ page }) => {
     await page.goto('/hub-03')
-    await expect(page.getByText('데이터 환경:')).toBeVisible()
     const section = page.locator('.ant-card').filter({ hasText: '5. 리드타임 KPI' }).first()
     await expect(section).toContainText('제조 리드타임')
+    // 2026-12-23 PM 결정: 데이터 종류를 알리는 줄은 화면에 없다
+    await expect(page.getByText('데이터 환경:')).toHaveCount(0)
     await expect(section).toContainText('수주출하 리드타임')
     await expect(section.getByRole('link', { name: 'KPI 화면에서 자세히' })).toBeVisible()
     await expect(page.getByText('1. 수주')).toBeVisible()
@@ -1238,6 +1239,50 @@ test.describe('관리자(마무리)', () => {
     // 동작과 대상은 우리말 이름으로 보인다(영문 코드가 표에 그대로 나오지 않는다)
     const cells = await body.locator('td').allInnerTexts()
     expect(cells.filter((text) => /^[a-z_]+(\.[a-z_]+)+$|^[a-z_]+ #\d+$/.test(text.trim()))).toEqual([])
+  })
+
+  test('51 목록 화면 위의 요약 — 숫자를 누르면 아래 표가 그 조건으로 걸러진다 (PRC-01, SHP-01~04, INB-01~02, HUB-02, QTE-03)', async ({ page }) => {
+    test.setTimeout(180_000)
+    // 요약을 넣은 화면 9곳(docs/kyungdong/decisions-for-pm.md "목록 화면 위의 요약")
+    const screens: [string, string][] = [
+      ['/prc-01', 'orders'],
+      ['/shp-01', 'shipments'],
+      ['/shp-02', 'lot_trace'],
+      ['/shp-03', 'inspections'],
+      ['/shp-04', 'claims'],
+      ['/inb-01', 'lots'],
+      ['/inb-02', 'lot_history'],
+      ['/hub-02', 'sales_orders'],
+      ['/qte-03', 'estimates'],
+    ]
+    for (const [path, screen] of screens) {
+      await page.goto(path)
+      // 수주 조회의 요약은 접힌 "전체 목록·검색" 안에 있다(표가 거기 있다)
+      if (screen === 'sales_orders') await page.getByText('전체 목록·검색(수주 줄 전체)').click()
+      const summary = page.getByTestId(`list-summary-${screen}`)
+      const tiles = summary.getByRole('group', { name: '요약 숫자' }).getByRole('button')
+      await expect(tiles.first(), `${path} 요약`).toBeVisible()
+      await expectNoSyntheticWords(page)
+      const labels = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''))
+      // 0건이 아닌 첫 칸을 누른다. 그 조건으로 다시 읽은 목록의 건수가 칸의 숫자와 같아야 한다
+      const pick = labels.find((label) => !label.endsWith(' 0건'))
+      if (!pick) continue
+      const count = Number(/ (\d+)건$/.exec(pick)?.[1])
+      const filtered = page.waitForResponse((response) => response.url().includes('focus=') && response.request().method() === 'GET')
+      await summary.getByRole('button', { name: pick, exact: true }).click()
+      const body = (await (await filtered).json()) as { total?: number }
+      if (typeof body.total === 'number') expect(body.total, `${path} ${pick}`).toBe(count)
+      await expect(summary.getByRole('button', { name: pick, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(summary.getByLabel('걸린 조건')).toContainText('만 보는 중')
+      await page.screenshot({ path: join(OUT, `51-summary-${screen}.png`), fullPage: true })
+      await summary.getByRole('button', { name: '전체 보기' }).click()
+      await expect(summary.getByLabel('걸린 조건')).toHaveCount(0)
+    }
+    // 급한 순서의 단추는 그 건을 바로 연다(공정실적관리: 그 제작 건의 공정 창)
+    await page.goto('/prc-01')
+    const urgent = page.getByTestId('list-summary-orders').getByRole('group', { name: '급한 순서' })
+    await urgent.getByRole('button').first().click()
+    await expect(page.getByRole('dialog').first()).toBeVisible()
   })
 
   test('50 점검 그림 — 기능 45개의 화면과 탭을 메뉴 순서대로 한 장씩 남긴다', async ({ page }) => {
