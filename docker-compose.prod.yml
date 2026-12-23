@@ -39,6 +39,11 @@ x-backend-env: &backend-env
   RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL-text-embedding-3-small}
   RAG_PRICE_EMBEDDING_PER_MTOK: ${RAG_PRICE_EMBEDDING_PER_MTOK:-0.02}
   DELIVERY_SOON_DAYS: ${DELIVERY_SOON_DAYS:-7}
+  # 바깥 상태 서버에서 읽은 설비 상태(REQ-IOT). 회사 프로필에 상태 원본 모듈이 있는 회사만 쓴다.
+  # 가상 데이터 환경에서는 실제 설비 상태를 같은 DB 서버의 전용 DB(EXT_STATUS_DB_NAME)에만 둔다.
+  # 조회 API는 수집이 꺼져 있으면(EXT_STATUS_ENABLED) "아직 연결되지 않음"으로 답한다.
+  EXT_STATUS_ENABLED: ${EXT_STATUS_ENABLED:-false}
+  EXT_STATUS_DB_NAME: ${EXT_STATUS_DB_NAME:-app_${COMPANY}_status_real}
 
 services:
   db:
@@ -151,12 +156,56 @@ services:
       PGDATABASE: ${POSTGRES_DB:?}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      # 설비 상태 전용 DB도 있으면 같이 백업한다(없으면 건너뛴다)
+      BACKUP_EXTRA_DATABASES: ${EXT_STATUS_DB_NAME:-app_${COMPANY}_status_real}
     volumes:
       - ./deploy/prod/backup.sh:/backup.sh:ro
       - ${BACKUP_DIR:-backups}:/backups
     depends_on:
       db:
         condition: service_healthy
+
+  # ---- 바깥 상태 서버에서 설비 상태 읽기(REQ-IOT)
+  ext-status-db:
+    # 설비 상태 전용 DB 준비(한 번 돌고 끝난다): 없으면 생성 → 사전 검사 → migration → 표식 확인.
+    # 전용 DB를 쓰지 않는 환경(상태 원본 모듈이 없는 회사, 실제 데이터 환경)에서는 아무것도 하지 않는다.
+    # 실패해도 사이트는 뜬다(설비 상태 칸만 "아직 연결되지 않음"). 결과: docker compose logs ext-status-db
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    restart: "no"
+    command: ["python", "-m", "app.cli", "ext-status", "prepare-db"]
+    mem_limit: 512m
+    environment:
+      <<: *backend-env
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  ext-status:
+    # 수집기(선택, --profile ext-status). 기본은 꺼짐: profile을 주고 EXT_STATUS_ENABLED=true여야 돈다.
+    # 바깥 서버는 한 계정이 한 곳에서만 접속할 수 있다. 이 서버의 이름(EXT_STATUS_PLACE)이 회사
+    # 프로필의 "수집을 맡은 곳"과 같을 때만 뜨고, 아니면 접속 없이 끝난다. 이 서비스를 둘로 늘리지 않는다.
+    # 주소·계정·비밀번호는 서버의 배포 값 파일로만 준다(이미지·저장소에 넣지 않는다).
+    # 인증 문제로 멈추면 다시 떠도 접속하지 않는다(python -m app.cli ext-status resume으로 푼다).
+    profiles: ["ext-status"]
+    image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+    restart: on-failure:5
+    command: ["python", "-m", "app.iot.ext_status"]
+    mem_limit: 256m
+    environment:
+      <<: *backend-env
+      EXT_STATUS_BASE_URL: ${EXT_STATUS_BASE_URL:-}
+      EXT_STATUS_LOGIN_ID: ${EXT_STATUS_LOGIN_ID:-}
+      EXT_STATUS_PASSWORD: ${EXT_STATUS_PASSWORD:-}
+      EXT_STATUS_PASSWORD_FILE: ${EXT_STATUS_PASSWORD_FILE:-}
+      EXT_STATUS_DEVICE_ID: ${EXT_STATUS_DEVICE_ID:-}
+      EXT_STATUS_PLACE: ${EXT_STATUS_PLACE:-}
+      EXT_STATUS_POLL_SECONDS: ${EXT_STATUS_POLL_SECONDS:-5}
+      EXT_STATUS_FIRST_WINDOW_MINUTES: ${EXT_STATUS_FIRST_WINDOW_MINUTES:-14400}
+      EXT_STATUS_RETENTION_DAYS: ${EXT_STATUS_RETENTION_DAYS:-30}
+      EXT_STATUS_TIME_ZONE: ${EXT_STATUS_TIME_ZONE:-Asia/Seoul}
+    depends_on:
+      ext-status-db:
+        condition: service_completed_successfully
 
   # ---- 설비 수집(선택, --profile iot). 공장의 수집기가 인터넷을 거쳐 브로커의 암호화 포트(8883)로 붙는다.
   # 평문 포트(1883)는 밖으로 열지 않는다(같은 서버의 수집 서비스만 쓴다).

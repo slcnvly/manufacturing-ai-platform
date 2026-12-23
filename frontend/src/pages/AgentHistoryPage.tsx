@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { AgentQuestion, AgentQuestionSummary, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { AgentAnswer } from '../components/AgentAnswer'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { QUESTION_STATUS } from '../components/agentLabels'
 
@@ -59,7 +58,6 @@ export function AgentHistoryPage() {
       ),
     },
     { title: '소요 시간', dataIndex: 'duration_ms', render: (v: number | null) => (v === null ? '-' : `${(v / 1000).toFixed(1)}초`) },
-    { title: '출처', dataIndex: 'data_source', render: (_, r) => <DataSourceTag source={r.data_source} /> },
   ]
 
   return (
