@@ -33,7 +33,6 @@ import type {
   Page,
 } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
 
 // 같은 화면을 여러 양식이 쓴다: 기초데이터 양식과, 회사 폴더(src/companies/)가 정하는 회사 전용 양식.
 export interface ImportVariant {
@@ -378,7 +377,6 @@ function BatchDetail({ variant, batchId, canWrite }: { variant: Variant; batchId
           column={{ xs: 1, md: 2, xl: 3 }}
           items={[
             { key: 'file', label: '파일', children: b.file_name },
-            { key: 'source', label: '출처 등급', children: <DataSourceTag source={b.data_source} /> },
             {
               key: 'status',
               label: '상태',
@@ -465,7 +463,6 @@ export function ImportPage({ variant }: { variant: ImportVariant }) {
   const columns: TableColumnsType<BaselineBatchSummary> = [
     { title: '배치', dataIndex: 'id', width: 70, render: (id: number) => `#${id}` },
     { title: '파일', dataIndex: 'file_name' },
-    { title: '출처', dataIndex: 'data_source', render: (_, b) => <DataSourceTag source={b.data_source} /> },
     {
       title: '상태',
       dataIndex: 'status',

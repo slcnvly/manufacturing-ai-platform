@@ -26,7 +26,6 @@ import { useSearchParams } from 'react-router'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { CadFeature, CadFeatureEdit, CadFileDetail, CadFileSummary, CadMethodChoice, Page } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
@@ -444,7 +443,6 @@ export function CadReviewPage() {
                 bordered
                 column={{ xs: 1, md: 2, xl: 3 }}
                 items={[
-                  { key: 'source', label: '출처 등급', children: <DataSourceTag source={f.data_source} /> },
                   { key: 'format', label: '형식', children: `${f.file_format.toUpperCase()} ${f.dwg_version ?? ''}` },
                   { key: 'status', label: '처리', children: <Tag color={JOB_STATUS[f.job.status].color}>{JOB_STATUS[f.job.status].text}</Tag> },
                   {

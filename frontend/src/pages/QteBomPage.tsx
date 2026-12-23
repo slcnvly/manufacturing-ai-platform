@@ -12,7 +12,6 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { BomLine, CadFileSummary, GeneratedBom, Page, QuoteBreakdown, QuoteDocument, RuleQuote, RuleQuoteLine } from '../api/types'
 import { useMe } from '../auth/context'
 import { companyScreens } from '../companies'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
@@ -120,7 +119,6 @@ function BomHeader({ bom }: { bom: GeneratedBom }) {
         bordered
         column={{ xs: 1, md: 2, xl: 3 }}
         items={[
-          { key: 'source', label: '출처 등급', children: <DataSourceTag source={bom.data_source} /> },
           { key: 'status', label: 'BOM 상태', children: <Tag color={BOM_STATUS[bom.status].color}>{BOM_STATUS[bom.status].text}</Tag> },
           { key: 'template', label: '표준 BOM', children: bom.template_code ? `${bom.template_code} v${bom.template_version}` : '템플릿 없음' },
           {

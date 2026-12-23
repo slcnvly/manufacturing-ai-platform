@@ -8,7 +8,6 @@ import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
@@ -129,9 +128,6 @@ export function LotHistoryPage() {
               <Descriptions.Item label="성적서 번호">{data.lot.mill_cert_no ?? '-'}</Descriptions.Item>
               <Descriptions.Item label="입고검사">
                 <ResultTag result={data.latest_inspection} />
-              </Descriptions.Item>
-              <Descriptions.Item label="출처">
-                <DataSourceTag source={data.lot.data_source} />
               </Descriptions.Item>
             </Descriptions>
           </Card>

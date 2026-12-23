@@ -184,7 +184,6 @@ export function AgentDocumentsPage() {
     },
     { title: '부분 수', dataIndex: 'chunk_count', align: 'right' },
     { title: '색인', key: 'index', render: (_, row) => indexTag(row) },
-    { title: '출처', dataIndex: 'data_source', render: (_, row) => <DataSourceTag source={row.data_source} /> },
     { title: '등록', key: 'created', render: (_, row) => `${dayjs(row.created_at).format('YYYY-MM-DD HH:mm')} · ${row.uploaded_by_name}` },
     {
       title: '',
