@@ -12,7 +12,6 @@ import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { LateSplit } from '../components/LateSplit'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 const DECIMAL = /^\d+(\.\d+)?$/
@@ -182,9 +181,6 @@ export function ReceiptsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {lots.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 입고 내역은 가상 데이터이며 실제 입고 실적이 아닙니다." />
-      )}
       {/* 오늘 들어올 것(입고 예정)이 맨 위다. 들어오면 그 줄에서 입고를 등록한다. 칸 순서는 아래 "오늘 입고"와 같다 */}
       <Card size="small" title={`오늘 들어올 것 ${plans.data?.items.length ?? 0}건`} aria-label="오늘 들어올 것">
         {plans.isError ? (

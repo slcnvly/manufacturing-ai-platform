@@ -28,19 +28,21 @@ from app.order_excel import HEADERS
 SEED = 20261109
 DEFAULT_ROW_COUNT = 30
 
-# 가상 기준정보. 이름에 "가상"을 넣어 실데이터와 혼동하지 않게 한다.
+# 가상 기준정보. 이름은 지어낸 것이고 실제 회사·품목을 가리키지 않는다.
+# 2026-12-23 PM 결정으로 이름에 "가상"을 넣지 않는다(화면에 표시하지 않음). 생성기 자료인지는
+# 행의 data_source(synthetic)로 구분한다.
 # 거래처코드 "0071"은 앞자리 0이 있는 코드(텍스트로 저장해야 보존됨) 사례다.
 ITEMS: tuple[tuple[str, str, str], ...] = (
-    ("ITM-0001", "가상 품목 냉연코일 A", "KG"),
-    ("ITM-0002", "가상 품목 냉연코일 B", "KG"),
-    ("ITM-0003", "가상 품목 브래킷", "EA"),
-    ("ITM-0004", "가상 품목 패널", "EA"),
-    ("ITM-0005", "가상 품목 프레임", "EA"),
+    ("ITM-0001", "냉연코일 A", "KG"),
+    ("ITM-0002", "냉연코일 B", "KG"),
+    ("ITM-0003", "브래킷", "EA"),
+    ("ITM-0004", "패널", "EA"),
+    ("ITM-0005", "프레임", "EA"),
 )
 CUSTOMERS: tuple[tuple[str, str], ...] = (
-    ("C-0001", "가상거래처 가나산업"),
-    ("C-0002", "가상거래처 다라정밀"),
-    ("0071", "가상거래처 마바테크"),
+    ("C-0001", "가나산업"),
+    ("C-0002", "다라정밀"),
+    ("0071", "마바테크"),
 )
 UNKNOWN_ITEM_CODE = "ITM-9999"
 BASE_DATE = date(2026, 10, 1)
@@ -87,7 +89,7 @@ def normal_rows(
                     order_date + timedelta(days=rng.randrange(7, 45)),
                     f"DWG-{rng.randrange(1, 400):04d}" if rng.random() < 0.5 else None,
                     f"QT-{order_seq:05d}" if rng.random() < 0.5 else None,
-                    "가상 데이터" if line_no == 1 else None,
+                    "분할 납품 가능" if line_no == 1 else None,
                 ]
             )
     return rows
@@ -115,7 +117,7 @@ def workbook_bytes(
                 if isinstance(cell.value, str):
                     cell.number_format = "@"
     for name in extra_sheets:
-        workbook.create_sheet(name).append(["가상 메모"])
+        workbook.create_sheet(name).append(["메모"])
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()

@@ -7,7 +7,6 @@ import type { TableColumnsType } from 'antd'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { ExportInfo, ExportList } from '../api/types'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
@@ -27,7 +26,8 @@ export function DataDownloadPage() {
   const download = useMutation({
     mutationFn: async (item: ExportInfo) => {
       const blob = await apiFetchBlob(`/hub/exports/${encodeURIComponent(item.key)}`)
-      saveFile(blob, `${data?.data_kind ?? 'data'}_${item.key}.xlsx`)
+      // 2026-12-23 PM 결정: 파일 이름에 데이터 종류를 넣는 것은 실제 환경뿐이다(그 밖에는 'data')
+      saveFile(blob, `${data?.data_kind === 'real' ? 'real' : 'data'}_${item.key}.xlsx`)
       return item
     },
     onSuccess: (item) => message.success(`내려받았습니다. ${item.name}`),
@@ -62,9 +62,6 @@ export function DataDownloadPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="내려받는 파일은 가상 데이터입니다. 파일의 '안내' 시트와 '출처' 열에도 표시됩니다." />
-      )}
       <Typography.Text type="secondary">
         화면에서 조회하는 자료 전체를 엑셀로 내려받습니다(화면의 검색 조건은 적용되지 않습니다). 금액 열은 단가·금액 열람 권한이 있는 역할의 파일에만
         들어갑니다. 빈 칸은 값이 없다는 뜻입니다. 한 번에 {data?.max_rows.toLocaleString('ko-KR') ?? '-'}행까지이며, 넘으면 잘라서 주지 않습니다.

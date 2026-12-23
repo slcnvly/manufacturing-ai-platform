@@ -2,14 +2,9 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Form, Input, Tag, Typography } from 'antd'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
-import type { DataKind, Environment, Me } from '../api/types'
+import type { Environment, Me } from '../api/types'
 import { useAuth } from '../auth/context'
 import { CompanyBrand } from '../layout/CompanyBrand'
-
-const DATA_KIND_LABELS: Record<DataKind, string> = {
-  synthetic: '가상 데이터',
-  real: '실제 데이터',
-}
 
 interface LoginForm {
   login_id: string
@@ -60,12 +55,12 @@ export function LoginPage() {
         <div style={{ textAlign: 'center', marginBottom: 16 }} data-testid="login-environment">
           {environment.data ? (
             <>
-              <Tag
-                color={environment.data.data_kind === 'synthetic' ? 'orange' : 'blue'}
-                style={{ fontSize: 16, padding: '4px 12px' }}
-              >
-                {DATA_KIND_LABELS[environment.data.data_kind]}
-              </Tag>
+              {/* 2026-12-23 PM 결정: 데이터 종류는 실제 환경에서만 표시한다 */}
+              {environment.data.data_kind === 'real' && (
+                <Tag color="blue" style={{ fontSize: 16, padding: '4px 12px' }}>
+                  실제 데이터
+                </Tag>
+              )}
               <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0 }}>
                 계정은 환경마다 따로입니다. 다른 환경의 계정으로는 로그인할 수 없습니다.
               </Typography.Paragraph>

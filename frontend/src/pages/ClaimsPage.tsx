@@ -11,7 +11,6 @@ import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/
 import { useMe } from '../auth/context'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'open' | 'closed'
@@ -142,9 +141,6 @@ export function ClaimsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {claims.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다." />
-      )}
       {analysis.isError && <Alert type="error" showIcon title={errorMessage(analysis.error)} />}
       {stats && (
         <>

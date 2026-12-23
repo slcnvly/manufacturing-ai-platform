@@ -7,7 +7,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentState, EquipmentStatus, EquipmentStatusPage as PageData } from '../api/types'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { StateTag, SyntheticNotice } from './equipmentCommon'
+import { StateTag } from './equipmentCommon'
 import { REFRESH_MS, formatDuration, formatTime } from './equipmentFormat'
 
 const WINDOWS = [
@@ -137,7 +137,6 @@ export function EquipmentStatusPage() {
   return (
     <Flex vertical gap={16}>
       <PageTitle />
-      <SyntheticNotice kind={page.data_kind} />
       <Flex gap={12} align="center" wrap>
         <Segmented
           options={WINDOWS}

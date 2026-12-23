@@ -4,11 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Flex, Spin, Statistic, Table, Tag } from 'antd'
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
-import type { DataKind, ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
+import type { ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다(수주번호만으로는 구분되지 않는다)
 function workOrderColumn(): { title: string; render: (_: unknown, r: { work_order_no: string | null }) => string }[] {
@@ -16,13 +15,11 @@ function workOrderColumn(): { title: string; render: (_: unknown, r: { work_orde
 }
 
 function Frame({
-  kind,
   note,
   error,
   loading,
   children,
 }: {
-  kind: DataKind | undefined
   note: string
   error: unknown
   loading: boolean
@@ -31,9 +28,6 @@ function Frame({
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 숫자는 가상 데이터 집계이며 실제 실적이 아닙니다." />
-      )}
       <HelpNote>{note}</HelpNote>
       {error ? <Alert type="error" showIcon title={errorMessage(error)} /> : null}
       {loading && <Spin />}
@@ -60,7 +54,6 @@ export function ProductionStatusPage() {
   const data = query.data
   return (
     <Frame
-      kind={data?.data_kind}
       note="[가정] 마지막 공정의 종료 시각이 있으면 완료로 봅니다. 설비 가동 상태는 '설비상태 모니터링'에 있습니다. 생산 수량·목표 대비 실적은 자료가 없어 보여 주지 않습니다."
       error={query.error}
       loading={query.isPending}
@@ -125,7 +118,6 @@ export function QualityStatusPage() {
   const data = query.data
   return (
     <Frame
-      kind={data?.data_kind}
       note="[가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상. 검사 항목별 측정값·불량 유형은 자료가 없습니다."
       error={query.error}
       loading={query.isPending}
@@ -193,7 +185,6 @@ export function ShippingStatusPage() {
   const data = query.data
   return (
     <Frame
-      kind={data?.data_kind}
       note="[가정] 납기 준수 = 출하 완료일이 납기일 이내. 납기일이 없는 건은 판단에서 뺍니다. 출하 수량·금액은 다루지 않습니다."
       error={query.error}
       loading={query.isPending}

@@ -12,7 +12,6 @@ import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type ResultFilter = 'all' | 'pass' | 'fail'
@@ -104,9 +103,6 @@ export function InspectionsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {inspections.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다." />
-      )}
       {required.length > 0 && (
         <HelpNote>
           [가정] {required.map((t) => t.name).join(', ')}의 가장 최근 결과가 모두 합격인 {word('production_order')}만 출하 완료를 넣을 수

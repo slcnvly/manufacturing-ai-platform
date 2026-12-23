@@ -322,10 +322,9 @@ def test_shp05_no_matching_document_and_unavailable_search(
             answer("품목은 없고, 도장 기준은 문서에 없음."),
         ]
     assert body["status"] == "completed" and body["needs_evidence_check"] is False
-    assert (
-        body["answer"].startswith("문서에 없음.")
-        and "가상(synthetic) 데이터 기준" in body["answer"]
-    )
+    # 2026-12-23 PM 결정: 답변에 데이터 종류를 밝히는 말을 붙이지 않는다
+    assert body["answer"].startswith("문서에 없음.")
+    assert "가상" not in body["answer"] and "synthetic" not in body["answer"].lower()
     assert body["document_sources"] == [] and body["tool_calls"][0]["result_count"] == 0
     with fake_agent(mixed, company=scenario_company(), **strict) as model, fake_embedder():
         body = _ask(client, "품목 목록과 도장 색상 기준을 알려줘", None).json()

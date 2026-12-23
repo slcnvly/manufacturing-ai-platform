@@ -165,7 +165,6 @@ export function QuoteHistoryTab() {
         과거 견적마다 이어진 도면 파일, 최종 판·수주 여부, 실제 원가(자재비·외주비·인건비)를 적습니다. 최종 판 또는 수주 표시가 있는 견적의 금액이 견적 금액 예측의
         정답입니다. 견적 번호·견적일·견적 금액은 데이터통합관리의 양식 업로드로 넣습니다.
       </Typography.Text>
-      {list.data?.items.some((r) => r.data_source === 'synthetic') && <Alert type="info" showIcon title="가상 데이터: 지어낸 견적 이력입니다." />}
       {list.data && !visible && <Alert type="info" showIcon title="금액은 권한이 있는 역할에만 보입니다." />}
       {list.isError && <Alert type="error" showIcon title={errorMessage(list.error)} />}
       <Select
@@ -280,7 +279,6 @@ export function QuoteAccuracyTab() {
         최종 판 또는 수주 표시가 있는 견적만 집계합니다. 시스템 계산 = 이어진 도면의 가장 최근 원가 계산 합계(완전한 계산만). 오차율 = (시스템 계산 − 최종 견적) ÷ 최종
         견적. 비교하지 못한 건은 0으로 치지 않고 사유별로 셉니다.
       </Typography.Text>
-      {data?.data_kind === 'synthetic' && <Alert type="warning" showIcon title="가상 데이터 — 실제 정확도 아님" description="지어낸 견적 이력과 가상 도면의 계산을 견준 값입니다." />}
       {data && !visible && <Alert type="info" showIcon title="금액은 권한이 있는 역할에만 보입니다." description="오차율은 금액이 아니므로 표시합니다." />}
       {accuracy.isError && <Alert type="error" showIcon title={errorMessage(accuracy.error)} />}
       {data && (

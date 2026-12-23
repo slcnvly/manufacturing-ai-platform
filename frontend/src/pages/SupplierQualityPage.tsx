@@ -10,7 +10,6 @@ import type { MaterialLot, MaterialLotPage, SupplierQualityData, SupplierQuality
 import { word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
@@ -53,9 +52,6 @@ export function SupplierQualityPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 공급처와 숫자는 가상 데이터이며 실제 공급처 평가가 아닙니다." />
-      )}
       <Flex gap={8} align="center" wrap>
         <Typography.Text>기간(입고일)</Typography.Text>
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
