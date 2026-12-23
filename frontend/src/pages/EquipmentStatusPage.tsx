@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Segmented, Spin, Statistic, Tag, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentState, EquipmentStatus, EquipmentStatusPage as PageData } from '../api/types'
+import { ExtStatusPanel } from '../components/ExtStatusPanel'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { StateTag } from './equipmentCommon'
@@ -137,6 +138,8 @@ export function EquipmentStatusPage() {
   return (
     <Flex vertical gap={16}>
       <PageTitle />
+      {/* 바깥 상태 서버에서 라인 상태를 읽는 회사에서만 보인다(없는 회사에서는 아무것도 그리지 않는다) */}
+      <ExtStatusPanel />
       <Flex gap={12} align="center" wrap>
         <Segmented
           options={WINDOWS}

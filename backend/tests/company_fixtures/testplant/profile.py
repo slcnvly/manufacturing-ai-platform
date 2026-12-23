@@ -10,7 +10,13 @@
 
 from decimal import Decimal
 
-from app.company import CompanyProfile, InspectionType, LeadTimeKpi, StandardProcess
+from app.company import (
+    CompanyProfile,
+    ExtStatusLine,
+    InspectionType,
+    LeadTimeKpi,
+    StandardProcess,
+)
 
 STANDARD_PROCESSES = (
     StandardProcess("001", "자재 받기"),
@@ -85,4 +91,11 @@ PROFILE = CompanyProfile(
         "claim_created",
         "shipment_blocked",
     ),
+    # 바깥 상태 서버 수집 틀(REQ-IOT)을 시험하는 가짜 원본과 라인(지어낸 값)
+    ext_status_module="tests.company_fixtures.testplant.ext_status_source",
+    ext_status_lines=(
+        ExtStatusLine("L1", "PRESS-01"),
+        ExtStatusLine("L2", "PRESS-02"),
+    ),
+    ext_status_collector_place="test-place",
 )

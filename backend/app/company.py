@@ -133,6 +133,14 @@ class EquipmentSpec:
 
 
 @dataclass(frozen=True)
+class ExtStatusLine:
+    """바깥 상태 서버의 라인 하나 ↔ 우리 설비 코드(REQ-IOT). 상태 행은 이 설비 코드로 쌓인다."""
+
+    line_code: str
+    equipment_code: str
+
+
+@dataclass(frozen=True)
 class DataQualityTarget:
     """데이터 유효성 목표 한 항목. target_percent가 None이면 숫자 목표가 없는 판정 항목이다."""
 
@@ -284,6 +292,15 @@ class CompanyProfile:
     # 남는 쪽 화면으로 간다.
     # 기능(API·권한)은 그대로다.
     merged_features: Mapping[str, str] = field(default_factory=dict)
+    # 바깥 상태 서버에서 설비 상태를 당겨 읽는 회사(REQ-IOT)의 상태 원본 모듈 경로
+    # (app/iot/ext_status/source.py의 약속을 따르는 회사 폴더의 모듈). 비어 있으면 이 기능이 없다:
+    # 수집기는 뜨지 않고, 조회 API는 404이고, 화면에 나오지 않는다.
+    ext_status_module: str = ""
+    # 바깥 라인 코드 → 우리 설비 코드
+    ext_status_lines: tuple[ExtStatusLine, ...] = ()
+    # 실제 수집을 해도 되는 한 곳의 이름. 실행 환경의 EXT_STATUS_PLACE와 같아야 수집기가 돈다
+    # (바깥 서버는 한 계정이 한 곳에서만 접속할 수 있다).
+    ext_status_collector_place: str = ""
     # 목록 화면 맨 위에 요약(오늘·이번 주 건수, 납기 지남·임박, 단계별 건수, 급한 순서)을 보여 줄
     # 화면(app/list_summary.py SCREENS의 이름). 비우면 어느 화면에도 요약이 없다.
     list_summaries: frozenset[str] = frozenset()
