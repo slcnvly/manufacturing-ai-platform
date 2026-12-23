@@ -4,6 +4,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DataKind, Environment, Me } from '../api/types'
 import { useAuth } from '../auth/context'
+import { CompanyBrand } from '../layout/CompanyBrand'
 
 const DATA_KIND_LABELS: Record<DataKind, string> = {
   synthetic: '가상 데이터',
@@ -55,18 +56,13 @@ export function LoginPage() {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '15vh' }}>
       <Card style={{ width: 360 }}>
-        <Typography.Title level={3} style={{ textAlign: 'center' }}>
-          제조 업무 시스템
-        </Typography.Title>
+        <CompanyBrand name={environment.data?.company_name ?? ''} variant="login" />
         <div style={{ textAlign: 'center', marginBottom: 16 }} data-testid="login-environment">
           {environment.data ? (
             <>
-              <Typography.Title level={4} style={{ margin: 0 }}>
-                {environment.data.company_name}
-              </Typography.Title>
               <Tag
                 color={environment.data.data_kind === 'synthetic' ? 'orange' : 'blue'}
-                style={{ fontSize: 16, padding: '4px 12px', marginTop: 8 }}
+                style={{ fontSize: 16, padding: '4px 12px' }}
               >
                 {DATA_KIND_LABELS[environment.data.data_kind]}
               </Tag>
