@@ -10,6 +10,8 @@
 - 현장 1곳에 고객 원본 도면 2장(부재표 방식 1장, 단품도 방식 1장)을 올리고 바로 처리한다.
   부재 목록은 초안 상태로 둔다(검토·확정·견적은 화면에서 한다).
 이미 같은 이름의 가상 현장이 있으면 아무것도 하지 않는다(여러 번 돌려도 한 벌만 있다).
+- 현장을 처음 만든 DB에는 끝에 설비 상태 화면의 "라인 상태" 묶음에 보일 흉내 자료도 넣는다
+  (REQ-IOT, simulator/onetouch/status_server.py의 seed).
 """
 
 import os
@@ -19,7 +21,7 @@ from datetime import date
 from typing import Any
 
 from simulator.flow_api import Api, Caller, FlowError, process_queued_jobs
-from simulator.onetouch import site_cad
+from simulator.onetouch import site_cad, status_server
 from simulator.orders import CUSTOMERS
 
 # 현장·규격·품목 이름은 지어낸 것이고 실제 현장·회사를 가리키지 않는다. 이름에 "가상"을 넣지 않는다
@@ -34,6 +36,7 @@ SPECS: tuple[tuple[str, site_cad.MemberSpecText, str], ...] = (
     ("SQ-80x80x3.0", site_cad.TUBE, "7.0"),
 )
 UNIT_ITEM = ("볼트세트", "볼트 세트")
+ALREADY_THERE = "가상 현장이 이미 있습니다. 아무것도 하지 않았습니다."
 WAIT_TRIES = 30
 WAIT_SECONDS = 2
 
@@ -114,7 +117,7 @@ def run(api: Caller, process: Any) -> list[str]:
     """process(): 대기 중인 도면 처리 작업을 돌리는 함수(실행 때는 이 프로세스에서 바로)."""
     _, sites = api.call("GET", "/qte/sites")
     if any(site["name"] == SITE_NAME for site in sites["items"]):
-        return ["가상 현장이 이미 있습니다. 아무것도 하지 않았습니다."]
+        return [ALREADY_THERE]
     seed_masters(api)
     body = {
         "customer_code": CUSTOMERS[0][0],
@@ -202,13 +205,23 @@ def main(argv: list[str] | None = None) -> int:
     api: Any = Api(os.environ.get("FLOW_BASE_URL", "http://127.0.0.1:8000"))
     try:
         api.call("POST", "/auth/login", {"login_id": login_id, "password": password})
-        for line in run(api, lambda: process_queued_jobs(get_engine(), settings)):
+        made = run(api, lambda: process_queued_jobs(get_engine(), settings))
+        for line in made:
             print(line)
         for line in run_large(api):
             print(line)
     except FlowError as exc:
         print(f"오류: {exc}", file=sys.stderr)
         return 1
+    # 설비 상태 화면(DSH-03)의 "라인 상태" 묶음에 보일 흉내 자료도 여기서 넣는다(REQ-IOT).
+    # 화면 자동 테스트의 준비(scripts/dev.sh e2e)가 회사 생성기 가운데 이 흐름을 부르기 때문이다.
+    # - 현장을 이번에 처음 만든 DB(새 DB)에만 넣는다. 이미 쓰고 있는 가상 DB에 라인 자료가 갑자기
+    #   생기지 않게 한다(수집기가 돌지 않으면 설비 화면에 "수신 끊김"으로 보인다). 쓰고 있는 DB에
+    #   넣으려면 `python -m simulator.onetouch.status_server seed`를 직접 돌린다.
+    # - 수집기가 이미 돌고 있으면(종료 코드 2) 수집기가 채우므로 건너뛴다. 수집 실패(1)만 오류다.
+    if made != [ALREADY_THERE]:
+        if status_server.seed(get_engine(), settings, status_server.SEED_MINUTES) == 1:
+            return 1
     return 0
 
 

@@ -223,6 +223,35 @@ class Settings(BaseSettings):
     iot_payload_max_bytes: int = Field(default=4096, gt=0)
     iot_rejected_payload_max_chars: int = Field(default=2000, gt=0)
 
+    # ---- 바깥 상태 서버에서 당겨 읽기 (REQ-IOT, DSH-03, PRC-02). app/iot/ext_status/
+    # 회사 프로필에 상태 원본 모듈이 있는 회사만 쓴다. 기본은 꺼짐.
+    ext_status_enabled: bool = False
+    ext_status_base_url: str = Field(default="", max_length=500)
+    ext_status_login_id: str = Field(default="", max_length=200)
+    # 비밀번호: 값(EXT_STATUS_PASSWORD) 또는 파일 경로(EXT_STATUS_PASSWORD_FILE) 가운데 하나만.
+    # 둘 다 있으면 수집기가 뜨지 않는다. repr·로그·응답에 나오지 않게 SecretStr로만 다룬다.
+    ext_status_password: SecretStr = SecretStr("")
+    ext_status_password_file: str = Field(default="", max_length=500)
+    ext_status_device_id: str = Field(default="", max_length=200)
+    # 읽는 주기(초). 5 미만이면 수집기가 뜨지 않는다(app/iot/ext_status/collector.py)
+    ext_status_poll_seconds: int = 5
+    # 이력을 한 번에 받는 수의 상한
+    ext_status_history_max: int = Field(default=5000, ge=1, le=5000)
+    # 처음 켤 때(라인에 받은 것이 없을 때) 한 번만 이만큼 과거부터 받는다(분). 기본 10일
+    ext_status_first_window_minutes: int = Field(default=14400, gt=0)
+    # 연결 실패 뒤 다시 시도할 때까지 쉬는 시간(초)
+    ext_status_retry_seconds: int = Field(default=30, gt=0)
+    # 한 바퀴에서 이어 받는 횟수의 상한(받은 수가 상한과 같을 때 이어 받는다)
+    ext_status_catchup_rounds: int = Field(default=20, gt=0)
+    # 원본 스냅샷 보관 기간(일). 지난 것은 지운다(상태가 바뀐 스냅샷은 남긴다)
+    ext_status_retention_days: int = Field(default=30, gt=0)
+    # 원본이 "수집지연"이라고 한 스냅샷을 수신 없음으로 볼지(true면 상태 행을 만들지 않는다)
+    ext_status_stale_as_gap: bool = True
+    # 이 실행 환경의 이름. 회사 프로필의 ext_status_collector_place와 같아야 수집기가 돈다
+    ext_status_place: str = Field(default="", max_length=64)
+    # 바깥 서버가 주는 시각의 시간대(시간대 없는 시각을 UTC로 바꿀 때 쓴다)
+    ext_status_time_zone: str = Field(default="Asia/Seoul", max_length=64)
+
     # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어 [가정: 실제 번호 체계 확인 전]
     material_lot_prefix: str = Field(default="RM", pattern=r"^[A-Z0-9]{1,10}$")
     # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어 [가정: 번호 체계 확인 전]

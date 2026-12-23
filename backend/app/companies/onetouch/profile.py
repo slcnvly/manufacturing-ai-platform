@@ -8,10 +8,12 @@
 from decimal import Decimal
 
 from app.companies.onetouch.drawing import DRAWING
+from app.companies.onetouch.ext_status import SIGNAL_LABELS
 from app.company import (
     CompanyProfile,
     DataQualityTarget,
     EquipmentSpec,
+    ExtStatusLine,
     InspectionType,
     LeadTimeKpi,
     StandardProcess,
@@ -78,7 +80,7 @@ def _sensor(code: str, name: str) -> EquipmentSpec:
     )
 
 
-EQUIPMENT = (
+_PLAN_EQUIPMENT = (
     _plc("ROLLFORM-01", "롤포밍기"),
     _plc("WELDER-01", "고주파 용접기"),
     _plc("CUTTER-01", "절단기"),
@@ -91,6 +93,33 @@ EQUIPMENT = (
         "VISION-01", "비전 검사 설비", "vision", ("제품 이미지", "치수"), "Edge PC", None, "38쪽"
     ),
     EquipmentSpec("SCALE-01", "중량 저울", "scale", ("중량", "합격 여부"), "RS-232", None, "38쪽"),
+)
+
+# 펀칭 라인(REQ-IOT): 회사 서버가 모아 둔 라인 상태를 HTTP로 당겨 읽는다
+# (docs/onetouch/mes-integration-design.md 4절). 라인 하나를 설비 하나로 둔다.
+# 주기가 없으므로(None) OPC-UA 수집기와 가상 PLC는 이 설비를 읽지 않는다.
+# 상태 행은 바깥 상태 수집기가 이 설비 코드로 쌓는다.
+# 라인코드는 회사 서버가 쓰는 값 그대로이고, 설비코드는 [가정]으로 지었다.
+_LINE_STATUS_REFERENCE = "MES 연동 안내서 Rev 1.1"
+_PUNCH_LINES = (
+    ("조관1호", "PUNCH-01", "펀칭 라인 조관 1호"),
+    ("C형강1호", "PUNCH-02", "펀칭 라인 C형강 1호"),
+    ("C형강2호", "PUNCH-03", "펀칭 라인 C형강 2호"),
+    ("C형강3호", "PUNCH-04", "펀칭 라인 C형강 3호"),
+)
+EXT_STATUS_LINES = tuple(ExtStatusLine(line, code) for line, code, _ in _PUNCH_LINES)
+EQUIPMENT: tuple[EquipmentSpec, ...] = _PLAN_EQUIPMENT + tuple(
+    EquipmentSpec(
+        code,
+        name,
+        "line_status",
+        tuple(SIGNAL_LABELS.values()),
+        "HTTP",
+        None,
+        _LINE_STATUS_REFERENCE,
+        tuple(SIGNAL_LABELS),
+    )
+    for _, code, name in _PUNCH_LINES
 )
 
 # 데이터 유효성 목표(42~44쪽)
@@ -207,6 +236,13 @@ PROFILE = CompanyProfile(
     lead_time_kpis=LEAD_TIME_KPIS,
     product_families=PRODUCT_FAMILIES,
     equipment=EQUIPMENT,
+    # 펀칭 라인 상태를 회사 서버에서 당겨 읽는다(REQ-IOT). 원본 모듈·라인 ↔ 설비 코드.
+    ext_status_module="app.companies.onetouch.ext_status",
+    ext_status_lines=EXT_STATUS_LINES,
+    # 수집기를 켜도 되는 한 곳 = 시연 서버(그 서버의 EXT_STATUS_PLACE가 이 이름이어야 한다).
+    # 회사 서버는 한 계정이 한 곳에서만 접속할 수 있어, 두 곳에서 동시에 켜지 않게 하는 장치다.
+    # 개발 컴퓨터에서 켜려면 이 한 줄을 그 컴퓨터의 이름으로 바꾼다(그러면 시연 서버는 뜨지 않는다).
+    ext_status_collector_place="demo-server",
     data_quality_targets=DATA_QUALITY_TARGETS,
     terms={
         # 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)", 17쪽 "작업지시 확인"

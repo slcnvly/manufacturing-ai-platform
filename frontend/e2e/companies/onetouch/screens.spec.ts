@@ -42,6 +42,8 @@ const LARGE_SITE = '다솜 물류창고 신축 현장'
 const TABLE_FILE = 'A동_부재표.dxf'
 const PIECE_FILE = 'A동_단품도.dxf'
 const RATE_FILE = 'kg단가표_2026-07.xlsx'
+// 회사 프로필의 펀칭 라인(라인코드). 설비 상태 화면의 "라인 상태" 묶음에 카드가 하나씩 있다(REQ-IOT)
+const PUNCH_LINES = ['조관1호', 'C형강1호', 'C형강2호', 'C형강3호']
 // 부재 목록 → 견적 확정 → 작업지시까지 끝까지 가는 한 건의 건명(11d에서 적고 11e에서 찾는다)
 const CASE_TITLE = 'e2e 끝까지 가는 건'
 
@@ -175,6 +177,38 @@ test.describe('관리자', () => {
     for (const name of Object.values(ctx.processNames)) {
       await expect(page.locator('tr.ant-table-row').filter({ hasText: name }).first()).toBeVisible()
     }
+  })
+
+  test('04b 설비상태 모니터링 — 라인 상태 묶음: 상태 꼬리표, 가공 중인 값, 알람 이력 (DSH-03, REQ-IOT)', async ({ page }) => {
+    // 자료: scripts/dev.sh e2e가 먼저 돌리는 현장 흐름(simulator.site_flow)이 라인 상태 흉내 자료도 넣는다
+    // (지어낸 비트표 + 최근 60분의 스냅샷). 수집기는 돌지 않으므로 넣은 뒤 30초가 지나면 "통신 끊김"이 된다.
+    await open(page, '/dsh-03', '설비상태 모니터링')
+    const panel = page.getByTestId('ext-status-panel')
+    await expect(panel).toBeVisible()
+    await expect(panel.getByRole('heading', { name: '라인 상태' })).toBeVisible()
+    for (const line of PUNCH_LINES) {
+      const card = page.getByTestId(`ext-line-${line}`)
+      await expect(card).toBeVisible()
+      // 상태 꼬리표는 색만이 아니라 글자로 보인다: 가동·대기·알람·통신 끊김 가운데 하나
+      await expect(card.locator('.ant-tag').first()).toHaveText(/^(가동|대기|알람|통신 끊김)$/)
+      // 가공 중인 파일·제품 길이·제품 수량·생산 속도·작업지시서 번호·코일 코드가 채워져 있다
+      await expect(card).toContainText(/가공 중인 파일\s*\S+\.csv/)
+      await expect(card).toContainText(/제품 길이\s*\d+(\.\d+)?/)
+      await expect(card).toContainText(/제품 수량\s*\d+/)
+      await expect(card).toContainText(/생산 속도\s*\d+(\.\d+)?/)
+      await expect(card).toContainText(/작업지시서 번호\s*VWO-\d+/)
+      await expect(card).toContainText(/코일 코드\s*VCOIL-\d+/)
+    }
+    // 알람 이력 표: 비트의 이름(라인별 비트표)과 시작·끝·길이
+    const alarms = panel.locator('.ant-card').filter({ hasText: '알람 이력' })
+    for (const column of ['라인', '알람', '설명', '시작', '끝', '길이']) {
+      await expect(alarms.getByRole('columnheader', { name: column, exact: true })).toBeVisible()
+    }
+    await expect(alarms.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(alarms.locator('tr.ant-table-row').first()).toContainText(/윤활유압력낮음|안전커버열림|소재걸림/)
+    await expect(alarms.getByText('기록된 알람이 없습니다.')).toHaveCount(0)
+    await expectNoSyntheticWords(page)
+    await page.screenshot({ path: join(OUT, '04b-line-status.png'), fullPage: true })
   })
 
   test('05 데이터시각화 — 데이터 유효성 5종과 목표', async ({ page }) => {
