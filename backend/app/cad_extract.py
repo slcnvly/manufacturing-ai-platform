@@ -461,6 +461,10 @@ def render_svg(doc: Any) -> str:
     from ezdxf.addons.drawing.frontend import Frontend
     from ezdxf.addons.drawing.properties import RenderContext
 
+    from app.cad_fonts import use_hangul_font
+
+    # 도면 글꼴이 서버에 없어 한글이 □로 나오지 않게 한다(Vision용 그림과 같은 글꼴)
+    use_hangul_font()
     backend = svg.SVGBackend()
     cfg = config.Configuration(
         background_policy=config.BackgroundPolicy.WHITE,

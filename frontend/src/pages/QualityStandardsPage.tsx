@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { QualityStandard, QualityStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
@@ -112,7 +111,6 @@ export function QualityStandardsPage() {
     { title: '판정 기준', dataIndex: 'criterion' },
     { title: '허용 범위', render: (_, r) => limitText(r) },
     { title: '검사 방법', render: (_, r) => r.method ?? '-' },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {

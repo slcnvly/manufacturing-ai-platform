@@ -5,7 +5,6 @@ import { Alert, Card, Empty, Flex, Spin, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ProcessDataPage as PageData, ProcessJob, ProcessSample, RejectedMessage } from '../api/types'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { StateTag } from './equipmentCommon'
 import { REFRESH_MS, formatDuration, formatTime } from './equipmentFormat'
@@ -39,7 +38,6 @@ const SAMPLE_COLUMNS: TableColumnsType<ProcessSample> = [
   { title: '작업 번호', dataIndex: 'job_no', render: (value: string | null) => value ?? '-' },
   { title: '생산 수량', dataIndex: 'produced_count', align: 'right' },
   { title: '받은 시각', dataIndex: 'received_at', render: (value: string) => formatTime(value) },
-  { title: '출처', dataIndex: 'data_source', render: (_: string, row) => <DataSourceTag source={row.data_source} /> },
 ]
 
 // 측정값 열은 측정값이 있는 표본이 하나라도 있을 때만 보인다(측정값을 읽지 않는 회사의 화면은 그대로다).

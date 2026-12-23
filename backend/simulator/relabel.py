@@ -4,6 +4,8 @@
 이 명령이 글자 열에서 옛 낱말을 새 이름으로 바꾼다.
 
 - **가상 데이터 환경에서만** 돈다(실제 환경에서는 거부한다).
+- **도면 처리 컨테이너(cad-worker)에서만** 돈다. 한글 글꼴이 없는 곳(backend 컨테이너)에서는
+  거부한다(거기서 그리면 미리보기의 글자가 모두 □로 저장된다).
 - 바꾸는 것: 글자 열과 JSON 열 안의 글자. 먼저 짝(옛 글자 → 새 글자)을 차례로 바꾸고, 그래도 남은
   표시 낱말은 낱말만 지운다. 짝은 공통 생성기의 것(COMMON)과 회사 생성기의 것
   (simulator.<회사>.relabel 모듈의 PHRASES, 없으면 생략)이다.
@@ -38,9 +40,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app import cad_processing
+from app.cad_fonts import hangul_font_available
 from app.config import Settings
 from app.models import CadExtraction, CadFile, CadFileContent
 from simulator import estimate_history, eto, orders
+
+NO_FONT = (
+    "이 실행 환경에는 도면을 그릴 한글 글꼴이 없습니다. "
+    "도면 처리 컨테이너(cad-worker)에서 실행해 주세요."
+)
 
 # 결과(JSON)에서 도면 원본 파일과 미리보기 그림의 줄 이름
 DRAWING_REPORT_KEY = "도면 원본 파일"
@@ -340,6 +348,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     settings = get_settings()
     if settings.data_kind != "synthetic":
         print("가상 데이터 환경에서만 실행합니다.", file=sys.stderr)
+        return 2
+    if not hangul_font_available():
+        # 글꼴이 없는 곳에서 그리면 미리보기의 글자가 모두 □로 저장된다
+        print(NO_FONT, file=sys.stderr)
         return 2
     phrases = (*COMMON, *company_phrases(settings.company))
     engine = get_engine()

@@ -983,6 +983,8 @@ export interface ExtStatusLine {
 }
 
 export interface ExtStatusLinesPage {
+  // 거짓이면 "아직 연결되지 않음"만 보여 준다(수집기가 돈 적이 없거나 꺼져 있다)
+  connected: boolean
   stale_after_seconds: number
   // 수집기가 멈춘 상태인가와 그 이유(서버의 고정 문구)
   halted: boolean

@@ -22,7 +22,6 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ImportBatch, ImportRow, ImportStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
 
 // 템플릿 헤더(backend/app/order_excel.py COLUMNS와 같은 순서) [가정]
 const HEADERS = [
@@ -238,7 +237,6 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
           items={[
             { key: 'file', label: '파일', children: b.file_name },
             { key: 'sheet', label: '읽은 시트', children: b.sheet_name },
-            { key: 'source', label: '출처 등급', children: <DataSourceTag source={b.data_source} /> },
             { key: 'status', label: '상태', children: <Tag color={STATUS[b.status].color}>{STATUS[b.status].text}</Tag> },
             {
               key: 'rows',
@@ -322,7 +320,6 @@ export function OrderImportPage() {
   const columns: TableColumnsType<ImportBatch> = [
     { title: '배치', dataIndex: 'id', width: 70, render: (id: number) => `#${id}` },
     { title: '파일', dataIndex: 'file_name' },
-    { title: '출처', dataIndex: 'data_source', render: (_, b) => <DataSourceTag source={b.data_source} /> },
     {
       title: '상태',
       dataIndex: 'status',
