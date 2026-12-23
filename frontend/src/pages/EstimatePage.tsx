@@ -39,6 +39,7 @@ import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
 import { CaseChain } from '../components/CaseChain'
+import { ListSummary } from '../components/ListSummary'
 
 type State = 'sure' | 'estimated' | 'missing'
 
@@ -571,9 +572,11 @@ export function EstimatePage() {
   // 확정은 되돌릴 수 없어서, 단추를 누르면 확인 창을 먼저 띄운다
   const [confirming, setConfirming] = useState(false)
   const kit = useQuery({ queryKey: ['qte', 'estimate-kit'], queryFn: () => apiFetch<Kit>('/qte/estimate-kit'), retry: false })
+  // 화면 위 요약에서 고른 조건(없으면 null)
+  const [focus, setFocus] = useState<string | null>(null)
   const list = useQuery({
-    queryKey: LIST_KEY,
-    queryFn: () => apiFetch<{ items: Estimate[] }>('/qte/estimates'),
+    queryKey: [...LIST_KEY, focus],
+    queryFn: () => apiFetch<{ items: Estimate[] }>('/qte/estimates', { query: focus ? { focus } : {} }),
     enabled: kit.isSuccess,
   })
   const customers = useQuery({
@@ -874,6 +877,14 @@ export function EstimatePage() {
   return (
     <Flex vertical gap={12}>
       <style>{PAGE_STYLE}</style>
+      <ListSummary
+        screen="estimates"
+        scope="qte"
+        className="estimate-no-print"
+        focus={focus}
+        onFocus={setFocus}
+        onOpen={(row) => open(row.id)}
+      />
       <Card size="small" title="견적 작성" className="estimate-no-print" extra={<NewEstimate kit={k} onCreated={(made) => { applied(made); open(made.id) }} />}>
         <Table<Estimate>
           size="small"

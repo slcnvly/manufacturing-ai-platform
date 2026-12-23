@@ -9,6 +9,7 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
 const MATCHED: Record<LotTrace['matched_by'], string> = {
@@ -56,9 +57,12 @@ export function LotTracePage() {
   const [keyword, setKeyword] = useState('')
   const [key, setKey] = useState('')
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 그 조건의 출하를 50건까지 보여 준다
+  const [focus, setFocus] = useState<string | null>(null)
   const candidates = useQuery({
-    queryKey: ['shp', 'trace-candidates', keyword],
-    queryFn: () => apiFetch<ShipmentPage>('/shp/shipments', { query: { q: keyword, page_size: 10 } }),
+    queryKey: ['shp', 'trace-candidates', keyword, focus],
+    queryFn: () =>
+      apiFetch<ShipmentPage>('/shp/shipments', { query: focus ? { focus, page_size: 50 } : { q: keyword, page_size: 10 } }),
     // 찾기 전에는 최근 출하를 보여 준다(빈 화면으로 두지 않는다)
     enabled: key === '',
   })
@@ -83,12 +87,23 @@ export function LotTracePage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
+      <ListSummary
+        screen="lot_trace"
+        scope="shp"
+        focus={focus}
+        onFocus={(next) => {
+          setFocus(next)
+          setKeyword('')
+          setKey('')
+        }}
+      />
       <Flex gap={8} wrap>
         <Input.Search
           allowClear
           placeholder="제품 LOT·출하번호·수주번호·고객사(일부만 넣으면 출하 목록에서 고릅니다)"
           style={{ maxWidth: 560, flex: 1 }}
           onSearch={(value) => {
+            setFocus(null)
             setKeyword(value.trim())
             setKey('')
           }}

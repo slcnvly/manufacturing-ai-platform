@@ -11,6 +11,7 @@ import type { InboundPlan, InboundPlanList, MaterialLot, MaterialLotPage, Suppli
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
 import { LateSplit } from '../components/LateSplit'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
 const PAGE_SIZE = 20
@@ -90,11 +91,22 @@ export function ReceiptsPage() {
   })
   const todayLots = (recent.data?.items ?? []).filter((lot) => lot.received_on === today)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 찾는 말은 비운다
+  const [focus, setFocus] = useState<string | null>(null)
+  // 찾는 말 칸을 화면이 바꿀 때만 새로 그린다(사람이 칠 때는 그대로 둔다)
+  const [searchKey, setSearchKey] = useState(0)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setKeyword('')
+    setSearchKey((n) => n + 1)
+    setPage(1)
+  }
+
   const lots = useQuery({
-    queryKey: ['inb', 'material-lots', page, keyword],
+    queryKey: ['inb', 'material-lots', page, keyword, focus],
     queryFn: () =>
       apiFetch<MaterialLotPage>('/inb/material-lots', {
-        query: { page, page_size: PAGE_SIZE, ...(keyword ? { q: keyword } : {}) },
+        query: { page, page_size: PAGE_SIZE, ...(keyword ? { q: keyword } : {}), ...(focus ? { focus } : {}) },
       }),
     placeholderData: keepPreviousData,
   })
@@ -181,6 +193,7 @@ export function ReceiptsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
+      <ListSummary screen="lots" scope="inb" focus={focus} onFocus={pickFocus} />
       {/* 오늘 들어올 것(입고 예정)이 맨 위다. 들어오면 그 줄에서 입고를 등록한다. 칸 순서는 아래 "오늘 입고"와 같다 */}
       <Card size="small" title={`오늘 들어올 것 ${plans.data?.items.length ?? 0}건`} aria-label="오늘 들어올 것">
         {plans.isError ? (
@@ -275,6 +288,7 @@ export function ReceiptsPage() {
       </Card>
       <Flex gap={8} wrap>
         <Input.Search
+          key={searchKey}
           allowClear
           defaultValue={keyword}
           placeholder="LOT 번호·재질·규격·공급처"

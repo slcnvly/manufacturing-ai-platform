@@ -1,0 +1,112 @@
+"""이미 들어 있는 생성기 자료의 옛 표시 지우기 (ADM-04, 2026-12-23 PM 결정).
+
+내부 구분(data_source, 번호의 V 접두어)과 감사 로그·계정은 그대로여야 한다.
+"""
+
+import pytest
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import Customer, Item
+from simulator import eto, relabel
+from tests.helpers import execute
+from tests.trace_helpers import make_order, scalar
+
+
+def test_adm04_clean_text_pairs_then_leftover() -> None:
+    """짝은 긴 것부터 바꾸고, 짝에 없는 표시 낱말은 낱말만 지운다 (ADM-04)."""
+    phrases = (*relabel.COMMON, ("가상 반응기", "반응기"))
+    assert relabel.clean_text("가상 고객사 1", phrases) == eto.CUSTOMER_NAMES[0]
+    assert relabel.clean_text("가상거래처 가나산업", phrases) == "가나산업"
+    assert relabel.clean_text("가상 품목 브래킷", phrases) == "브래킷"
+    assert relabel.clean_text("가상 반응기 1000L", phrases) == "반응기 1000L"
+    answer = "문서에 없음. (가상(synthetic) 데이터 기준)"
+    assert relabel.clean_text(answer, phrases) == "문서에 없음."
+    # 짝에 없는 이름: 낱말만 지운다
+    assert relabel.clean_text("가상 자재창고", phrases) == "자재창고"
+    assert relabel.clean_text("VD-0001_가상.dxf", phrases) == "VD-0001_.dxf"
+    assert relabel.clean_text("가상", phrases) == relabel.ONLY_MARK
+    # 표시가 없는 글자는 빈칸 하나도 건드리지 않는다
+    assert relabel.clean_text("  두 칸  띄운 글자 ", phrases) == "  두 칸  띄운 글자 "
+    for sample in ("가상 고객사 3", "Synthetic 견적", "(가상) 설비", "가상_자료.xlsx"):
+        assert relabel.MARK.search(relabel.clean_text(sample, phrases)) is None, sample
+
+
+def test_adm04_relabel_changes_names_and_keeps_internal_marks(test_engine: Engine) -> None:
+    """글자 열·JSON 열의 표시만 지우고 data_source·번호·감사 로그·계정은 그대로 둔다 (ADM-04)."""
+    order_id = make_order(test_engine, "VSO-T-0001", remarks="가상 데이터(생성기)")
+    with Session(test_engine) as db, db.begin():
+        db.add(
+            Customer(customer_code="VC-01", customer_name="가상 고객사 1", data_source="synthetic")
+        )
+        db.add(
+            Item(
+                item_code="ITM-0003",
+                item_name="가상 품목 브래킷",
+                default_unit="EA",
+                data_source="synthetic",
+            )
+        )
+    execute(
+        test_engine,
+        "INSERT INTO audit_logs (action, target_type, target_id, after, request_id)"
+        " VALUES ('test.made', 'customer', '1', '{\"name\": \"가상 고객사 1\"}'::jsonb, 'r1')",
+    )
+    with Session(test_engine) as db:
+        before = relabel.relabel(db, test_engine, relabel.COMMON, apply=False)
+    assert before["customers"] == {"found": 2, "left": 2}
+    assert before["items"]["found"] == 1 and before["production_orders"]["found"] == 1
+    assert "audit_logs" not in before and "users" not in before
+    # check는 아무것도 고치지 않는다
+    old = "SELECT count(*) FROM customers WHERE customer_name LIKE '가상%'"
+    assert scalar(test_engine, old) == 2
+
+    with Session(test_engine) as db, db.begin():
+        done = relabel.relabel(db, test_engine, relabel.COMMON, apply=True)
+    assert all(table["left"] == 0 for table in done.values()), done
+    names = scalar(
+        test_engine, "SELECT string_agg(customer_name, '|' ORDER BY customer_code) FROM customers"
+    )
+    assert names == f"{eto.CUSTOMER_NAMES[0]}|고객사 T1"
+    assert scalar(test_engine, "SELECT item_name FROM items") == "브래킷"
+    row = scalar(
+        test_engine,
+        "SELECT order_no || '/' || data_source || '/' || product_name || '/'"
+        " || coalesce(remarks, '') FROM production_orders WHERE id = :id",
+        id=order_id,
+    )
+    assert row == "VSO-T-0001/synthetic/탱크/"
+    # 내부 구분과 지난 기록은 그대로다
+    kept = "SELECT count(*) FROM customers WHERE data_source = 'synthetic'"
+    assert scalar(test_engine, kept) == 2
+    assert scalar(test_engine, "SELECT after->>'name' FROM audit_logs") == "가상 고객사 1"
+    with Session(test_engine) as db:
+        assert relabel.relabel(db, test_engine, relabel.COMMON, apply=False) == {}
+
+
+def test_adm04_relabel_refuses_real_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """실패 경로: 실제 데이터 환경에서는 돌지 않는다 (ADM-04)."""
+    real = get_settings().model_copy(update={"data_kind": "real"})
+    monkeypatch.setattr("app.config.get_settings", lambda: real)
+    assert relabel.main(["apply"]) == 2
+    assert "가상 데이터 환경에서만" in capsys.readouterr().err
+
+
+def test_adm04_company_phrases_missing_module_is_empty() -> None:
+    """회사 폴더에 짝 모듈이 없으면 공통 짝만 쓴다 (ADM-04)."""
+    assert relabel.company_phrases("no_such_company") == ()
+
+
+def test_adm04_json_values_cleaned_but_internal_keys_kept() -> None:
+    """JSON 안의 글자도 고치되, 내부 구분 값이 든 키는 그대로 둔다 (ADM-04)."""
+    value = {"name": "가상 고객사 2", "data_source": "synthetic", "rows": [{"note": "가상 값"}]}
+    cleaned = relabel._clean_json(value, relabel.COMMON)
+    assert cleaned == {
+        "name": eto.CUSTOMER_NAMES[1],
+        "data_source": "synthetic",
+        "rows": [{"note": relabel.ONLY_MARK}],
+    }
+    assert relabel._marked(value) and not relabel._marked(cleaned)

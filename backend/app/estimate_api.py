@@ -53,6 +53,7 @@ from app.estimate import (
     won,
 )
 from app.estimate_recommend import Recommender
+from app.list_summary import focus_conditions
 from app.models import Customer, Estimate, EstimateValue, EstimateValueEdit, User
 from app.numbering import next_day_number
 from app.permissions import can_view_prices, require_permission
@@ -730,10 +731,17 @@ def list_estimates(
     db: Db,
     settings: AppSettings,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
+    focus: Annotated[str | None, Query(max_length=32)] = None,
 ) -> dict[str, list[EstimateOut]]:
-    """견적 목록. 고치는 중인 것이 먼저, 그 안에서는 최근에 고친 것이 먼저다."""
+    """견적 목록. 고치는 중인 것이 먼저, 그 안에서는 최근에 고친 것이 먼저다.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
     kit = _kit(settings, current)
-    query = select(Estimate).where(Estimate.data_source == settings.data_kind)
+    query = select(Estimate).where(
+        Estimate.data_source == settings.data_kind,
+        *focus_conditions("estimates", focus, db, settings),
+    )
     if status_filter in ("draft", "confirmed"):
         query = query.where(Estimate.status == status_filter)
     rows = db.scalars(

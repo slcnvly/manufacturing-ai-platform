@@ -13,6 +13,7 @@ import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { manyWorkOrders, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
+import { ListSummary } from '../components/ListSummary'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 import { PageTitle } from '../components/PageTitle'
 
@@ -60,11 +61,23 @@ export function ProcessResultsPage() {
   const [openId, setOpenId] = useState<number | null>(null)
   const [editing, setEditing] = useState<ProcessResultRow | null>(null)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 찾는 말과 상태 고르기는 처음으로 돌아간다
+  const [focus, setFocus] = useState<string | null>(null)
+  // 찾는 말 칸을 화면이 바꿀 때만 새로 그린다(사람이 칠 때는 그대로 둔다)
+  const [searchKey, setSearchKey] = useState(0)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setKeyword('')
+    setSearchKey((n) => n + 1)
+    setState('all')
+    setPage(1)
+  }
+
   const orders = useQuery({
-    queryKey: ['prc', 'orders', page, keyword, state],
+    queryKey: ['prc', 'orders', page, keyword, state, focus],
     queryFn: () =>
       apiFetch<OrderProgressPage>('/prc/orders', {
-        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}) },
+        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}), ...(focus ? { focus } : {}) },
       }),
     placeholderData: keepPreviousData,
   })
@@ -149,9 +162,11 @@ export function ProcessResultsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
+      <ListSummary screen="orders" scope="prc" focus={focus} onFocus={pickFocus} onOpen={(row) => setOpenId(row.id)} />
       <WorkTodoCard />
       <Flex gap={8} wrap align="center">
         <Input.Search
+          key={searchKey}
           allowClear
           defaultValue={keyword}
           placeholder="수주번호·작업지시번호·제품·고객사"
