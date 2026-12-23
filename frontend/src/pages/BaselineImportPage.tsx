@@ -94,7 +94,9 @@ function UploadCard({ variant, onUploaded }: { variant: Variant; onUploaded: (ba
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
   const [sentFile, setSentFile] = useState<File | null>(null)
-  const [dataSource, setDataSource] = useState<string | undefined>(undefined)
+  // 2026-12-23 PM 결정: 실제 환경이 아니면 출처 등급 선택 칸을 내지 않고 환경의 값을 그대로 보낸다(내부 표식은 유지).
+  const chooseSource = me.data_kind === 'real'
+  const [dataSource, setDataSource] = useState<string | undefined>(chooseSource ? undefined : me.data_kind)
   const [localError, setLocalError] = useState<string | null>(null)
 
   const upload = useMutation({
@@ -120,16 +122,18 @@ function UploadCard({ variant, onUploaded }: { variant: Variant; onUploaded: (ba
       <Flex vertical gap={8}>
         <Typography.Text type="secondary">{variant.intro}</Typography.Text>
         <Flex gap={8} wrap align="center">
-          <Select
-            placeholder="출처 등급 선택(필수)"
-            style={{ width: 240 }}
-            value={dataSource}
-            onChange={setDataSource}
-            options={[
-              { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'real', label: 'real (실제 데이터)' },
-            ]}
-          />
+          {chooseSource && (
+            <Select
+              placeholder="출처 등급 선택(필수)"
+              style={{ width: 240 }}
+              value={dataSource}
+              onChange={setDataSource}
+              options={[
+                { value: 'synthetic', label: '시험용 자료' },
+                { value: 'real', label: 'real (실제 데이터)' },
+              ]}
+            />
+          )}
           <Upload
             accept=".xlsx"
             maxCount={1}
@@ -168,7 +172,9 @@ function UploadCard({ variant, onUploaded }: { variant: Variant; onUploaded: (ba
             업로드·검증
           </Button>
         </Flex>
-        <Typography.Text type="secondary">현재 데이터 환경: {me.data_kind} (같은 출처 등급만 올릴 수 있습니다)</Typography.Text>
+        {chooseSource && (
+          <Typography.Text type="secondary">현재 데이터 환경: {me.data_kind} (같은 출처 등급만 올릴 수 있습니다)</Typography.Text>
+        )}
         {localError && <Alert type="error" showIcon title={localError} />}
         {upload.isError && <Alert type="error" showIcon title={errorMessage(upload.error)} />}
       </Flex>

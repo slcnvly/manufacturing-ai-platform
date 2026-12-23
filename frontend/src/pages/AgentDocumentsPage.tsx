@@ -221,9 +221,6 @@ export function AgentDocumentsPage() {
         입고·출하 AI Agent가 기준을 묻는 질문에 답할 때 찾아보는 문서입니다. 답에는 문서번호·개정·절이 근거로 붙습니다.
         문서에 없는 내용은 "문서에 없음"이라고 답합니다.
       </Typography.Text>
-      {data?.data_kind === 'synthetic' && (
-        <Alert type="info" showIcon title="가상 데이터 환경입니다. 여기의 문서는 설명을 위해 만든 가상 문서이며 실제 기준이 아닙니다." />
-      )}
       {list.isError && <Alert type="error" showIcon title={errorMessage(list.error)} />}
       {data && canWrite && <UploadCard data={data} onDone={() => void refresh()} />}
       <Table<AgentDocument>

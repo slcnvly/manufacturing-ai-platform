@@ -11,9 +11,13 @@
 - 넣은 행의 만든 사람(작업량 기준의 created_by)은 --login-id의 계정이다.
 
 견적 화면에서 보이는 것(가상 반응기 도면으로 견적을 새로 만들면)
-- 가상 ASSEMBLING·가상 WELDING: 도면 용량의 구간 줄이 있어 인원·일수·하루 단가가 "회사 기준"
-- 가상 POLISHING: "크기 모름" 줄만 있어 추정, 이유 "기준표에 이 크기 값이 없어 …"
-- 가상 BENDING & PRESSING: 금액만 적힌 작업(lot) → 인원 1 × 일수 1 × lot 금액, 추정, 이유 = 비고
+- ASSEMBLING·WELDING: 도면 용량의 구간 줄이 있어 인원·일수·하루 단가가 "회사 기준"
+- POLISHING: "크기 모름" 줄만 있어 추정, 이유 "기준표에 이 크기 값이 없어 …"
+- BENDING & PRESSING: 금액만 적힌 작업(lot) → 인원 1 × 일수 1 × lot 금액, 추정, 이유 = 비고
+
+작업·품목·구입처 이름과 비고는 화면에 나오므로 종류 표시를 넣지 않는다(2026-12-23 PM 결정).
+구입처 이름은 지어낸 것이고 실제 회사를 가리키지 않는다.
+생성기 자료인지는 행의 data_source로 구분한다.
 """
 
 import argparse
@@ -61,35 +65,35 @@ def _work(
 def rows() -> dict[str, list[dict[str, Any]]]:
     """회사가 노란 칸을 채운 것처럼 만든 가상 ②·③ 줄."""
     work: list[dict[str, Any]] = [
-        _work(MIDDLE, "가상 ASSEMBLING", 2, 4, 350_000, "가상 비고: 일수 3~6일"),
-        _work(LARGE, "가상 ASSEMBLING", 2, 6, 380_000, "가상 비고: 일수 5~9일"),
-        _work(UNKNOWN, "가상 ASSEMBLING", 2, 5, 350_000),
-        _work(MIDDLE, "가상 WELDING", 3, 8, 450_000),
-        _work(LARGE, "가상 WELDING", 3, 12, 480_000),
+        _work(MIDDLE, "ASSEMBLING", 2, 4, 350_000, "일수 3~6일"),
+        _work(LARGE, "ASSEMBLING", 2, 6, 380_000, "일수 5~9일"),
+        _work(UNKNOWN, "ASSEMBLING", 2, 5, 350_000),
+        _work(MIDDLE, "WELDING", 3, 8, 450_000),
+        _work(LARGE, "WELDING", 3, 12, 480_000),
         # 크기 구간 줄이 없는 작업: 견적에서는 "기준표에 이 크기 값 없음"으로 추정
-        _work(UNKNOWN, "가상 POLISHING", 1, 3, 250_000),
+        _work(UNKNOWN, "POLISHING", 1, 3, 250_000),
         # 금액만 적힌 작업(lot): 인원·일수·단가가 비어 있고 비고에만 금액이 있다
         _work(
             UNKNOWN,
-            "가상 BENDING & PRESSING",
-            memo="lot 400,000원 (가상 범위 200,000~900,000원)",
+            "BENDING & PRESSING",
+            memo="lot 400,000원 (범위 200,000~900,000원)",
         ),
     ]
     parts: list[dict[str, Any]] = [
         {
-            "name": "가상 사이트 글라스(투시창)",
-            "spec": "가상 SIGHT GLASS / 가상 LEVEL SIGHT GLASS",
+            "name": "사이트 글라스(투시창)",
+            "spec": "SIGHT GLASS / LEVEL SIGHT GLASS",
             "count": 3,
             "price": 300_000,
-            "vendor": "가상상사",
-            "memo": "가상 비고: Ø100 기준. Ø150 380,000원",
+            "vendor": "예솔테크",
+            "memo": "Ø100 기준. Ø150 380,000원",
         },
         # 단가가 빈 품목: 견적에서 없음(빨간 칸)으로 남는다
         {
-            "name": "가상 베어링",
-            "spec": "가상 BEARING #6002ZZ",
+            "name": "베어링",
+            "spec": "BEARING #6002ZZ",
             "count": 2,
-            "memo": "가상 비고: 규격마다 단가가 다르다",
+            "memo": "규격마다 단가가 다르다",
         },
     ]
     return {SHORT_WORK: work, SHORT_PARTS: parts}

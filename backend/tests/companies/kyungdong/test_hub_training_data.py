@@ -104,8 +104,11 @@ def test_hub05_drawing_values_counts_and_versioned_export(
     )
     assert touched and sum(r[6] for r in rows[1:]) <= edits
     note = dict(r[:2] for r in _sheet(first.content, "안내"))
-    assert note["버전"] == 1 and note["행 수"] == human and note["데이터 종류"] == "가상 데이터"
-    assert "실제 성능을 뜻하지 않습니다" in note["주의"]
+    assert note["버전"] == 1 and note["행 수"] == human
+    # 2026-12-23 PM 결정: 내려받은 파일에 데이터 종류를 표시하지 않는다
+    assert "데이터 종류" not in note
+    shown = " ".join(str(value) for line in note.items() for value in line)
+    assert "가상" not in shown and "synthetic" not in shown.lower()
 
     second = client.get(f"{URL}/drawing_values/export")
     assert 'filename="training_drawing_values_v2_' in second.headers["content-disposition"]

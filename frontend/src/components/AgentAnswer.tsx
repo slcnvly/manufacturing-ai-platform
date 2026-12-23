@@ -1,4 +1,4 @@
-// AGT-01·AGT-05 공통: Agent 답변, 상태, "근거 확인 필요", "가상 데이터" 표시, 근거(호출한 도구·조건·건수·근거 행) 펼치기.
+// AGT-01·AGT-05 공통: Agent 답변, 상태, "근거 확인 필요", 데이터 종류 표시(실제 데이터일 때만), 근거(호출한 도구·조건·건수·근거 행) 펼치기.
 import { Alert, Collapse, Descriptions, Flex, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { AgentQuestion, AgentToolCall } from '../api/types'

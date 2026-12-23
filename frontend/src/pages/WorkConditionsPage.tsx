@@ -12,7 +12,6 @@ import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const DECIMAL = /^\d+(\.\d{1,4})?$/
 const NEEDS_EQUIPMENT = ['job_seconds', 'job_count']
@@ -160,9 +159,6 @@ export function WorkConditionsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 환경의 작업 조건과 실제 값은 가상 데이터입니다." />
-      )}
       <HelpNote>
         [가정] 조건마다 표준값과 "실제 값을 어디서 가져올지"를 정합니다. 차이(%) = (실제 − 표준) ÷ 표준. 차이가 기준 비율
         {data ? ` ${data.threshold_percent}%` : ''}를 넘으면 빨간색으로 표시합니다(기준은 시스템 설정에서 바꿉니다). 시각이 빠진 공정 실적과 끝나지

@@ -57,9 +57,12 @@ function formatTime(value: string | null): string {
 }
 
 function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }) {
+  const me = useMe()
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
-  const [dataSource, setDataSource] = useState<string | undefined>(undefined)
+  // 2026-12-23 PM 결정: 실제 환경이 아니면 출처 등급 선택 칸을 내지 않고 환경의 값을 그대로 보낸다(내부 표식은 유지).
+  const chooseSource = me.data_kind === 'real'
+  const [dataSource, setDataSource] = useState<string | undefined>(chooseSource ? undefined : me.data_kind)
   const [localError, setLocalError] = useState<string | null>(null)
 
   const upload = useMutation({
@@ -86,16 +89,18 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
           또는 YYYY-MM-DD.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
-          <Select
-            placeholder="출처 등급 선택(필수)"
-            style={{ width: 220 }}
-            value={dataSource}
-            onChange={setDataSource}
-            options={[
-              { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'real', label: 'real (실제 데이터)' },
-            ]}
-          />
+          {chooseSource && (
+            <Select
+              placeholder="출처 등급 선택(필수)"
+              style={{ width: 220 }}
+              value={dataSource}
+              onChange={setDataSource}
+              options={[
+                { value: 'synthetic', label: '시험용 자료' },
+                { value: 'real', label: 'real (실제 데이터)' },
+              ]}
+            />
+          )}
           <Upload
             accept=".xlsx"
             maxCount={1}

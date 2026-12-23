@@ -193,7 +193,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         qte_ml.model_dir(settings),
         data_kind="synthetic",
         source=(
-            f"가상 견적 이력 {len(rows)}건(시스템 규칙 원가 계산 × 잡음 {NOISE_SIGMA:.0%}, "
+            # 화면의 "학습 데이터" 줄에 나온다. 종류 표시는 넣지 않는다(2026-12-23 PM 결정).
+            # 모델 파일의 data_kind는 그대로 남는다
+            f"시스템 규칙 원가 계산으로 만든 견적 이력 {len(rows)}건(잡음 {NOISE_SIGMA:.0%}, "
             f"시드 {SEED}, 규칙 원가가 나오지 않은 {skipped}건 제외)"
         ),
         seed=SEED,

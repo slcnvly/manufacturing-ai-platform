@@ -71,7 +71,6 @@ export function QteOptionPricesTab({ canWrite }: { canWrite: boolean }) {
       <Typography.Text type="secondary">
         제어반과 교반기·부속은 본체에 더하고, 추가 옵션은 합계에 넣지 않고 따로 보여 줍니다. 원가 계산 탭의 "견적별 입력"에서 견적마다 고릅니다.
       </Typography.Text>
-      {list.data?.items.some((o) => o.data_source === 'synthetic') && <Alert type="info" showIcon title="가상 데이터: 지어낸 가격 기준입니다." />}
       {list.isError && <Alert type="error" showIcon title={errorMessage(list.error)} />}
       {canWrite && (
         <Button type="primary" style={{ alignSelf: 'flex-start' }} onClick={() => open('new')}>

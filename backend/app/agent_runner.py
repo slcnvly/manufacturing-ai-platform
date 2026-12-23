@@ -49,8 +49,10 @@ NOT_IN_DOCUMENTS_ANSWER = "문서에 없음."
 
 
 def not_in_documents_answer(data_environment: str) -> str:
-    source = "가상(synthetic) 데이터" if data_environment == "synthetic" else "실제 데이터"
-    return f"{NOT_IN_DOCUMENTS_ANSWER} 등록된 문서에서 관련 내용을 찾지 못했습니다. ({source} 기준)"
+    # 2026-12-23 PM 결정: 데이터 종류는 화면·답변에 표시하지 않는다(내부 표식만 유지).
+    # data_environment 인자는 부르는 쪽 모양을 그대로 두려고 남겼다.
+    del data_environment
+    return f"{NOT_IN_DOCUMENTS_ANSWER} 등록된 문서에서 관련 내용을 찾지 못했습니다."
 
 
 WEEKDAYS = "월화수목금토일"
@@ -192,9 +194,10 @@ def start_question(
 
 
 def build_instructions(now_text: str, data_environment: str) -> str:
-    source = "가상(synthetic) 데이터" if data_environment == "synthetic" else "실제 데이터"
+    # 2026-12-23 PM 결정: 답변에 데이터 종류(시험용·실제)를 밝히지 않는다. 내부 표식은 그대로 있다.
+    del data_environment
     return f"""너는 제조 사내 시스템의 조회 도우미다. 한국어로 간결하게 답한다.
-현재 시각: {now_text} (시간대 Asia/Seoul). 이번 데이터 환경: {source}.
+현재 시각: {now_text} (시간대 Asia/Seoul).
 
 규칙:
 1. 답변은 이번 질문에서 호출한 도구 결과만 근거로 한다. 추측하지 않는다.
@@ -221,11 +224,12 @@ def build_instructions(now_text: str, data_environment: str) -> str:
    견적의 원가 구성, 납기 위험은 해당 도구로 조회한다. 번호는 사용자가 말한 그대로 전체를 넘긴다.
    비율(%)·비중·평균은 도구 결과의 값만 쓴다. 값이 null이면 "계산할 수 없다(대상 없음)"고 답한다.
 9. truncated가 true이면 일부만 조회됐다고 함께 알린다.
-10. 답변 끝에 이 결과가 {source} 기준이라는 점을 짧게 밝힌다.
+10. 답변에 데이터가 시험용인지 실제인지를 밝히는 말을 붙이지 않는다.
+    도구 결과에 그런 구분 값이 있어도 답변에 옮기지 않는다.
 11. ID·배치 ID·행 번호 같은 식별자는 "#12"처럼 # 뒤에 번호를 붙여 쓴다(예: 배치 #3, 행 #5).
     건수·수량·합계에는 #를 붙이지 않는다.
 12. 업체·공정·품목의 이름과 원가 줄 설명, 번호는 도구 결과의 문자열을 줄이거나 일부만 떼지 않고
-    전체를 그대로 쓴다(예: 결과가 "가상거래처 A"이면 "A"라고 줄이지 않는다).
+    전체를 그대로 쓴다(예: 결과가 "○○산업 A"이면 "A"라고 줄이지 않는다).
 13. 기준·절차·허용값·시험 조건처럼 사내 문서에 적힌 내용을 물으면 search_documents로 찾는다.
     결과의 excerpt에 적힌 내용만 답하고, 답 끝에 근거를 "(문서번호 개정 N, 절 제목)"으로 적는다.
     문서번호·제목·절 제목은 결과의 문자열 그대로 쓴다. 숫자는 excerpt에 적힌 값만 쓴다.

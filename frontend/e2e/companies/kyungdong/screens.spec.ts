@@ -12,6 +12,7 @@ import {
   dialog,
   estimateFlow,
   expect,
+  expectNoSyntheticWords,
   field,
   fill,
   homeScreen,
@@ -44,12 +45,13 @@ async function search(page: Page, text: string): Promise<void> {
 test.describe('로그인 전', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('00 로그인 화면 — 회사·데이터 종류 표시', async ({ page, watch }) => {
+  test('00 로그인 화면 — 회사 표시, 데이터 종류 표시는 없다', async ({ page, watch }) => {
     watch.allow(401) // 로그인 전의 내 정보 조회
     await page.goto('/login')
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
     await expect(page.getByText('계정은 환경마다 따로입니다')).toBeVisible()
     await expect(page.getByRole('button', { name: '로그인' })).toBeVisible()
+    // 2026-12-23 PM 결정: 화면 표시는 없애고 내부 표식만 유지한다
+    await expectNoSyntheticWords(page)
   })
 
   test('00b 로그인 화면 — 회사 이름이 위에 있고 시스템 이름은 작게, 로고 파일이 없으면 이름 글자만 (ADM-01)', async ({ page, watch }) => {
@@ -110,8 +112,8 @@ test.describe('관리자', () => {
     await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
     await search(page, ctx.materialLotNo)
     await row(page, ctx.materialLotNo).click()
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
     await expect(page.getByText('영향 범위(이 LOT을 쓴 곳)')).toBeVisible()
+    await expectNoSyntheticWords(page)
     await expect(page.getByText('이 LOT을 쓴 제작 건이 없습니다.')).toBeVisible()
     await search(page, `NO-SUCH-${ctx.runId}`)
     await expect(page.getByText('찾는 원자재 LOT이 없습니다.')).toBeVisible()
@@ -149,7 +151,7 @@ test.describe('관리자', () => {
       await page.getByRole('button', { name: '기준 등록' }).click()
       await choose(page, dialog(page), '검사 종류', type)
       await fill(dialog(page), '검사 항목', item)
-      await fill(dialog(page), '판정 기준', '가상 기준: 허용 범위 안일 것')
+      await fill(dialog(page), '판정 기준', '시험 기준: 허용 범위 안일 것')
       await fill(dialog(page), '하한', '5.8')
       await fill(dialog(page), '상한', '6.2')
       await fill(dialog(page), '단위', 'mm')
@@ -187,7 +189,7 @@ test.describe('관리자', () => {
       await choose(page, dialog(page), '공정', process)
       await fill(dialog(page), '순서', step)
       await fill(dialog(page), '작업', title)
-      await fill(dialog(page), '절차', '가상 절차: 도면과 자재 LOT을 확인한다')
+      await fill(dialog(page), '절차', '시험 절차: 도면과 자재 LOT을 확인한다')
       await save(page)
     }
     await register()
@@ -200,9 +202,9 @@ test.describe('관리자', () => {
     await dialog(page).locator('.ant-modal-close').click()
     await expect(dialog(page)).toBeHidden()
     await created.getByRole('button', { name: '수정' }).click()
-    await fill(dialog(page), '주의 사항', '가상 주의: 보호구 착용')
+    await fill(dialog(page), '주의 사항', '시험 주의: 보호구 착용')
     await save(page)
-    await expect(row(page, title)).toContainText('가상 주의: 보호구 착용')
+    await expect(row(page, title)).toContainText('시험 주의: 보호구 착용')
     await row(page, title).getByRole('button', { name: '삭제' }).click()
     await page.locator('.ant-popconfirm button').filter({ hasText: '삭제' }).click()
     await expect(toast(page, `삭제했습니다. ${process} ${step}단계 · ${title}`)).toBeVisible()
@@ -212,7 +214,8 @@ test.describe('관리자', () => {
   test('35 시스템 설정 — 환경·한도 조회, 업무 설정 변경·범위 거부·기본값으로', async ({ page, watch }) => {
     watch.allow(422)
     await open(page, '/adm-04', '시스템 설정')
-    await expect(page.locator('.ant-card').filter({ hasText: '실행 환경' }).first()).toContainText('가상 데이터')
+    // 2026-12-23 PM 결정: 실행 환경 칸에 데이터 종류를 표시하지 않는다(open이 화면 글자를 본다)
+    await expect(page.locator('.ant-card').filter({ hasText: '실행 환경' }).first()).not.toContainText(/가상|synthetic/i)
     await expect(page.locator('.ant-card').filter({ hasText: '한도와 번호 접두어' }).first()).toContainText('유휴 만료')
     // 비밀값은 화면에 없다
     await expect(page.getByText(/api[ _]?key|postgresql:\/\//i)).toHaveCount(0)
@@ -347,16 +350,20 @@ test.describe('관리자', () => {
     await expect(row(page, '사람이 확정한 도면 값').first()).toContainText('v1 ·')
   })
 
-  test('42 ML분석·영향요인분석 — 가상 학습 표시, 검증 지표, 도면별 예측과 기여 입력', async ({ page }) => {
+  test('42 ML분석·영향요인분석 — 규칙 원가 안내, 검증 지표, 도면별 예측과 기여 입력', async ({ page }) => {
     await open(page, '/qte-05', '견적 금액 예측')
-    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    // 2026-12-23 PM 결정: 무엇으로 학습했는지는 화면에 표시하지 않는다. "학습 데이터" 줄까지 다 뜬 뒤에 본다
+    await expect(page.getByText('규칙 원가를 대체하지 않습니다').first()).toBeVisible()
+    await expect(page.getByText(/학습 데이터: /).first()).toBeVisible()
+    await expectNoSyntheticWords(page)
     await expect(page.getByText('평균 오차율(검증)')).toBeVisible()
     await expect(page.getByText('±5% 안에 든 비율(검증)')).toBeVisible()
     const predicted = row(page, `VQD-${YEAR}-0001`).first()
     await expect(predicted).toBeVisible()
     await expect(predicted).toContainText('원')
     await open(page, '/qte-06', '금액에 영향을 준 항목')
-    await expect(page.getByText('가상 데이터 학습 — 실제 정확도 아님')).toBeVisible()
+    await expect(page.getByText('규칙 원가를 대체하지 않습니다').first()).toBeVisible()
+    await expectNoSyntheticWords(page)
     const importance = page.locator('.ant-card').filter({ hasText: '입력별 비중(모델 전체)' }).first()
     await expect(importance.locator('tr.ant-table-row').first()).toContainText('%')
     const contributions = page.locator('.ant-card').filter({ hasText: '도면별 상위 기여 입력 5개' }).last()
@@ -375,7 +382,7 @@ test.describe('관리자', () => {
     await expect(card).toContainText('기준')
     await expect(card).toContainText('목표')
     await expect(card).toContainText(/대상 \d+건 · 시각 누락 등으로 빠진 건 \d+건/)
-    await expect(card.getByText('가상 데이터')).toBeVisible()
+    await expect(card).not.toContainText(/가상|synthetic/i)
     await expect(page.getByText('정의와 월별 값').first()).toBeVisible()
   })
 
@@ -525,15 +532,16 @@ test.describe('관리자', () => {
     await expect(lots).toContainText('포함')
     const download = page.waitForEvent('download')
     await lots.getByRole('button', { name: '엑셀 내려받기' }).click()
-    expect((await download).suggestedFilename()).toBe('synthetic_material_lots.xlsx')
+    expect((await download).suggestedFilename()).toBe('data_material_lots.xlsx')
     await expect(toast(page, '내려받았습니다. 입고(원자재 LOT)')).toBeVisible()
   })
 
   test('19 데이터시각화 — 리드타임 KPI 요약', async ({ page }) => {
     await page.goto('/hub-03')
-    await expect(page.getByText('데이터 환경:')).toBeVisible()
     const section = page.locator('.ant-card').filter({ hasText: '5. 리드타임 KPI' }).first()
     await expect(section).toContainText('제조 리드타임')
+    // 2026-12-23 PM 결정: 데이터 종류를 알리는 줄은 화면에 없다
+    await expect(page.getByText('데이터 환경:')).toHaveCount(0)
     await expect(section).toContainText('수주출하 리드타임')
     await expect(section.getByRole('link', { name: 'KPI 화면에서 자세히' })).toBeVisible()
     await expect(page.getByText('1. 수주')).toBeVisible()
@@ -545,11 +553,11 @@ test.describe('관리자', () => {
     await page.getByRole('tab', { name: '자료 요청 표 가져오기' }).click()
     const card = page.locator('.ant-card').filter({ hasText: '채운 표 선택' }).first()
     await expect(card).toBeVisible()
-    await card.locator('.ant-select').first().click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    // 2026-12-23 PM 결정: 출처 선택 칸은 없다(환경의 값이 그대로 간다)
+    await expect(card.locator('.ant-select')).toHaveCount(0)
     const inputs = card.locator('input[type="file"]')
-    await inputs.nth(0).setInputFiles(join(FIXTURES, 'request', '가상_자료요청_표_채운것.xlsx'))
-    await inputs.nth(1).setInputFiles(join(FIXTURES, 'request', '가상_자료요청_표_보낸것.xlsx'))
+    await inputs.nth(0).setInputFiles(join(FIXTURES, 'request', '자료요청_표_채운것.xlsx'))
+    await inputs.nth(1).setInputFiles(join(FIXTURES, 'request', '자료요청_표_보낸것.xlsx'))
     await card.getByRole('button', { name: '업로드·검증' }).click()
     await expect(toast(page, /업로드했습니다/)).toBeVisible()
     const detail = page.locator('.ant-card').filter({ hasText: '검증 결과' }).first()
@@ -586,10 +594,10 @@ test.describe('관리자', () => {
     await expect(row(page, 'VQ-R-02').first()).toContainText('수주')
     await expect(row(page, 'VQ-R-02').first()).toContainText('6,000,000원')
 
-    // 시스템 계산 vs 최종 견적: 최종·수주 표시가 있는 건만, 가상 데이터 표시
+    // 시스템 계산 vs 최종 견적: 최종·수주 표시가 있는 건만. 데이터 종류 표시는 없다(2026-12-23 PM 결정)
     await page.getByRole('tab', { name: '시스템 계산 vs 최종 견적' }).click()
-    await expect(page.getByText('가상 데이터 — 실제 정확도 아님')).toBeVisible()
     await expect(page.getByText('평균 오차율', { exact: true })).toBeVisible()
+    await expectNoSyntheticWords(page)
     await expect(page.getByText('±10% 안에 든 비율')).toBeVisible()
     // 앞의 탭(견적 이력)의 표가 DOM에 남아 있으므로 지금 보이는 탭 안에서만 찾는다
     const accuracy = page.getByRole('tabpanel', { name: '시스템 계산 vs 최종 견적' })
@@ -607,8 +615,8 @@ test.describe('관리자', () => {
     await page.goto('/hub-01')
     const card = page.locator('.ant-card').filter({ hasText: '수주 엑셀 업로드' }).first()
     await expect(card).toBeVisible()
-    await card.locator('.ant-select').first().click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    // 2026-12-23 PM 결정: 출처 선택 칸은 없다(환경의 값이 그대로 간다)
+    await expect(card.locator('.ant-select')).toHaveCount(0)
     await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'b', '01_normal.xlsx'))
     await card.getByRole('button', { name: /업로드/ }).last().click()
     const uploaded = toast(page, /업로드했습니다/)
@@ -640,12 +648,12 @@ test.describe('관리자', () => {
     await page.goto('/hub-01')
     await page.getByRole('tab', { name: 'Agent 문서' }).click()
     await expect(page.getByRole('heading', { name: 'Agent 문서' })).toBeVisible()
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
+    await expectNoSyntheticWords(page)
     // 이 스택은 임베딩 모델을 비워 두었으므로(OpenAI 호출 없음) 색인을 만들 수 없다는 안내가 보인다
     await expect(page.getByText('지금은 색인을 만들 수 없습니다')).toBeVisible()
     const card = page.locator('.ant-card').filter({ hasText: '문서 등록' }).first()
     const docNo = `E2E-${ctx.runId}`
-    const body = '# 자동 테스트 문서\n\n> 가상 문서입니다.\n\n## 1. 기준\n\n시험 압력은 설계 압력의 1.5배로 한다.\n'
+    const body = '# 자동 테스트 문서\n\n> 자동 테스트가 올린 문서입니다.\n\n## 1. 기준\n\n시험 압력은 설계 압력의 1.5배로 한다.\n'
     // 글 문서가 아닌 파일은 화면에서 막는다
     await card.locator('input[type="file"]').setInputFiles({ name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') })
     await expect(card.getByText('.txt 또는 .md 파일만 올릴 수 있습니다.')).toBeVisible()
@@ -743,8 +751,8 @@ test.describe('관리자', () => {
     await expect(card).toContainText('.pdf')
     // 내용이 PDF가 아닌 파일은 거부된다
     watch.allow(400)
-    await card.locator('.ant-select').first().click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
+    // 2026-12-23 PM 결정: 출처 선택 칸은 없다(환경의 값이 그대로 간다)
+    await expect(card.locator('.ant-select')).toHaveCount(0)
     await card.locator('input[type="file"]').setInputFiles({ name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') })
     await card.getByRole('button', { name: /업로드/ }).last().click()
     await expect(page.getByText(/형식이 아니거나 확장자와 다릅니다/).first()).toBeVisible()
@@ -782,7 +790,7 @@ test.describe('관리자', () => {
     await expect(page.getByRole('heading', { name: '견적서 작성' })).toBeVisible()
     await expect(page.getByRole('tab', { name: '규칙 원가·기준' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText(/규칙 원가 · 단가 기준일/).first()).toBeVisible()
-    await expect(page.getByText('가상 데이터: 가상 단가·임률로 계산한 원가입니다.').first()).toBeVisible()
+    await expectNoSyntheticWords(page)
     // 견적 구조(QTE-03): 운반·설치, 일반관리비·기업이윤 줄과 견적별 입력. 값을 바꿔 다시 계산한다
     const inputs = page.locator('.ant-card').filter({ hasText: '견적별 입력' }).last()
     await expect(inputs.getByLabel('곱하는 바탕')).toBeVisible()
@@ -796,8 +804,8 @@ test.describe('관리자', () => {
     await expect(page.getByRole('cell', { name: '제어반', exact: true }).first()).toBeVisible()
     // 옵션·제어반 가격 탭: 가상 가격 기준이 보이고, 새 기준을 추가할 수 있다
     await page.getByRole('tab', { name: '옵션·제어반 가격' }).click()
-    await expect(page.getByText('가상 데이터: 지어낸 가격 기준입니다.')).toBeVisible()
-    await expect(row(page, 'VO-CP-STD')).toContainText('가상 제어반(기본)')
+    await expect(row(page, 'VO-CP-STD')).toContainText('제어반(기본)')
+    await expectNoSyntheticWords(page)
     await page.getByRole('button', { name: '가격 기준 추가' }).click()
     const dialog = page.getByRole('dialog')
     const code = `E2E-OPT-${Date.now() % 100000}`
@@ -808,11 +816,11 @@ test.describe('관리자', () => {
     await expect(row(page, code)).toContainText('123,000원')
     // 작업량 기준 탭: 가상 기준이 보이고, 원가 계산에는 제작 줄(인원 × 일수)이 있다
     await page.getByRole('tab', { name: '작업량 기준' }).click()
-    await expect(page.getByText('가상 데이터: 지어낸 작업량 기준입니다.')).toBeVisible()
-    await expect(page.getByText('가상 용접·조립 (VW-WELD)').first()).toBeVisible()
+    await expect(page.getByText('용접·조립 (VW-WELD)').first()).toBeVisible()
+    await expectNoSyntheticWords(page)
     await page.getByRole('tab', { name: '원가 계산' }).click()
     await expect(page.getByRole('cell', { name: '제작', exact: true }).first()).toBeVisible()
-    await expect(page.getByText(/제작 · 가상 용접·조립 · 2명 × \d+(\.\d+)?일/)).toBeVisible()
+    await expect(page.getByText(/제작 · 용접·조립 · 2명 × \d+(\.\d+)?일/)).toBeVisible()
     const quote = page.locator('.ant-card').filter({ hasText: '견적서' }).last()
     await expect(quote).toContainText(/QT-\d{8}-\d{5}/)
     await expect(quote).toContainText('금액(원)')
@@ -1165,7 +1173,7 @@ test.describe('입고·출하 역할', () => {
     await expect(row(page, '입고(원자재 LOT)')).toContainText('권한 없음(열을 빼고 내려받음)')
     const download = page.waitForEvent('download')
     await row(page, '입고(원자재 LOT)').getByRole('button', { name: '엑셀 내려받기' }).click()
-    expect((await download).suggestedFilename()).toBe('synthetic_material_lots.xlsx')
+    expect((await download).suggestedFilename()).toBe('data_material_lots.xlsx')
   })
 
   test('31 견적 금액 권한 — 금액 권한이 없는 역할은 LOT추적에서 견적 금액을 못 본다', async ({ page }) => {
@@ -1231,6 +1239,50 @@ test.describe('관리자(마무리)', () => {
     // 동작과 대상은 우리말 이름으로 보인다(영문 코드가 표에 그대로 나오지 않는다)
     const cells = await body.locator('td').allInnerTexts()
     expect(cells.filter((text) => /^[a-z_]+(\.[a-z_]+)+$|^[a-z_]+ #\d+$/.test(text.trim()))).toEqual([])
+  })
+
+  test('51 목록 화면 위의 요약 — 숫자를 누르면 아래 표가 그 조건으로 걸러진다 (PRC-01, SHP-01~04, INB-01~02, HUB-02, QTE-03)', async ({ page }) => {
+    test.setTimeout(180_000)
+    // 요약을 넣은 화면 9곳(docs/kyungdong/decisions-for-pm.md "목록 화면 위의 요약")
+    const screens: [string, string][] = [
+      ['/prc-01', 'orders'],
+      ['/shp-01', 'shipments'],
+      ['/shp-02', 'lot_trace'],
+      ['/shp-03', 'inspections'],
+      ['/shp-04', 'claims'],
+      ['/inb-01', 'lots'],
+      ['/inb-02', 'lot_history'],
+      ['/hub-02', 'sales_orders'],
+      ['/qte-03', 'estimates'],
+    ]
+    for (const [path, screen] of screens) {
+      await page.goto(path)
+      // 수주 조회의 요약은 접힌 "전체 목록·검색" 안에 있다(표가 거기 있다)
+      if (screen === 'sales_orders') await page.getByText('전체 목록·검색(수주 줄 전체)').click()
+      const summary = page.getByTestId(`list-summary-${screen}`)
+      const tiles = summary.getByRole('group', { name: '요약 숫자' }).getByRole('button')
+      await expect(tiles.first(), `${path} 요약`).toBeVisible()
+      await expectNoSyntheticWords(page)
+      const labels = await tiles.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''))
+      // 0건이 아닌 첫 칸을 누른다. 그 조건으로 다시 읽은 목록의 건수가 칸의 숫자와 같아야 한다
+      const pick = labels.find((label) => !label.endsWith(' 0건'))
+      if (!pick) continue
+      const count = Number(/ (\d+)건$/.exec(pick)?.[1])
+      const filtered = page.waitForResponse((response) => response.url().includes('focus=') && response.request().method() === 'GET')
+      await summary.getByRole('button', { name: pick, exact: true }).click()
+      const body = (await (await filtered).json()) as { total?: number }
+      if (typeof body.total === 'number') expect(body.total, `${path} ${pick}`).toBe(count)
+      await expect(summary.getByRole('button', { name: pick, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(summary.getByLabel('걸린 조건')).toContainText('만 보는 중')
+      await page.screenshot({ path: join(OUT, `51-summary-${screen}.png`), fullPage: true })
+      await summary.getByRole('button', { name: '전체 보기' }).click()
+      await expect(summary.getByLabel('걸린 조건')).toHaveCount(0)
+    }
+    // 급한 순서의 단추는 그 건을 바로 연다(공정실적관리: 그 제작 건의 공정 창)
+    await page.goto('/prc-01')
+    const urgent = page.getByTestId('list-summary-orders').getByRole('group', { name: '급한 순서' })
+    await urgent.getByRole('button').first().click()
+    await expect(page.getByRole('dialog').first()).toBeVisible()
   })
 
   test('50 점검 그림 — 기능 45개의 화면과 탭을 메뉴 순서대로 한 장씩 남긴다', async ({ page }) => {

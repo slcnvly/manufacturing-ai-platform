@@ -11,8 +11,8 @@ import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/type
 import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type ResultFilter = 'all' | 'pass' | 'fail'
@@ -47,14 +47,28 @@ export function InspectionsPage() {
   const [open, setOpen] = useState(false)
   const chosenType = Form.useWatch('inspection_type', form)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 찾는 말·종류·결과 고르기는 처음으로 돌아간다
+  const [focus, setFocus] = useState<string | null>(null)
+  // 찾는 말 칸을 화면이 바꿀 때만 새로 그린다(사람이 칠 때는 그대로 둔다)
+  const [searchKey, setSearchKey] = useState(0)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setKeyword('')
+    setSearchKey((n) => n + 1)
+    setResult('all')
+    setKind(undefined)
+    setPage(1)
+  }
+
   const inspections = useQuery({
-    queryKey: ['shp', 'inspections', page, keyword, result, kind],
+    queryKey: ['shp', 'inspections', page, keyword, result, kind, focus],
     queryFn: () =>
       apiFetch<InspectionPage>('/shp/inspections', {
         query: {
           page,
           page_size: PAGE_SIZE,
           result,
+          ...(focus ? { focus } : {}),
           ...(keyword ? { q: keyword } : {}),
           ...(kind ? { inspection_type: kind } : {}),
         },
@@ -104,9 +118,7 @@ export function InspectionsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {inspections.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 검사 결과는 가상 데이터이며 실제 검사 실적이 아닙니다." />
-      )}
+      <ListSummary screen="inspections" scope="shp" focus={focus} onFocus={pickFocus} />
       {required.length > 0 && (
         <HelpNote>
           [가정] {required.map((t) => t.name).join(', ')}의 가장 최근 결과가 모두 합격인 {word('production_order')}만 출하 완료를 넣을 수
@@ -145,7 +157,9 @@ export function InspectionsPage() {
       </Card>
       <Flex gap={8} wrap align="center">
         <Input.Search
+          key={searchKey}
           allowClear
+          defaultValue={keyword}
           placeholder="원자재 LOT 번호·수주번호·검사자"
           style={{ width: 300 }}
           onSearch={(value) => {

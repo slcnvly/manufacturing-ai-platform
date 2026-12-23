@@ -160,6 +160,20 @@ PROFILE = CompanyProfile(
         "ml_input_examples": "내경·높이·두께·용량·재질",
         "shipping_document_examples": "출하 검사·수압 시험 기준, 클레임 대응 절차",
     },
+    # 목록 화면 맨 위의 요약(2026-12-23 PM 미팅). 화면마다의 칸은 docs/kyungdong/decisions-for-pm.md
+    list_summaries=frozenset(
+        {
+            "orders",
+            "shipments",
+            "lot_trace",
+            "lots",
+            "lot_history",
+            "inspections",
+            "claims",
+            "sales_orders",
+            "estimates",
+        }
+    ),
     notification_rules=(
         "delivery_risk",
         "inspection_fail",

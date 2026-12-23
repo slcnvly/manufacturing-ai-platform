@@ -39,7 +39,7 @@ import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
 import { CaseChain } from '../components/CaseChain'
-import { DataSourceTag } from '../components/DataSourceTag'
+import { ListSummary } from '../components/ListSummary'
 
 type State = 'sure' | 'estimated' | 'missing'
 
@@ -572,9 +572,11 @@ export function EstimatePage() {
   // 확정은 되돌릴 수 없어서, 단추를 누르면 확인 창을 먼저 띄운다
   const [confirming, setConfirming] = useState(false)
   const kit = useQuery({ queryKey: ['qte', 'estimate-kit'], queryFn: () => apiFetch<Kit>('/qte/estimate-kit'), retry: false })
+  // 화면 위 요약에서 고른 조건(없으면 null)
+  const [focus, setFocus] = useState<string | null>(null)
   const list = useQuery({
-    queryKey: LIST_KEY,
-    queryFn: () => apiFetch<{ items: Estimate[] }>('/qte/estimates'),
+    queryKey: [...LIST_KEY, focus],
+    queryFn: () => apiFetch<{ items: Estimate[] }>('/qte/estimates', { query: focus ? { focus } : {} }),
     enabled: kit.isSuccess,
   })
   const customers = useQuery({
@@ -875,6 +877,14 @@ export function EstimatePage() {
   return (
     <Flex vertical gap={12}>
       <style>{PAGE_STYLE}</style>
+      <ListSummary
+        screen="estimates"
+        scope="qte"
+        className="estimate-no-print"
+        focus={focus}
+        onFocus={setFocus}
+        onOpen={(row) => open(row.id)}
+      />
       <Card size="small" title="견적 작성" className="estimate-no-print" extra={<NewEstimate kit={k} onCreated={(made) => { applied(made); open(made.id) }} />}>
         <Table<Estimate>
           size="small"
@@ -954,17 +964,10 @@ export function EstimatePage() {
               </Button>
             </Space>
           </Flex>
-          {/* 상태 띠 한 줄: 가상 표시, 남은 건수, 다음 확인, 한꺼번에 확인, 확정 */}
+          {/* 상태 띠 한 줄: 남은 건수, 다음 확인, 한꺼번에 확인, 확정 */}
           <Card size="small" className="estimate-no-print" aria-label="견적 상태" styles={{ body: { padding: '6px 12px' } }}>
             <Flex justify="space-between" align="center" wrap gap={8}>
               <Space wrap size={8}>
-                {e.data_source === 'synthetic' && (
-                  <Tooltip title="가상 단가와 가상 견적 이력으로 만든 견적입니다. 실제 견적이 아닙니다.">
-                    <span>
-                      <DataSourceTag source={e.data_source} />
-                    </span>
-                  </Tooltip>
-                )}
                 <Typography.Text strong data-testid="estimate-summary-text">
                   {e.status === 'confirmed' ? (
                     doneText(e.estimated_count)

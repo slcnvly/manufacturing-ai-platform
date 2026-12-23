@@ -125,7 +125,7 @@ docker compose exec backend python -m app.cli create-admin --login-id admin --di
 - 역할: admin, estimator(영업·견적), production(생산·품질), logistics(입고·출하), viewer.
   권한표는 `backend/app/permissions.py` 한 파일에 있습니다(실제 조직 확인 전 임시값).
 - 메뉴 숨김은 편의 기능이며 권한 검사는 백엔드가 합니다.
-- 화면 상단에는 회사 이름과 데이터 종류(`COMPANY`, `DATA_KIND`. 가상이면 "가상 데이터 환경")가 항상 표시됩니다.
+- 화면 왼쪽 위에는 회사 로고·이름이 표시됩니다. 데이터 종류(`DATA_KIND`)는 가상 환경에서는 화면에 표시하지 않습니다(2026-12-23 PM 결정, 내부 표식만 유지). 실제 환경에서는 위쪽에 "실제 데이터 환경" 띠가 나옵니다.
 - 메뉴 정의는 `frontend/src/features.json` 한 파일입니다. `docs/<회사>/requirements.md` 기능 표와
   ID·상위 메뉴·기능명이 다르면 CI의 동기화 검사가 실패합니다.
 
@@ -269,7 +269,7 @@ docker compose --profile iot ps
 docker compose --profile iot stop plc-sim edge-collector mqtt iot-ingest   # 멈추기(볼륨은 남는다)
 ```
 
-- 화면: `AI 대시보드 > 설비상태 모니터링`, `공정관리 > 공정 데이터 모니터링`. 가상 설비의 값이므로 "가상 데이터" 안내가 보입니다.
+- 화면: `AI 대시보드 > 설비상태 모니터링`, `공정관리 > 공정 데이터 모니터링`. 가상 설비의 값이지만 화면에는 따로 표시하지 않습니다(2026-12-23 PM 결정).
 - 브로커 계정·비밀번호·주제 권한은 `iot-init`이 회사 × 데이터 종류별 볼륨에 자동으로 만듭니다. `.env`에 넣을 것이 없습니다.
 - 가상 PLC는 가상 데이터 환경(`DATA_KIND=synthetic`)에서만 뜹니다. 실제 데이터 환경에서는 종료합니다.
 - 장애 확인: `docker compose stop mqtt` 후 잠시 뒤 `docker compose --profile iot start mqtt` → 멈춘 동안의 값이 순서대로 들어옵니다(수집 서비스 `iot-ingest`도 같음).

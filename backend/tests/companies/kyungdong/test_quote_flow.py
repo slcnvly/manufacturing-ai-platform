@@ -117,7 +117,7 @@ def test_qte_flow_generator_links_drawing_quote_order_and_shipment(
     """도면 → 견적서 → 수주 → 제작 건 → 출하가 같은 번호로 이어지고 다시 돌리면 건너뛴다."""
     client = admin_client(make_client, test_engine)
     lines = generate(client, test_engine)
-    assert lines[0].startswith("가상 표준 BOM")
+    assert lines[0].startswith("표준 BOM")
     assert len(lines) == 5 and "출하 · 클레임" in lines[1] and "공정 중" in lines[4]
     year = f"{NOW:%y}"
     order_no, drawing_no = f"VQO-{year}-0001", f"VQD-{year}-0001"

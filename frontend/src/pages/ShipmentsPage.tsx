@@ -11,9 +11,9 @@ import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../ap
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
+import { ListSummary } from '../components/ListSummary'
 import { LateSplit } from '../components/LateSplit'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'planned' | 'shipped'
@@ -175,11 +175,23 @@ export function ShipmentsPage() {
   // null = 닫힘, 'new' = 등록, 그 밖 = 수정할 출하
   const [editing, setEditing] = useState<Shipment | 'new' | null>(null)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 찾는 말과 상태 고르기는 처음으로 돌아간다
+  const [focus, setFocus] = useState<string | null>(null)
+  // 찾는 말 칸을 화면이 바꿀 때만 새로 그린다(사람이 칠 때는 그대로 둔다)
+  const [searchKey, setSearchKey] = useState(0)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setKeyword('')
+    setSearchKey((n) => n + 1)
+    setState('all')
+    setPage(1)
+  }
+
   const shipments = useQuery({
-    queryKey: ['shp', 'shipments', page, keyword, state],
+    queryKey: ['shp', 'shipments', page, keyword, state, focus],
     queryFn: () =>
       apiFetch<ShipmentPage>('/shp/shipments', {
-        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}) },
+        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}), ...(focus ? { focus } : {}) },
       }),
     placeholderData: keepPreviousData,
   })
@@ -274,12 +286,23 @@ export function ShipmentsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {shipments.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다." />
-      )}
+      <ListSummary
+        screen="shipments"
+        scope="shp"
+        focus={focus}
+        onFocus={pickFocus}
+        onOpen={(row) => {
+          setFocus(null)
+          setState('all')
+          setKeyword(row.q)
+          setSearchKey((n) => n + 1)
+          setPage(1)
+        }}
+      />
       <TodayShipments canWrite={canWrite} />
       <Flex gap={8} wrap align="center">
         <Input.Search
+          key={searchKey}
           allowClear
           defaultValue={keyword}
           placeholder="출하번호·제품 LOT·수주번호·고객사"

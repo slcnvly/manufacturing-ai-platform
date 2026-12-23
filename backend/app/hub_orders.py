@@ -31,6 +31,7 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import (
     ACTIVE_IMPORT_STATUSES,
     Customer,
@@ -77,7 +78,7 @@ REVALIDATION_FAILED_DETAIL = (
     "오류 행을 확인한 뒤 취소하고 다시 업로드해 주세요."
 )
 CONFLICT_DETAIL = "다른 확정과 충돌했습니다. 다시 시도해 주세요."
-SYNTHETIC_ONLY_DETAIL = "가상 데이터 환경에서는 실제 데이터(real)를 올릴 수 없습니다."
+SYNTHETIC_ONLY_DETAIL = "이 환경에는 실제 데이터 등급의 파일을 올릴 수 없습니다."
 ENV_MISMATCH_DETAIL = "현재 데이터 환경과 다른 출처 등급의 파일은 올릴 수 없습니다."
 
 UploadDataSource = Literal["synthetic", "real"]
@@ -532,16 +533,21 @@ def cancel_order_import(batch_id: int, request: Request, current: Writer, db: Db
 def list_sales_orders(
     _: Reader,
     db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
     order_date_from: date | None = None,
     order_date_to: date | None = None,
     customer_code: str | None = None,
     item_code: str | None = None,
     batch_id: int | None = None,
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> SalesOrderPage:
-    """확정된 수주 조회(HUB-02). 기간은 수주일자 기준 from 이상 to 이하."""
-    conditions: list[Any] = []
+    """확정된 수주 조회(HUB-02). 기간은 수주일자 기준 from 이상 to 이하.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
+    conditions: list[Any] = focus_conditions("sales_orders", focus, db, settings)
     if order_date_from is not None:
         conditions.append(SalesOrder.order_date >= order_date_from)
     if order_date_to is not None:

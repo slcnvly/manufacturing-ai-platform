@@ -1,7 +1,8 @@
 """가상(synthetic) 압력용기 DXF 생성기 (QTE-01 테스트·synthetic 시연).
 
 실제 회사 도면이 아니다. 치수(D, H, t)를 바꿔 만들 수 있어, 도면 치수가 바뀌면 추출 Feature와
-(QTE-2의) BOM 수량이 바뀌는 것을 보여주는 데 쓴다. 표제란 텍스트에 "가상 도면"을 넣는다.
+(QTE-2의) BOM 수량이 바뀌는 것을 보여주는 데 쓴다. 도면 글자에는 종류 표시를 넣지 않는다
+(2026-12-23 PM 결정). 생성기 도면인지는 도면번호의 V 접두어와 행의 data_source로 구분한다.
 """
 
 import io
@@ -68,7 +69,8 @@ def vessel_document(spec: VesselSpec | None = None) -> Drawing:
         f"MATERIAL : {spec.material}",
         f"CAPACITY : {spec.capacity_l:,}L",
         f"DESIGN PRESS : {spec.design_pressure}",
-        "가상 도면(synthetic) - 실제 회사 도면 아님",
+        # 도면 글자는 화면의 미리보기·추출 결과에 나온다. 종류 표시는 넣지 않는다
+        "NOTE : ALL DIMENSIONS IN MM",
     ]
     for i, note in enumerate(notes):
         msp.add_text(note, dxfattribs={"height": 30}).set_placement((-r - 1200, h - i * 60))
@@ -139,7 +141,7 @@ def vessel_pdf_bytes(spec: VesselSpec | None = None, pages: int = 1) -> bytes:
         (60, 676, 14, f"MATERIAL : {spec.material}"),
         (60, 652, 14, f"CAPACITY : {spec.capacity_l:,}L"),
         (60, 628, 14, f"DESIGN PRESS : {spec.design_pressure}"),
-        (60, 604, 12, "SYNTHETIC DRAWING - NOT A REAL COMPANY DRAWING"),
+        (60, 604, 12, "NOTE : ALL DIMENSIONS IN MM"),
         (830, 100, 12, "DWG NO"),
         (930, 100, 12, spec.drawing_no),
         (830, 70, 12, "SCALE 1/20"),

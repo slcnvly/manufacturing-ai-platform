@@ -22,6 +22,7 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, InspectionType, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import Customer, Inspection, MaterialLot, ProductionOrder
 from app.permissions import require_action, require_permission
 from app.trace import completed_shipments, inspection_gaps, order_target_no
@@ -165,13 +166,17 @@ def list_inspections(
     q: Annotated[str | None, Query(max_length=100)] = None,
     result: Annotated[Literal["all", "pass", "fail"], Query()] = "all",
     inspection_type: Annotated[str | None, Query(max_length=32)] = None,
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> InspectionPage:
-    """검사 결과 목록(최근 검사 먼저). q는 원자재 LOT 번호·수주번호·검사자의 일부."""
+    """검사 결과 목록(최근 검사 먼저). q는 원자재 LOT 번호·수주번호·검사자의 일부.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
     profile = profile_for(settings)
     types = _types(profile)
-    conditions = []
+    conditions = focus_conditions("inspections", focus, db, settings)
     if q and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(

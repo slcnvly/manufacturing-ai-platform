@@ -24,6 +24,7 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, final_process_code, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import Customer, ProcessResult, ProductionOrder
 from app.permissions import require_permission
 
@@ -235,12 +236,16 @@ def list_orders(
     settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
     state: Annotated[Literal["all", "not_started", "in_progress", "completed"], Query()] = "all",
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> OrderProgressPage:
-    """제작 건 목록과 공정 진행(최근 수주번호 먼저). q는 수주·작업지시번호·제품·고객사의 일부."""
+    """제작 건 목록과 공정 진행(최근 수주번호 먼저). q는 수주·작업지시번호·제품·고객사의 일부.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
     profile = profile_for(settings)
-    conditions = []
+    conditions = focus_conditions("orders", focus, db, settings)
     if q and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(
