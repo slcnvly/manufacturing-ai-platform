@@ -229,16 +229,16 @@
 
 1. 30일이 지난 자료의 분 단위 요약(결정 B의 뒷부분). 지금은 보관 기간이 지난 원본을 지우는 명령만 있다.
 2. 지우기(`ext-status prune`)를 돌리는 주기와 방법.
-3. 배포용 compose의 수집기 서비스. 지금은 개발용 compose에만 있다.
+3. ~~배포용 compose의 수집기 서비스.~~ 2026-12-24에 넣었다(11-6).
 4. 작업지시·원자재 LOT 연결 조회와 화면(6절, 결정 D·E).
 5. 데이터 요청 문서(`data-requests/equipment-plc.md`)를 이 방식에 맞게 고치기.
 6. 회사에 물을 것(11-2의 모호한 곳): 기간 기본값과 `이후`, 끊긴 동안의 이력, 생산 시각 형식, 권한 없음·잘못된 인자의 오류 코드, 라인 ↔ 설비 대응.
 
 ### 11-4. 실제 접속 전 확인 순서
 
-실제 서버의 값은 실제 데이터 환경(`DATA_KIND=real`)에서만 받는다. **실제 데이터용 DB가 먼저 있어야 한다.** 아래는 시연 서버(수집기가 돌 곳)에서만, 한 단계씩 **사용자가 허락한 뒤 한 번씩** 한다. 같은 계정을 다른 프로그램(DB 뷰어 등)이 쓰고 있으면 그 접속이 끊긴다.
+실제 서버의 값은 실제 자료를 두는 DB에만 받는다. 시연 서버에서는 그 DB가 **설비 상태 전용 DB**다(11-6, 2026-12-24 사용자 결정). 아래는 시연 서버(수집기가 돌 곳)에서만, 한 단계씩 **사용자가 허락한 뒤 한 번씩** 한다. 같은 계정을 다른 프로그램(DB 뷰어 등)이 쓰고 있으면 그 접속이 끊긴다. 시연 서버에서 명령을 돌리는 방법은 11-6에 있다.
 
-1. 실제 데이터 환경의 `.env`에 11-5의 값을 사용자가 직접 넣는다. `EXT_STATUS_ENABLED`는 아직 켜지 않는다.
+1. 시연 서버의 배포 값 파일(`prod.env`)에 11-5의 값을 사용자가 직접 넣는다. `EXT_STATUS_ENABLED`는 아직 켜지 않는다.
 2. 비트표 넣기(접속 없음): 받은 비트표를 서버에 두고
    `python -m app.companies.onetouch.status_bits --in <받은 CSV> --out <바꾼 CSV> --effective-from <YYYY-MM-DD>` →
    `python -m app.cli import-status-bits --file <바꾼 CSV>`
@@ -269,3 +269,30 @@
 | `EXT_STATUS_TIME_ZONE` | 상태 서버의 현지 시간대(시각에 시간대 표시가 없다) |
 
 꼭 넣어야 하는 것은 위의 여섯 줄(켜기, 주소, 계정, 비밀번호, 기기 이름, 자리 이름)이고 나머지는 기본값이 있다.
+
+### 11-6. 시연 서버의 설비 상태 전용 DB와 수집기 서비스 (2026-12-24 사용자 결정)
+
+시연 서버는 생성기 자료 환경이다. 실제 라인 값을 그 DB에 섞지 않으려고, 같은 DB 서버에 **설비 상태 전용 DB**를 하나 더 두고 수집기와 "라인 상태" 화면이 그 DB만 쓴다(공통 틀: `backend/app/iot/ext_status/store.py`).
+
+| 무엇 | 내용 |
+|---|---|
+| 전용 DB | 이름 `app_onetouch_status_real`(배포 compose의 기본값, `EXT_STATUS_DB_NAME`으로 바꿀 수 있다). 표식은 이 회사 / real. 구조는 같은 migration으로 만들고 설비 상태 표만 채운다 |
+| 만들기 | 배포 compose의 `ext-status-db` 서비스가 사이트를 띄울 때마다 한 번 돈다(없으면 생성 → 사전 검사 → migration → 표식 확인). 실패해도 사이트는 뜬다. 결과는 `docker compose logs ext-status-db` |
+| 백업 | 백업 서비스가 전용 DB도 하루 한 번 같은 폴더에 백업한다(`app_onetouch_status_real_<날짜_시각>.dump`). S3 복사는 지금 있는 폴더 복사가 함께 올린다 |
+| 화면 | 전용 DB가 비어 있거나, 수집이 꺼져 있거나(`EXT_STATUS_ENABLED`), 전용 DB를 읽지 못하면 "라인 상태" 묶음에 "아직 연결되지 않음"만 나온다(오류 화면 없음). 수집을 끄면 전에 받은 값도 보여 주지 않는다 |
+| 수집기 | 배포 compose의 `ext-status` 서비스. profile이 있어야 뜨고 `EXT_STATUS_ENABLED=true`여야 돈다(기본 꺼짐). 서비스를 둘로 늘리지 않는다. 전용 DB에는 실제 서버 원본만 쓴다(흉내 서버 주소 `sim://`은 거부) |
+| 예시 자료의 라인 상태 | 생성기가 넣은 흉내 라인 상태는 생성기 자료 DB에 그대로 있지만 시연 서버 화면에는 나오지 않는다(화면은 전용 DB만 본다). 개발 컴퓨터(전용 DB 이름을 주지 않은 환경)에서는 전처럼 흉내 자료가 나온다 |
+| 작업지시·코일 연결 | 실제 작업지시 번호·코일 코드를 생성기 자료 DB의 작업지시·원자재 LOT과 글자로 견준다. 예시 자료와는 대개 이어지지 않는다(번호만 보인다) |
+
+시연 서버에서 명령을 돌리는 방법(`$C` = `docker compose -f docker-compose.prod.yml --env-file deploy/onetouch/prod.env`). 접속 정보는 `ext-status` 서비스에만 들어가므로 확인 명령도 그 서비스로 돌린다.
+
+| 할 일 | 명령 |
+|---|---|
+| 상태 확인(로그인 없음, 요청 1번) | `$C --profile ext-status run --rm ext-status python -m app.cli ext-status probe health --yes-connect` |
+| 로그인 → 현재 상태 1번 → 로그아웃 | `$C --profile ext-status run --rm ext-status python -m app.cli ext-status probe status --yes-connect` |
+| 비트표 넣기(전용 DB에 들어간다) | `$C --profile ext-status run --rm -v <폴더>:/in:ro ext-status python -m app.cli import-status-bits --file /in/<바꾼 CSV>` |
+| 수집기 켜기 | `prod.env`의 `EXT_STATUS_ENABLED=true`(사용자가 고친다) → `$C --profile ext-status up -d` |
+| 수집기 끄기 | `$C --profile ext-status stop ext-status` → `prod.env`의 `EXT_STATUS_ENABLED=false` → `$C up -d` |
+| 멈춤 풀기 | `$C --profile ext-status run --rm ext-status python -m app.cli ext-status resume` |
+
+시험: 실제 서버용 원본 클래스를 프로세스 안의 흉내 서버에 붙여 전용 DB에 받는 흐름을 자동 테스트로 봤다(`backend/tests/companies/onetouch/test_ext_status_split.py`). 실제 서버에는 아직 접속하지 않았다.
