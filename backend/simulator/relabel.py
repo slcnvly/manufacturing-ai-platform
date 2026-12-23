@@ -8,7 +8,9 @@
   표시 낱말은 낱말만 지운다. 짝은 공통 생성기의 것(COMMON)과 회사 생성기의 것
   (simulator.<회사>.relabel 모듈의 PHRASES, 없으면 생략)이다.
 - 바꾸지 않는 것: 내부 구분 값(data_source 같은 열의 값, 번호의 V 접두어), 계정·세션·로그인 기록,
-  감사 로그(지난 일의 기록이라 고치지 않는다), 환경 표식, 설정, 파일 원본(바이트 열).
+  감사 로그(지난 일의 기록이라 고치지 않는다), 환경 표식, 설정, 도면이 아닌 파일 원본.
+- 생성기 도면의 원본 파일(DXF)은 안의 글자만 생성기가 지금 넣는 글자로 바꾼다(relabel_drawings).
+  도형·치수는 그대로라서 읽은 값·검토 결과·BOM은 다시 만들지 않는다.
 - `check`는 고치지 않고 남은 줄 수만 센다. `apply`는 한 트랜잭션으로 고친다(실패하면 모두 취소).
 
     python -m simulator.relabel check
@@ -16,18 +18,26 @@
 """
 
 import argparse
+import hashlib
 import importlib
+import io
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ezdxf.filemanagement import read as read_dxf
+from ezdxf.lldxf.const import DXFError
 from sqlalchemy import JSON, Engine, MetaData, String, Table, Text, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from app.models import CadFile, CadFileContent
 from simulator import estimate_history, eto, orders
+
+# 결과(JSON)에서 도면 원본 파일의 줄 이름
+DRAWING_REPORT_KEY = "도면 원본 파일"
 
 # 표시 낱말(대소문자 가리지 않음). 화면 검사(e2e)가 보는 것과 같다
 MARK = re.compile(r"가상|synthetic", re.IGNORECASE)
@@ -171,6 +181,88 @@ def relabel(
     return report
 
 
+def company_drawing_phrases(company: str) -> Mapping[str, Sequence[tuple[str, str]]]:
+    """도면 파일 이름 → 그 도면에만 쓰는 짝(회사 모듈의 DRAWING_PHRASES, 없으면 빈 사전)."""
+    try:
+        module = importlib.import_module(f"simulator.{company}.relabel")
+    except ModuleNotFoundError:
+        return {}
+    found: Mapping[str, Sequence[tuple[str, str]]] = getattr(module, "DRAWING_PHRASES", {})
+    return found
+
+
+def clean_drawing_text(text: str, phrases: Sequence[tuple[str, str]]) -> str:
+    """글자로 된 도면(DXF) 본문을 고친다. 줄 구조를 건드리지 않는다(빈칸 정리·앞뒤 자르기 없음)."""
+    for old, new in sorted(phrases, key=lambda pair: -len(pair[0])):
+        text = text.replace(old, new)
+    return _LEFTOVER.sub("", text)
+
+
+def _entity_count(text: str) -> int | None:
+    """DXF로 읽히면 모형 공간의 도형 수, 읽히지 않으면 None."""
+    try:
+        return len(read_dxf(io.StringIO(text)).modelspace())
+    except (OSError, ValueError, DXFError):
+        return None
+
+
+def relabel_drawings(
+    db: Session,
+    phrases: Sequence[tuple[str, str]],
+    by_file: Mapping[str, Sequence[tuple[str, str]]],
+    *,
+    apply: bool,
+) -> dict[str, int]:
+    """생성기 도면의 원본 파일 안에 남은 표시를 고친다(생성기가 지금 넣는 글자로 바꾼다).
+
+    - 대상: data_source가 synthetic인 도면 파일(화면에서 올린 실제 도면은 그 환경에 없다).
+    - 글자로 된 도면(DXF)만 고친다. 고친 본문이 DXF로 읽히고 도형 수가 같을 때만 저장한다.
+      도형·치수는 그대로이므로 읽은 값·검토 결과·BOM은 다시 만들지 않는다.
+    - 고치지 못한 파일(글자로 읽히지 않는 형식, 검증 실패, 같은 내용의 파일이 이미 있음)은
+      left로 센다. 그런 도면은 생성기로 다시 만들어 올려야 한다.
+    """
+    found = left = 0
+    rows = db.execute(
+        select(CadFile, CadFileContent)
+        .join(CadFileContent, CadFileContent.file_id == CadFile.id)
+        .where(CadFile.data_source == "synthetic")
+        .order_by(CadFile.id)
+    ).all()
+    for file, content in rows:
+        raw = bytes(content.content)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is None:
+            # 글자로 읽히지 않는 형식(DWG·PDF): 표시가 영문으로 그대로 들어 있을 때만 센다
+            if re.search(rb"synthetic", raw, re.IGNORECASE):
+                found += 1
+                left += 1
+            continue
+        if not MARK.search(text):
+            continue
+        found += 1
+        if not apply:
+            left += 1
+            continue
+        new = clean_drawing_text(text, (*by_file.get(file.file_name, ()), *phrases))
+        before = _entity_count(text)
+        data = new.encode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        taken = db.scalar(
+            select(CadFile.id).where(CadFile.file_sha256 == digest, CadFile.id != file.id)
+        )
+        if MARK.search(new) or before is None or _entity_count(new) != before or taken:
+            left += 1
+            continue
+        content.content = data
+        file.file_size = len(data)
+        file.file_sha256 = digest
+    db.flush()
+    return {"found": found, "left": left}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m simulator.relabel")
     parser.add_argument("command", choices=("check", "apply"))
@@ -187,6 +279,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     engine = get_engine()
     with Session(engine) as db, db.begin():
         report = relabel(db, engine, phrases, apply=args.command == "apply")
+        drawings = relabel_drawings(
+            db,
+            phrases,
+            company_drawing_phrases(settings.company),
+            apply=args.command == "apply",
+        )
+        if drawings["found"]:
+            report[DRAWING_REPORT_KEY] = drawings
     print(
         json.dumps(
             {
