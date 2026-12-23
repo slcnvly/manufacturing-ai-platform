@@ -19,6 +19,13 @@ from ezdxf.document import Drawing
 from ezdxf.filemanagement import new as new_document
 
 TEXT_HEIGHT = 100
+# 도면 머리글과 파일 이름. 화면(도면 목록·미리보기)에 그대로 보이므로 "가상"을 넣지 않는다
+# (2026-12-23 PM 결정: 화면에 표시하지 않는다). 지어낸 도면이고 실제 도면이 아니다.
+TABLE_TITLE = "A동 부재표"
+PIECE_TITLE = "A동 단품도"
+TABLE_FILE_NAME = "A동_부재표.dxf"
+PIECE_FILE_NAME = "A동_단품도.dxf"
+RATE_FILE_NAME = "kg단가표_2026-07.xlsx"
 SHAPE_NAMES = {"square_tube": "ㅁ", "c_channel": "C"}
 
 
@@ -91,7 +98,7 @@ def _text(doc: Drawing, text: str, x: float, y: float) -> None:
 def table_document(members: tuple[SiteMember, ...] = DEMO_MEMBERS) -> Drawing:
     """부재표 방식: 한 줄에 기호 · 규격 · 길이 · 수량."""
     doc = _document()
-    _text(doc, "가상 현장 도면 (synthetic) - 실제 도면 아님", 0, 900)
+    _text(doc, TABLE_TITLE, 0, 900)
     for x, head in ((0, "기호"), (1000, "규격"), (4000, "길이"), (5500, "수량")):
         _text(doc, head, x, 400)
     for row, member in enumerate(members):
@@ -111,7 +118,7 @@ def piece_document(members: tuple[SiteMember, ...] = DEMO_MEMBERS) -> Drawing:
     """단품도 방식: 부재마다 막대와 길이 치수, 그 아래에 기호 · 규격 · 수량 글자."""
     doc = _document()
     msp = doc.modelspace()
-    _text(doc, "가상 현장 도면 (synthetic) - 실제 도면 아님", 0, 3000)
+    _text(doc, PIECE_TITLE, 0, 3000)
     for index, member in enumerate(members):
         column, row = index % PIECES_PER_ROW, index // PIECES_PER_ROW
         left, base = column * 8000, -row * 5000
@@ -156,12 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "가상현장_부재표.dxf").write_bytes(table_dxf_bytes())
-    (out / "가상현장_단품도.dxf").write_bytes(piece_dxf_bytes())
+    (out / TABLE_FILE_NAME).write_bytes(table_dxf_bytes())
+    (out / PIECE_FILE_NAME).write_bytes(piece_dxf_bytes())
     # 단가표 올리기 화면 확인용 가상 단가표(가상 현장 흐름의 규격을 쓴다)
     from simulator.onetouch.site_flow import rate_workbook_bytes
 
-    (out / "가상_단가표.xlsx").write_bytes(rate_workbook_bytes())
+    (out / RATE_FILE_NAME).write_bytes(rate_workbook_bytes())
     print(f"가상 현장 도면 2개와 가상 단가표를 만들었습니다: {out}")
     return 0
 

@@ -22,16 +22,18 @@ from simulator.flow_api import Api, Caller, FlowError, process_queued_jobs
 from simulator.onetouch import site_cad
 from simulator.orders import CUSTOMERS
 
-SITE_NAME = "가상 현장 A동"
+# 현장·규격·품목 이름은 지어낸 것이고 실제 현장·회사를 가리키지 않는다. 이름에 "가상"을 넣지 않는다
+# (2026-12-23 PM 결정: 화면에 표시하지 않는다). 생성기 자료인지는 행의 data_source로 구분한다.
+SITE_NAME = "해담 물류센터 A동"
 FIRST_SEEN = date(2026, 4, 7)
-QUOTE_SPEC = "가상-C-120x60x2.8"
+QUOTE_SPEC = "C-120x60x2.8"
 # (규격 코드, 가상 규격, 단중 kg/m) — 단중은 지은 값이다
 SPECS: tuple[tuple[str, site_cad.MemberSpecText, str], ...] = (
-    ("가상-C-120x60x3.0", site_cad.CHANNEL, "6.1"),
-    ("가상-C-120x60x2.6", site_cad.CHANNEL_THIN, "5.3"),
-    ("가상-SQ-80x80x3.0", site_cad.TUBE, "7.0"),
+    ("C-120x60x3.0", site_cad.CHANNEL, "6.1"),
+    ("C-120x60x2.6", site_cad.CHANNEL_THIN, "5.3"),
+    ("SQ-80x80x3.0", site_cad.TUBE, "7.0"),
 )
-UNIT_ITEM = ("가상볼트", "가상 볼트 세트")
+UNIT_ITEM = ("볼트세트", "볼트 세트")
 WAIT_TRIES = 30
 WAIT_SECONDS = 2
 
@@ -56,7 +58,7 @@ def seed_masters(api: Caller) -> None:
         "customer_code": CUSTOMERS[0][0],
         "drawing_spec_code": SPECS[0][0],
         "quote_spec_code": QUOTE_SPEC,
-        "note": "가상 값",
+        "note": "3.0t 도면은 2.8t로 견적",
     }
     api.call("POST", "/qte/spec-mappings", mapping)
     for code in (QUOTE_SPEC, SPECS[1][0], SPECS[2][0]):
@@ -122,8 +124,8 @@ def run(api: Caller, process: Any) -> list[str]:
     _, site = api.call("POST", "/qte/sites", body)
     members = site_cad.DEMO_MEMBERS
     drawings = (
-        ("가상현장_부재표.dxf", site_cad.table_dxf_bytes(members[:4]), "2026-04-01"),
-        ("가상현장_단품도.dxf", site_cad.piece_dxf_bytes(members[4:]), "2026-04-03"),
+        (site_cad.TABLE_FILE_NAME, site_cad.table_dxf_bytes(members[:4]), "2026-04-01"),
+        (site_cad.PIECE_FILE_NAME, site_cad.piece_dxf_bytes(members[4:]), "2026-04-03"),
     )
     for name, content, day in drawings:
         api.call(
@@ -148,7 +150,7 @@ def run(api: Caller, process: Any) -> list[str]:
     ]
 
 
-LARGE_SITE_NAME = "가상 대형 현장"
+LARGE_SITE_NAME = "다솜 물류창고 신축 현장"
 LARGE_ZONES = ("가동", "나동", "다동", "라동")
 LARGE_LINES = 100
 
