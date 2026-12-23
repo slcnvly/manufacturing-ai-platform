@@ -442,7 +442,8 @@ def check_sample_documents_seed_is_idempotent_and_synthetic_only(
     assert 8 <= len(samples) <= 10
     for sample in samples:
         text = sample_document_text(settings.company, sample.file)
-        assert "가상 문서입니다" in text.split("\n## ")[0]  # 문서 머리에 가상 표시
+        # 2026-12-23 PM 결정: 문서 내용은 화면과 Agent 답변 근거에 나오므로 표시를 넣지 않는다
+        assert "가상" not in text and "synthetic" not in text.lower(), sample.file
         assert sample.doc_type in profile_for(settings).document_types
     with Session(test_engine) as db:
         first = seed(db, settings, FakeEmbedder())
