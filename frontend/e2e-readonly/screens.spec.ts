@@ -3,7 +3,8 @@
 //   - 화면이 열린다("페이지를 찾을 수 없습니다"·"준비 중"·권한 없음·빨간 오류 안내가 아니다)
 //   - 실패한 API 응답(400 이상)과 브라우저 콘솔 오류가 없다
 //   - 조회(GET)가 아닌 API 요청을 보내지 않는다(보내려 하면 막고 실패로 센다)
-//   - 위쪽 띠에 이 환경의 회사 이름이 보인다
+//   - 화면에 이 환경의 회사 이름이 보인다
+//   - 화면에 "가상"·"synthetic" 글자가 없다(2026-12-23 PM 결정: 화면 표시는 없애고 내부 표식만 유지)
 // 실제 데이터 환경에서도 돌릴 수 있다(scripts/dev.sh e2e-readonly).
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -55,6 +56,8 @@ for (const feature of features) {
     await expect(content).not.toContainText('이 기능을 사용할 권한이 없습니다')
     await expect(content).not.toContainText('준비 중')
     await expect(content).not.toBeEmpty()
+    // 2026-12-23 PM 결정: 화면 어디에도 "가상"·"synthetic" 글자가 없다(내부 표식은 API로만 확인한다)
+    await expect.soft(page.locator('body'), '화면의 가상·synthetic 글자').not.toContainText(/가상|synthetic/i)
     expect.soft(await page.locator('.ant-alert-error:visible').allInnerTexts(), '빨간 오류 안내').toEqual([])
     expect.soft(failedRequests, '실패한 API 요청').toEqual([])
     expect.soft(consoleErrors, '브라우저 콘솔 오류').toEqual([])

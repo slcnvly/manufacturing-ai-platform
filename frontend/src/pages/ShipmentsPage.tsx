@@ -13,7 +13,6 @@ import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/co
 import { HelpNote } from '../components/HelpNote'
 import { LateSplit } from '../components/LateSplit'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'planned' | 'shipped'
@@ -274,9 +273,6 @@ export function ShipmentsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {shipments.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 출하 내역은 가상 데이터이며 실제 출하 실적이 아닙니다." />
-      )}
       <TodayShipments canWrite={canWrite} />
       <Flex gap={8} wrap align="center">
         <Input.Search

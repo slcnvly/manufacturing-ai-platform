@@ -10,7 +10,6 @@ import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 function dateTime(value: string | null): string {
   return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
@@ -103,9 +102,6 @@ export function LotHistoryPage() {
       {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
       {data && (
         <>
-          {data.data_kind === 'synthetic' && (
-            <SyntheticNote text="이 이력은 가상 데이터이며 실제 입고·출하 실적이 아닙니다." />
-          )}
           <Card size="small" title="입고">
             <Descriptions size="small" column={{ xs: 1, md: 3 }}>
               <Descriptions.Item label="원자재 LOT">{data.lot.lot_no}</Descriptions.Item>

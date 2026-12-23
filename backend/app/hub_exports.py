@@ -55,7 +55,6 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 
 MAX_ROWS = 50_000
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-KIND_TEXT = {"synthetic": "가상 데이터", "real": "실제 데이터"}
 RESULT_TEXT = {"pass": "합격", "fail": "불합격"}
 STATUS_TEXT = {"open": "처리 중", "closed": "종결"}
 
@@ -73,6 +72,9 @@ class Column:
     header: str
     # 금액 열이면 can_view_prices 역할에게만 넣는다
     price: bool = False
+    # 내부 구분 열(행의 출처 등급): 내려받는 파일에는 넣지 않는다(2026-12-23 PM 결정 — 화면·파일에
+    # 표시하지 않고 DB의 표식만 유지한다)
+    internal: bool = False
 
 
 Builder = Callable[[Session, CompanyProfile], tuple[Sequence[Column], list[Sequence[Any]]]]
@@ -82,7 +84,7 @@ def _material_lots(db: Session, _: CompanyProfile) -> tuple[Sequence[Column], li
     columns = [
         Column("입고일"), Column("원자재 LOT번호"), Column("공급처코드"), Column("공급처"),
         Column("재질"), Column("규격"), Column("중량(kg)"), Column("단가(원/kg)", price=True),
-        Column("재질 성적서 번호"), Column("비고"), Column("출처"),
+        Column("재질 성적서 번호"), Column("비고"), Column("출처", internal=True),
     ]  # fmt: skip
     rows = db.execute(
         select(
@@ -108,7 +110,7 @@ def _shipments(db: Session, _: CompanyProfile) -> tuple[Sequence[Column], list[S
     columns = [
         Column("출하번호"), Column("제품 LOT번호"), Column("수주번호"), Column("제품"),
         Column("고객사"), Column("약속 납기일"), Column("출하 예정일"), Column("출하일시"),
-        Column("비고"), Column("출처"),
+        Column("비고"), Column("출처", internal=True),
     ]  # fmt: skip
     rows = db.execute(
         select(
@@ -136,7 +138,7 @@ def _process_results(
     columns = [
         Column("수주번호"), Column("작업지시번호"), Column("공정코드"), Column("공정"),
         Column("외주 여부"), Column("시작 시각"), Column("종료 시각"), Column("외주처"),
-        Column("비고"), Column("출처"),
+        Column("비고"), Column("출처", internal=True),
     ]  # fmt: skip
     names = {p.code: p.name for p in profile.standard_processes}
     vendor = aliased(Customer)
@@ -166,7 +168,7 @@ def _inspections(
 ) -> tuple[Sequence[Column], list[Sequence[Any]]]:
     columns = [
         Column("검사일시"), Column("검사종류"), Column("대상 번호"), Column("판정"),
-        Column("검사자"), Column("내용"), Column("출처"),
+        Column("검사자"), Column("내용"), Column("출처", internal=True),
     ]  # fmt: skip
     names = {t.code: t.name for t in profile.inspection_types}
     rows = db.execute(
@@ -193,7 +195,7 @@ def _claims(db: Session, profile: CompanyProfile) -> tuple[Sequence[Column], lis
     columns = [
         Column("클레임번호"), Column("접수일"), Column("고객사"), Column("제품 LOT번호"),
         Column("수주번호"), Column("클레임 유형"), Column("내용"), Column("원인 공정"),
-        Column("상태"), Column("출처"),
+        Column("상태"), Column("출처", internal=True),
     ]  # fmt: skip
     processes = {p.code: p.name for p in profile.standard_processes}
     rows = db.execute(
@@ -234,7 +236,8 @@ def _lead_times(
         Column("수주번호"), Column("제품"), Column("고객사"), Column("약속 납기일"),
         Column("수주 확정 시각"), Column("작업지시번호"), Column("작업지시 확정 시각"),
         # 마지막 단계를 부르는 말은 회사 프로필에서 온다("… 완료 시각")
-        Column(f"{final_stage_label(profile)} 완료 시각"), Column("출하 완료 시각"), Column("출처"),
+        Column(f"{final_stage_label(profile)} 완료 시각"), Column("출하 완료 시각"),
+        Column("출처", internal=True),
     ]  # fmt: skip
     packing = (
         select(ProcessResult.production_order_id, ProcessResult.ended_at)
@@ -268,7 +271,7 @@ def _sales_orders(db: Session, _: CompanyProfile) -> tuple[Sequence[Column], lis
         Column("수주번호"), Column("라인"), Column("수주일자"), Column("거래처코드"),
         Column("거래처"), Column("품목코드"), Column("품목"), Column("수량"), Column("단위"),
         Column("단가", price=True), Column("금액(수량 × 단가)", price=True), Column("납기일"),
-        Column("도면번호"), Column("견적번호"), Column("비고"), Column("출처"),
+        Column("도면번호"), Column("견적번호"), Column("비고"), Column("출처", internal=True),
     ]  # fmt: skip
     rows = db.execute(
         select(
@@ -385,8 +388,7 @@ def download_export(
         raise HTTPException(status.HTTP_409_CONFLICT, TOO_MANY_DETAIL)
     columns, rows = dataset.build(db, profile_for(settings))
     visible = can_view_prices(role)
-    keep = [i for i, c in enumerate(columns) if visible or not c.price]
-    kind_text = KIND_TEXT[settings.data_kind]
+    keep = [i for i, c in enumerate(columns) if not c.internal and (visible or not c.price)]
     downloaded_at = db.scalar(select(_time(func.now())))
 
     book = Workbook()
@@ -402,7 +404,6 @@ def download_export(
     note = book.create_sheet("안내")
     for line in (
         ("자료", worded(settings, dataset.name)),
-        ("데이터 종류", kind_text),
         ("내려받은 시각(한국 시간)", downloaded_at),
         ("행 수", len(rows)),
         ("금액 열", "포함" if dataset.has_price and visible else "없음"),
@@ -426,7 +427,8 @@ def download_export(
         },
     )
     db.commit()
-    file_name = f"{settings.data_kind}_{dataset.key}.xlsx"
+    # 파일 이름에도 데이터 종류를 넣지 않는다(2026-12-23 PM 결정)
+    file_name = f"data_{dataset.key}.xlsx"
     return Response(
         content=buffer.getvalue(),
         media_type=XLSX_MIME,

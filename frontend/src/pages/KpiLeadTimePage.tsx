@@ -6,11 +6,9 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { LeadTimeKpi, LeadTimesData } from '../api/types'
-import { undecidedLabel } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { LeadTimeTile } from '../components/LeadTimeTile'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
@@ -43,20 +41,10 @@ export function KpiLeadTimePage() {
       }),
   })
   const data = kpis.data
-  const synthetic = data?.data_kind === 'synthetic'
   return (
     <Flex vertical gap={12}>
       <PageTitle />
       <Typography.Text type="secondary">리드타임</Typography.Text>
-      {synthetic && (
-        <SyntheticNote
-          text={`이 화면의 현재값은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다. ${
-            data.lead_times.some((kpi) => kpi.baseline_hours !== null || kpi.target_hours !== null)
-              ? '기준값·목표값은 사업계획서의 값입니다.'
-              : `기준값·목표값: ${undecidedLabel()}.`
-          }`}
-        />
-      )}
       <Flex gap={8} align="center" wrap>
         <Typography.Text>기간(끝난 날짜 기준)</Typography.Text>
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />
@@ -76,7 +64,6 @@ export function KpiLeadTimePage() {
                   targetHours={kpi.target_hours}
                   count={kpi.count}
                   excludedCount={kpi.excluded_missing + kpi.excluded_invalid}
-                  synthetic={synthetic}
                 />
               </Col>
             ))}

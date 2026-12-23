@@ -1,5 +1,5 @@
 // QTE-05 ML분석(도면 값 → 원가 예측, 규칙 원가와 나란히), QTE-06 영향요인분석(입력별 비중과 예측별 기여도).
-// 가상 데이터로 학습한 모델이며 실제 정확도가 아니다. 규칙 원가와 견적서 금액을 대체하지 않는다.
+// 규칙 원가와 견적서 금액을 대체하지 않는다. 무엇으로 학습했는지는 화면에 표시하지 않는다(2026-12-23 PM 결정).
 // 금액(예측값·기여도·규칙 원가)은 서버가 금액 열람 권한 역할에게만 보낸다.
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Flex, Select, Spin, Statistic, Table, Tabs, Tag, Typography } from 'antd'
@@ -29,13 +29,7 @@ function ModelNotice({ model }: { model: MlModelInfo }) {
     return <Alert type="info" showIcon title={model.reason ?? '학습한 모델 없음'} description="학습 데이터가 없어 예측하지 않습니다. 규칙 원가(견적자동산출)는 그대로 쓸 수 있습니다." />
   }
   return (
-    <Alert
-      type={model.trained_on === 'synthetic' ? 'warning' : 'info'}
-      showIcon
-      title={model.trained_on === 'synthetic' ? '가상 데이터 학습 — 실제 정확도 아님' : '규칙 원가를 대체하지 않습니다'}
-      description={model.notice}
-      style={model.trained_on === 'synthetic' ? { fontSize: 16 } : undefined}
-    />
+    <Alert type="info" showIcon title="규칙 원가를 대체하지 않습니다" description={model.notice} />
   )
 }
 
