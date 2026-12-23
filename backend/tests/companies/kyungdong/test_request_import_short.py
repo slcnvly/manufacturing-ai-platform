@@ -82,7 +82,7 @@ def test_short_workbook_parses_three_sheets() -> None:
     }
     assert answered == {SHORT_PAIRS: 3, SHORT_WORK: 4, SHORT_PARTS: 2}
     pairs = data.sheets[SHORT_PAIRS]
-    assert pairs[1].values["drawings"] == ["가상-조립도-01.dwg", "가상-부품-01.dwg"]
+    assert pairs[1].values["drawings"] == ["조립도-01.dwg", "부품-01.dwg"]
     assert pairs[2].values["is_ordered"] is None  # "모름"
     assert pairs[0].values["seed"]["quote_amount"] == "31000000"
     work = [r.values for r in data.sheets[SHORT_WORK]]
@@ -159,7 +159,7 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
     }
     # 같은 견적의 두 판은 따로 한 건씩이다. 답이 없는 견적은 만들지 않는다
     assert len(history) == 3
-    old, new = history["가상 견적서 VQ-S-01.pdf"], history["가상 견적서 VQ-S-01-수정.pdf"]
+    old, new = history["견적서 VQ-S-01.pdf"], history["견적서 VQ-S-01-수정.pdf"]
     assert (old["is_final"], old["is_ordered"], old["quote_amount"]) == (
         False,
         False,
@@ -170,7 +170,7 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
         True,
         Decimal("30000000"),
     )
-    assert history["가상 견적서 VQ-S-02.pdf"]["is_ordered"] is None  # 모름
+    assert history["견적서 VQ-S-02.pdf"]["is_ordered"] is None  # 모름
     assert _all(test_engine, "SELECT count(*) AS n FROM quote_history_drawings")[0]["n"] == 3
 
     standards = _all(
@@ -182,12 +182,12 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
         (s["work_type_name"], s["size_min"], s["size_max"], s["persons"], s["days"], s["is_active"])
         for s in standards
     ] == [
-        ("가상 WELDING", Decimal(500), Decimal(2000), Decimal(3), Decimal(4), True),
-        ("가상 ASSEMBLING", Decimal(500), Decimal(2000), Decimal(2), Decimal(5), False),
-        ("가상 DESIGN", Decimal(500), Decimal(2000), Decimal(1), Decimal(2), True),
-        ("가상 WELDING", None, Decimal(500), Decimal(2), Decimal("2.5"), True),
+        ("WELDING", Decimal(500), Decimal(2000), Decimal(3), Decimal(4), True),
+        ("ASSEMBLING", Decimal(500), Decimal(2000), Decimal(2), Decimal(5), False),
+        ("DESIGN", Decimal(500), Decimal(2000), Decimal(1), Decimal(2), True),
+        ("WELDING", None, Decimal(500), Decimal(2), Decimal("2.5"), True),
     ]
-    assert all(s["product_family"] == "가상 반응기" for s in standards)
+    assert all(s["product_family"] == "반응기" for s in standards)
     # 임률 코드는 줄마다 따로다(같은 작업도 크기 구간마다 하루 단가가 다를 수 있다)
     assert all(s["rate_code"].startswith(s["work_type_code"] + "-") for s in standards)
     assert len({s["rate_code"] for s in standards}) == 4
@@ -201,19 +201,19 @@ def test_short_preview_then_confirm(make_client: MakeClient, test_engine: Engine
         standards[1]["rate_code"]: Decimal("400000"),
         standards[2]["rate_code"]: Decimal("300000"),
     }
-    assert rates[0]["target_name"] == "가상 WELDING (가상 반응기 · 500L 이상 2,000L 미만)"
+    assert rates[0]["target_name"] == "WELDING (반응기 · 500L 이상 2,000L 미만)"
     # ③ → 구매품 단가표(품목 이름, 규격 글자, 단가, 구매처, 비고)
     parts = {r["name"]: r for r in _all(test_engine, "SELECT * FROM quote_part_prices ORDER BY id")}
     assert {name: r["unit_price"] for name, r in parts.items()} == {
-        "가상 사이트 글라스": Decimal("180000"),
-        "가상 제어반": Decimal("1500000"),
+        "사이트 글라스": Decimal("180000"),
+        "제어반": Decimal("1500000"),
     }
-    assert parts["가상 사이트 글라스"]["vendor"] == "가상 상사"
-    assert parts["가상 사이트 글라스"]["match_texts"] == [
-        "가상 사이트 글라스",
-        "가상 SIGHT GLASS Ø150",
+    assert parts["사이트 글라스"]["vendor"] == "예솔테크"
+    assert parts["사이트 글라스"]["match_texts"] == [
+        "사이트 글라스",
+        "SIGHT GLASS Ø150",
     ]
-    assert parts["가상 제어반"]["memo"] == "가상: 인버터 1대 기준"
+    assert parts["제어반"]["memo"] == "인버터 1대 기준"
     assert not audit_holds_number(test_engine, "1500000")
 
     # 작업량 기준 화면과 견적 이력 화면에 바로 보인다
@@ -278,7 +278,7 @@ def test_short_second_upload_updates_values(make_client: MakeClient, test_engine
         r["name"]: r["unit_price"]
         for r in _all(test_engine, "SELECT name, unit_price FROM quote_part_prices")
     }
-    assert parts["가상 사이트 글라스"] == Decimal("200000") and len(parts) == 2
+    assert parts["사이트 글라스"] == Decimal("200000") and len(parts) == 2
 
 
 def test_short_and_full_tables_are_both_accepted(

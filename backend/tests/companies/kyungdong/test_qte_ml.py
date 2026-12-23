@@ -247,7 +247,10 @@ def test_qte05_model_info_and_predictions_for_drawings(
     info = client.get("/qte/ml/model").json()
     assert info["available"] is True, info
     assert info["trained_on"] == "synthetic"
-    assert "가상 데이터로 학습한 모델입니다. 실제 정확도가 아닙니다" in info["notice"]
+    # 2026-12-23 PM 결정: 학습 자료의 종류는 화면 글(안내·학습 데이터 줄)에 표시하지 않는다
+    assert "규칙 원가와 견적서 금액을 대체하지 않습니다" in info["notice"]
+    shown = f"{info['notice']} {info['source']}"
+    assert "가상" not in shown and "synthetic" not in shown.lower()
     assert info["mape_percent"] == with_model["mape_percent"]
     assert info["within_5_percent"] == with_model["within_5_percent"]
     assert info["rows_train"] == with_model["rows_train"]

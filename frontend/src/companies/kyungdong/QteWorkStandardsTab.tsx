@@ -71,7 +71,6 @@ export function QteWorkStandardsTab({ canWrite }: { canWrite: boolean }) {
       <Typography.Text type="secondary">
         제작비 = 작업 종류별 인원 × 일수 × 1인 1일 단가. 여기 값은 제안값이고, 견적마다 원가 계산 탭의 "견적별 입력"에서 고칩니다. 제품 종류와 크기 구간이 적힌 줄이 먼저 쓰입니다.
       </Typography.Text>
-      {list.data?.items.some((r) => r.data_source === 'synthetic') && <Alert type="info" showIcon title="가상 데이터: 지어낸 작업량 기준입니다." />}
       {list.isError && <Alert type="error" showIcon title={errorMessage(list.error)} />}
       {canWrite && (
         <Button type="primary" style={{ alignSelf: 'flex-start' }} onClick={() => open('new')}>

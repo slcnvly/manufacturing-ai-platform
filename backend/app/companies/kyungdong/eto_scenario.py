@@ -34,10 +34,10 @@ SCENARIO = Scenario(
     # 시작 전 1건이다. 출하가 끝난 건은 그대로라 위의 리드타임·납기 준수율 조정값은 달라지지 않는다.
     late_open_orders=1,
     products=(
-        ("VT-MIX", "가상 믹싱 탱크"),
-        ("VT-STO", "가상 저장 탱크"),
-        ("VT-RX", "가상 반응기"),
-        ("VT-FIL", "가상 여과기"),
+        ("VT-MIX", "믹싱 탱크"),
+        ("VT-STO", "저장 탱크"),
+        ("VT-RX", "반응기"),
+        ("VT-FIL", "여과기"),
     ),
     materials=(
         ("STS304", "PLATE 6T x 1524 x 3048"),

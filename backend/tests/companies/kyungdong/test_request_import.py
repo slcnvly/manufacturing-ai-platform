@@ -116,7 +116,7 @@ def test_workbook_parses_answers_and_skips_unanswered_rows() -> None:
     assert all(not r.errors for rows in data.sheets.values() for r in rows)
     first = data.sheets[PAIRS][0]
     assert first.row_number == 5
-    assert first.values["drawings"] == ["가상-조립도-01.dwg", "가상-부품-01.dwg"]
+    assert first.values["drawings"] == ["조립도-01.dwg", "부품-01.dwg"]
     polish = data.sheets[WORK][0].values["work"][2]
     assert polish == {"code": "W-POLISH", "name": "연마", "persons": "1", "days": "0.5"}
 
@@ -215,27 +215,27 @@ def test_preview_then_confirm_applies_each_sheet(
         for r in _all(test_engine, "SELECT * FROM quote_history ORDER BY quote_date")
     }
     assert len(history) == 3  # 답이 없는 4번 견적은 만들지 않는다
-    first = history["가상 견적서 VQ-R-01.pdf"]
+    first = history["견적서 VQ-R-01.pdf"]
     assert first["quote_no"] == "VQ-R-01" and first["quote_amount"] == Decimal("30000000")
     assert first["is_final"] is True and first["is_ordered"] is True
     assert first["actual_cost"] == Decimal("23000000")
     assert first["actual_labor_cost"] == Decimal("11000000")
-    second = history["가상 견적서 VQ-R-02.pdf"]
+    second = history["견적서 VQ-R-02.pdf"]
     assert second["actual_cost"] == Decimal("35000000") and second["actual_material_cost"] is None
-    assert second["remarks"] == "가상 메모" and second["is_ordered"] is False
+    assert second["remarks"] == "납기 협의 중" and second["is_ordered"] is False
     # 견적 번호가 없는 견적은 파일 이름에서 만든 번호로 들어간다
-    assert history["가상 견적서 VQ-R-03.pdf"]["quote_no"].startswith("REQ-")
+    assert history["견적서 VQ-R-03.pdf"]["quote_no"].startswith("REQ-")
     drawings = _all(test_engine, "SELECT file_name FROM quote_history_drawings ORDER BY id")
     assert [d["file_name"] for d in drawings] == [
-        "가상-조립도-01.dwg",
-        "가상-부품-01.dwg",
-        "가상-조립도-02.dwg",
+        "조립도-01.dwg",
+        "부품-01.dwg",
+        "조립도-02.dwg",
     ]
 
     rates = _all(test_engine, "SELECT * FROM quote_rates ORDER BY target_code")
     assert [(r["target_code"], r["unit_price"], r["price_unit"]) for r in rates] == [
-        ("가상 판재 6T", Decimal("260000"), "원/장"),
-        ("가상 판재 8T", Decimal("3100"), "원/kg"),
+        ("판재 6T", Decimal("260000"), "원/장"),
+        ("판재 8T", Decimal("3100"), "원/kg"),
     ]
     assert rates[0]["valid_from"] == date(2026, 8, 1) and rates[0]["basis"] == "자료 요청 표"
 
@@ -355,8 +355,8 @@ def test_error_rows_block_confirm_unless_excluded(
     history = _all(test_engine, "SELECT * FROM quote_history")
     # ⑤의 오류 줄(1번 견적)은 들어가지 않았다. 1번 견적 이력은 ③이 만들었지만 실제 원가는 비어 있다
     by_file = {h["source_file_name"]: h for h in history}
-    assert by_file["가상 견적서 VQ-R-01.pdf"]["actual_cost"] is None
-    assert by_file["가상 견적서 VQ-R-02.pdf"]["actual_cost"] == Decimal("35000000")
+    assert by_file["견적서 VQ-R-01.pdf"]["actual_cost"] is None
+    assert by_file["견적서 VQ-R-02.pdf"]["actual_cost"] == Decimal("35000000")
     assert _confirm(client, batch["id"], [COSTS]).status_code == 409  # 이미 확정한 시트
 
     cancelled = client.post(f"/hub/request-imports/{batch['id']}/cancel", headers=CSRF)
@@ -378,7 +378,7 @@ def test_confirm_rechecks_and_rejects_when_data_changed(
                     "INSERT INTO quote_history (quote_no, quote_date, quote_amount, "
                     "source_file_name, data_source) VALUES (:n, '2026-01-01', 1, :f, 'synthetic')"
                 ),
-                {"n": number, "f": "가상 견적서 VQ-R-02.pdf"},
+                {"n": number, "f": "견적서 VQ-R-02.pdf"},
             )
     rejected = _confirm(client, batch["id"], [PAIRS, COSTS])
     assert rejected.status_code == 409
@@ -438,7 +438,7 @@ def test_rate_uses_item_code_when_name_matches(
         connection.execute(
             text(
                 "INSERT INTO items (item_code, item_name, default_unit, data_source) "
-                "VALUES ('VI-PLATE-6', '가상 판재 6T', 'EA', 'synthetic')"
+                "VALUES ('VI-PLATE-6', '판재 6T', 'EA', 'synthetic')"
             )
         )
     rows = {RATES: filled_rows()[RATES]}
@@ -448,7 +448,7 @@ def test_rate_uses_item_code_when_name_matches(
     assert preview[0]["warnings"] == [] and "품목" in preview[1]["warnings"][0]["message"]
     assert _confirm(client, batch["id"], [RATES]).status_code == 200
     codes = [r["target_code"] for r in _all(test_engine, "SELECT * FROM quote_rates ORDER BY id")]
-    assert codes == ["VI-PLATE-6", "가상 판재 8T"]
+    assert codes == ["VI-PLATE-6", "판재 8T"]
 
 
 def test_synthetic_tables_are_deterministic() -> None:

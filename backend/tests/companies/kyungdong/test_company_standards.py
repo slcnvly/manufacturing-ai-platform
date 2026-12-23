@@ -435,13 +435,28 @@ def test_qte03_virtual_company_table_seeds_and_is_idempotent(test_engine: Engine
         lot = connection.execute(
             text(
                 "SELECT persons, days, pricing, is_active FROM quote_work_standards "
-                "WHERE work_type_name = '가상 BENDING & PRESSING'"
+                "WHERE work_type_name = 'BENDING & PRESSING'"
             )
         ).one()
         blank = connection.execute(
-            text("SELECT unit_price FROM quote_part_prices WHERE name = '가상 베어링'")
+            text("SELECT unit_price FROM quote_part_prices WHERE name = '베어링'")
+        ).scalar_one()
+        # 2026-12-23 PM 결정: 화면에 나오는 이름·비고·구입처에 종류 표시가 없다
+        work_shown = connection.execute(
+            text(
+                "SELECT string_agg(concat_ws(' ', work_type_name, memo), ' ') "
+                "FROM quote_work_standards"
+            )
+        ).scalar_one()
+        part_shown = connection.execute(
+            text(
+                "SELECT string_agg(concat_ws(' ', name, vendor, memo, match_texts::text), ' ') "
+                "FROM quote_part_prices"
+            )
         ).scalar_one()
     assert tuple(lot) == (D(1), D(1), "lot", True) and blank is None
+    for shown in (work_shown, part_shown):
+        assert shown and "가상" not in shown and "synthetic" not in shown.lower()
 
 
 def test_qte03_virtual_company_table_refuses_real_environment(test_engine: Engine) -> None:

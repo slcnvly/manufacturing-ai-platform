@@ -50,6 +50,12 @@ REQUIRED_FEATURES = ("material", "shell_inner_diameter_mm", "shell_height_mm", "
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # 건 번호(1부터) → 어디까지 진행하나. 목록보다 많으면 마지막 값을 쓴다.
 PROGRESS = ("claimed", "shipped", "shipped", "in_progress", "in_progress", "inspected")
+# 화면·인쇄물에 나오는 글. 2026-12-23 PM 결정으로 "가상"·"생성기" 표시를 넣지 않는다.
+# 생성기 자료인지는 번호의 접두어(VQO-, VQD-)와 행의 data_source로 구분한다.
+QUOTE_REMARKS = "도면 승인 후 제작 착수"
+ORDER_REMARKS = "도면 승인 후 제작"
+INSPECTOR_NAME = "품질관리팀"
+CLAIM_DESCRIPTION = "고객 접수 내용 확인 중"
 
 
 class FlowError(Exception):
@@ -191,7 +197,8 @@ def ensure_baseline(api: Caller, db: Session) -> bool:
     _, batch = api.call(
         "POST",
         "/hub/baseline-imports",
-        files={"file": ("synthetic-baseline.xlsx", workbook_bytes(), XLSX)},
+        # 파일 이름은 올리기 목록에 보인다. 종류 표시를 넣지 않는다(2026-12-23 PM 결정)
+        files={"file": ("baseline-form.xlsx", workbook_bytes(), XLSX)},
         fields={"data_source": "synthetic"},
     )
     sheets = [s["sheet_name"] for s in batch["sheets"]]
@@ -340,7 +347,7 @@ def make_chain(
     _, document = api.call(
         "POST",
         f"/qte/boms/{bom['id']}/quote-documents",
-        {"quantity": 1, "customer_name": customer_name, "remarks": "가상 데이터(생성기)"},
+        {"quantity": 1, "customer_name": customer_name, "remarks": QUOTE_REMARKS},
     )
     quote_no = document["quote_no"]
 
@@ -349,7 +356,7 @@ def make_chain(
     unit_price = Decimal(document["unit_price"]) if document.get("unit_price") else None
     row = [
         order_no, 1, ordered.date(), customer_code, item_code, 1, None, unit_price,
-        (ordered + timedelta(days=59)).date(), drawing_no, quote_no, "가상 데이터(생성기)",
+        (ordered + timedelta(days=59)).date(), drawing_no, quote_no, ORDER_REMARKS,
     ]  # fmt: skip
     _, batch = api.call(
         "POST",
@@ -366,7 +373,7 @@ def make_chain(
         {
             "order_no": order_no,
             "order_confirmed_at": _iso(ordered),
-            "product_name": f"가상 반응기 {spec.capacity_l}L",
+            "product_name": f"반응기 {spec.capacity_l:,}L",
         },
     )
     work_order_at = ordered + timedelta(days=5)
@@ -405,7 +412,7 @@ def make_chain(
                     "target_no": order_no,
                     "result": "pass",
                     "inspected_at": _iso(min(cursor + timedelta(hours=3), now)),
-                    "inspector": "가상 검사자",
+                    "inspector": INSPECTOR_NAME,
                 },
             )
     if progress == "inspected":
@@ -427,7 +434,7 @@ def make_chain(
                 "product_lot_no": shipment["product_lot_no"],
                 "received_on": now.date().isoformat(),
                 "claim_type": claims["types"][0]["code"],
-                "description": "가상 클레임(생성기): 견적까지 이어진 건",
+                "description": CLAIM_DESCRIPTION,
             },
         )
         return f"{quote_no} · 출하 · 클레임"
@@ -439,7 +446,7 @@ def run(api: Caller, db: Session, count: int, now: datetime, seed: int = SEED) -
     rng = random.Random(seed)  # noqa: S311 (가상 데이터, 보안 용도 아님)
     lines = []
     if ensure_baseline(api, db):
-        lines.append("가상 표준 BOM·단가를 넣고 산식을 채웠습니다.")
+        lines.append("표준 BOM·단가를 넣고 산식을 채웠습니다.")
     options = ensure_options(api)
     for number in range(1, count + 1):
         db.rollback()

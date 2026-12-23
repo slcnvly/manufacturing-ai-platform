@@ -38,42 +38,44 @@ SYNTHETIC_FORMULAS: dict[tuple[str, str], tuple[str | None, str | None]] = {
 
 # 가상 옵션·제어반 가격 기준(견적 구조). 모두 지어낸 값이다. 화면과 같은 API로 넣는다
 # (simulator.quote_flow.ensure_options).
+# 이름·조건 글은 화면에 나오므로 종류 표시를 넣지 않는다(2026-12-23 PM 결정).
+# 구분은 코드의 V 접두어다.
 SYNTHETIC_PANEL = "VO-CP-STD"
 SYNTHETIC_AGITATOR = "VO-AG-01"
 SYNTHETIC_LOADCELL = "VO-LC"
 SYNTHETIC_OPTIONS: tuple[dict[str, str], ...] = (
     {
         "code": SYNTHETIC_PANEL,
-        "name": "가상 제어반(기본)",
+        "name": "제어반(기본)",
         "category": "control_panel",
         "pricing": "fixed",
         "amount": "1500000",
-        "condition": "가상 기준: 인버터 1대, 조작반 1면",
+        "condition": "인버터 1대, 조작반 1면 기준",
     },
     {
         "code": SYNTHETIC_AGITATOR,
-        "name": "가상 교반기",
+        "name": "교반기",
         "category": "body_part",
         "pricing": "fixed",
         "amount": "2000000",
-        "condition": "가상 기준: 교반기가 있는 도면",
+        "condition": "교반기가 있는 도면",
     },
     {
         "code": "VO-JK",
-        "name": "가상 자켓 추가",
+        "name": "자켓 추가",
         "category": "option",
         "pricing": "percent_of_body",
         "amount": "30",
-        "condition": "가상 기준: 자재·제작 금액의 30%",
+        "condition": "자재·제작 금액의 30%",
     },
     {
         "code": SYNTHETIC_LOADCELL,
-        "name": "가상 로드셀",
+        "name": "로드셀",
         "category": "option",
         "pricing": "per_unit",
         "amount": "700000",
         "unit": "개",
-        "condition": "가상 기준: 다리 수만큼",
+        "condition": "다리 수만큼",
     },
 )
 
@@ -94,8 +96,8 @@ SYNTHETIC_WORK_STANDARDS: tuple[dict[str, Any], ...] = tuple(
     }
     for order, (code, name, rate_code, persons) in enumerate(
         (
-            ("VW-CUT", "가상 절단·벤딩", "VP-CUT", "1"),
-            ("VW-WELD", "가상 용접·조립", "VP-WELD", "2"),
+            ("VW-CUT", "절단·벤딩", "VP-CUT", "1"),
+            ("VW-WELD", "용접·조립", "VP-WELD", "2"),
         ),
         start=1,
     )
@@ -142,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             print(exc, file=sys.stderr)
             return 1
         db.commit()
-    print(f"가상 산식을 채운 템플릿 상세 줄: {count}개")
+    print(f"산식을 채운 템플릿 상세 줄: {count}개")
     return 0
 
 

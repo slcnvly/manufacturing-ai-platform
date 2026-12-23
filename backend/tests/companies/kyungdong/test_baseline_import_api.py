@@ -166,7 +166,7 @@ def test_reupload_updates_changed_values_with_history(
     assert confirm_all(client, upload_ok(client, workbook_bytes())).status_code == 200
 
     data = normal_rows()
-    data[MODELS][0]["모델명"] = "가상 반응기 1,000L (개정)"
+    data[MODELS][0]["모델명"] = "반응기 1,000L (개정)"
     data[MODELS][0]["설계 압력"] = None
     data[QUOTES][1]["견적 금액(원)"] = 12500000
     batch = upload_ok(client, workbook_bytes(data))
@@ -177,13 +177,13 @@ def test_reupload_updates_changed_values_with_history(
     assert by_sheet[CODE_LIST_SHEET]["unchanged_rows"] == by_sheet[CODE_LIST_SHEET]["total_rows"]
     changed = rows(client, batch["id"], MODELS, "changed")
     assert changed[0]["changes"] == {
-        "모델명": {"before": "가상 반응기 1,000L", "after": "가상 반응기 1,000L (개정)"},
+        "모델명": {"before": "반응기 1,000L", "after": "반응기 1,000L (개정)"},
         "설계 압력": {"before": "FV~3.5 kg/cm²G", "after": None},
     }
     assert confirm_all(client, batch).status_code == 200
     assert (
         _scalar(test_engine, "SELECT model_name FROM product_models WHERE model_code = 'VM-R1000'")
-        == "가상 반응기 1,000L (개정)"
+        == "반응기 1,000L (개정)"
     )
     assert (
         _scalar(
@@ -379,7 +379,7 @@ def test_personal_data_columns_and_user_sheet_not_stored(
             ).scalars()
         )
     for secret in (
-        "가상담당",
+        "구매팀 담당",
         "02-0000-0000",
         "fake@example.invalid",
         "010-0000-0000",
