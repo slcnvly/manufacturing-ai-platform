@@ -22,3 +22,10 @@ PHRASES: tuple[tuple[str, str], ...] = (
     ("가상볼트", UNIT_ITEM[0]),
     ("가상 볼트 세트", UNIT_ITEM[1]),
 )
+
+# 도면 원본 파일 안의 글자: 파일 이름별로 먼저 쓰는 짝. 부재표와 단품도는 옛 머리글이 같았지만
+# 생성기가 지금 넣는 머리글은 서로 다르다(단품도만 여기 적고, 부재표는 위 PHRASES의 짝을 쓴다).
+_OLD_TITLE = "가상 현장 도면 (synthetic) - 실제 도면 아님"
+DRAWING_PHRASES: dict[str, tuple[tuple[str, str], ...]] = {
+    site_cad.PIECE_FILE_NAME: ((_OLD_TITLE, site_cad.PIECE_TITLE),),
+}
