@@ -1,11 +1,12 @@
 import { DownOutlined, MenuOutlined, UserOutlined } from '@ant-design/icons'
-import { App, Button, Dropdown, Flex, Layout, Menu, Typography } from 'antd'
+import { App, Button, Dropdown, Flex, Layout, Menu } from 'antd'
 import type { MenuProps } from 'antd'
 import { useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { CHANGE_PASSWORD_PATH } from '../auth/RequireAuth'
 import { useAuth, useMe } from '../auth/context'
 import { MENU_GROUPS } from '../features'
+import { CompanyBrand } from './CompanyBrand'
 import { DataEnvironmentBanner } from './DataEnvironmentBanner'
 
 const { Header, Sider, Content } = Layout
@@ -77,9 +78,18 @@ export function AppLayout() {
               onClick={() => setCollapsed((value) => !value)}
             />
           )}
-          <Typography.Title level={4} style={{ color: '#fff', margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => void navigate('/')}>
-            제조 업무 시스템
-          </Typography.Title>
+          <div
+            role="link"
+            tabIndex={0}
+            aria-label="첫 화면으로"
+            style={{ cursor: 'pointer' }}
+            onClick={() => void navigate('/')}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void navigate('/')
+            }}
+          >
+            <CompanyBrand code={me.company_code} name={me.company_name} variant="header" />
+          </div>
         </Flex>
         <Dropdown menu={{ items: userMenu, onClick: onUserMenu }}>
           <Button type="text" style={{ color: '#fff' }} icon={<UserOutlined />}>

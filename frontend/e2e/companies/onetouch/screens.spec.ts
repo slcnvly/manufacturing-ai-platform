@@ -59,6 +59,23 @@ test.describe('로그인 전', () => {
     await expect(page.getByText('가상 데이터').first()).toBeVisible()
     await expect(page.getByRole('button', { name: '로그인' })).toBeVisible()
   })
+
+  test('00b 로그인 화면 — 회사 로고와 이름이 위에 있고 시스템 이름은 작게 (ADM-01)', async ({ page, watch }) => {
+    watch.allow(401)
+    await page.goto('/login')
+    const brand = page.getByTestId('company-brand')
+    await expect(brand.getByRole('heading', { name: '원터치', exact: true })).toBeVisible()
+    await expect(brand.getByText('제조 업무 시스템')).toBeVisible()
+    // 로고 그림이 실제로 읽혔다(깨진 그림이면 가로 크기가 0이다)
+    const logo = brand.getByTestId('company-logo')
+    await expect(logo).toBeVisible()
+    expect(await logo.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBeGreaterThan(0)
+    // 계정·비밀번호를 보여 주는 빠른 로그인은 없다: 입력 칸은 비어 있고 단추는 로그인 하나뿐이다
+    await expect(page.getByLabel('아이디')).toHaveValue('')
+    await expect(page.getByLabel('비밀번호')).toHaveValue('')
+    await expect(page.getByRole('button', { name: /로그인/ })).toHaveCount(1)
+    await page.screenshot({ path: join(OUT, 'brand-login.png'), fullPage: true })
+  })
 })
 
 test.describe('관리자', () => {
@@ -487,6 +504,11 @@ test.describe('관리자 — 첫 화면', () => {
 
   test('14 첫 화면(관리자) — 역할의 할 일 묶음, 현장은 단계별로 묶여 있고 한 줄을 누르면 서류가 열린다', async ({ page }) => {
     await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '납기 지남', '진행 중', '오늘 입고', '오늘 나갈 것'])
+    // 왼쪽 위: 회사 로고와 이름, 그 아래 작은 시스템 이름(ADM-01)
+    const brand = page.getByRole('banner').getByTestId('company-brand')
+    await expect(brand).toContainText('원터치')
+    await expect(brand).toContainText('제조 업무 시스템')
+    await expect(brand.getByTestId('company-logo')).toBeVisible()
     const board = page.getByLabel('지금 처리할 것', { exact: true })
     // 견적을 확정한 현장은 "작업지시 만들기" 단계에 있다
     const line = board.locator('tr.ant-table-row').filter({ hasText: LARGE_SITE }).first()

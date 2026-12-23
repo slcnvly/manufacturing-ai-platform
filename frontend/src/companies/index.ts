@@ -23,7 +23,14 @@ export interface ImportFormScreen {
   Page: ComponentType
 }
 
+// 회사 표시: 로고 그림(회사 폴더에 둔 파일을 screens.tsx가 import해서 내놓는다).
+// 회사 이름은 여기 두지 않는다(서버의 회사 프로필 값을 쓴다).
+export interface CompanyBrand {
+  logo?: string
+}
+
 export interface CompanyScreens {
+  brand?: CompanyBrand
   quoteStructure?: QuoteStructureScreens
   importForms?: ImportFormScreen[]
 }
@@ -32,4 +39,13 @@ const modules = import.meta.glob<{ SCREENS: CompanyScreens }>('./*/screens.tsx',
 
 export function companyScreens(code: string): CompanyScreens {
   return modules[`./${code}/screens.tsx`]?.SCREENS ?? {}
+}
+
+// 회사 표시. 로그인 전에는 회사 코드를 모른다(공개 응답은 회사 이름·데이터 종류뿐이다).
+// 한 배포본에는 한 회사 폴더만 들어 있으므로, 코드가 없으면 하나뿐인 회사 폴더의 것을 쓴다.
+// 회사 폴더가 없거나 둘 이상이면 로고 없이 이름만 나온다.
+export function companyBrand(code?: string): CompanyBrand | undefined {
+  if (code) return companyScreens(code).brand
+  const all = Object.values(modules)
+  return all.length === 1 ? all[0].SCREENS.brand : undefined
 }
