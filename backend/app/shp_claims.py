@@ -25,6 +25,7 @@ from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import Claim, Customer, ProductionOrder, Shipment
 from app.numbering import next_day_number
 from app.permissions import require_permission
@@ -216,12 +217,16 @@ def list_claims(
     settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
     state: Annotated[Literal["all", "open", "closed"], Query()] = "all",
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> ClaimPage:
-    """클레임 목록(최근 접수 먼저). q는 클레임 번호·제품 LOT·수주번호·고객사 이름의 일부."""
+    """클레임 목록(최근 접수 먼저). q는 클레임 번호·제품 LOT·수주번호·고객사 이름의 일부.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
     profile = profile_for(settings)
-    conditions = []
+    conditions = focus_conditions("claims", focus, db, settings)
     if q and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(
