@@ -2,7 +2,7 @@
 // 검토·수정은 QTE-02(객체 인식 결과 관리) 화면에서 한다.
 import { UploadOutlined } from '@ant-design/icons'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Flex, Select, Table, Tag, Typography, Upload } from 'antd'
+import { Alert, App, Button, Card, Flex, Table, Tag, Typography, Upload } from 'antd'
 import type { TableColumnsType, UploadFile } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
@@ -26,13 +26,15 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
   const me = useMe()
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
-  const [dataSource, setDataSource] = useState<string | undefined>(me.data_kind)
+  // 출처 등급 선택 칸은 없다(2026-12-23 PM 결정). 서버는 환경과 같은 값만 받으므로 환경의 값을 그대로 보낸다
+  // (내부 표식은 유지: 행의 data_source).
+  const dataSource = me.data_kind
   const [localError, setLocalError] = useState<string | null>(null)
   const upload = useMutation({
     mutationFn: () => {
       const form = new FormData()
       form.append('file', file as File)
-      form.append('data_source', dataSource ?? '')
+      form.append('data_source', dataSource)
       return apiFetch<CadFileDetail>('/qte/cad-files', { method: 'POST', body: form })
     },
     onSuccess: (body) => {
@@ -50,18 +52,6 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
           다 읽으면 아래 목록의 상태가 바뀝니다(보통 몇 분 안). PDF는 글자를 읽고 그림도 함께 봅니다.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
-          {/* 2026-12-23 PM 결정: 실제 환경이 아니면 출처 선택 칸을 내지 않고 환경의 값을 그대로 보낸다(내부 표식은 유지) */}
-          {me.data_kind === 'real' && (
-            <Select
-              style={{ width: 240 }}
-              value={dataSource}
-              onChange={setDataSource}
-              options={[
-                { value: 'synthetic', label: '시험용 자료' },
-                { value: 'real', label: 'real (실제 데이터)' },
-              ]}
-            />
-          )}
           <Upload
             accept=".dwg,.dxf,.pdf"
             maxCount={1}
@@ -82,7 +72,7 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
           >
             <Button icon={<UploadOutlined />}>파일 선택</Button>
           </Upload>
-          <Button type="primary" disabled={!file || !dataSource} loading={upload.isPending} onClick={() => upload.mutate()}>
+          <Button type="primary" disabled={!file} loading={upload.isPending} onClick={() => upload.mutate()}>
             업로드
           </Button>
         </Flex>
