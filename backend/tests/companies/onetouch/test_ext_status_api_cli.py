@@ -17,22 +17,23 @@ from app.companies.onetouch import status_bits
 from app.companies.onetouch.ext_status import BAD_BASE_URL, NO_BASE_URL
 from app.config import Settings
 from app.iot.ext_status.collector import COLLECTOR_LOCK_KEY, HALT_REASONS
-from simulator.onetouch.status_server import BITS_FILE, bits_csv, http_server, seed
+from simulator.onetouch.status_server import BITS_FILE, bits_csv, seed
 from tests.companies.onetouch.ext_status_sim import (
     COMPANY,
     DEVICE_ID,
+    FAKE_PORT,
     LINE_1,
     LINE_2,
     LINE_3,
     LINE_4,
     LOGIN_ID,
     Clock,
+    FakeNet,
     load_bits,
     new_server,
     new_source,
     profile,
     run,
-    serving,
     sim_settings,
 )
 from tests.ext_status_helpers import TEST_SECRET, count, rows
@@ -203,15 +204,16 @@ def test_probe_failures_are_fixed_messages_and_never_reach_outside(test_engine: 
     """REQ-IOT 실패 경로: 틀린 비밀번호·닿지 않는 주소·빈 주소·틀린 주소는 고정 문구로만 알린다."""
     before = _table_counts(test_engine)
     argv = ["ext-status", "probe", "status", "--yes-connect"]
-    # 127.0.0.1에 띄운 흉내 서버는 맞는 비밀번호만 받는다
+    # HTTP 전송 너머의 흉내 서버는 맞는 비밀번호만 받는다(연결은 소켓 없는 가짜다)
     server = new_server(Clock())
-    with serving(http_server(server)) as port:
-        address = f"sim+http://127.0.0.1:{port}"
+    with pytest.MonkeyPatch.context() as patch:
+        FakeNet(server).install(patch)
+        address = f"sim+http://127.0.0.1:{FAKE_PORT}"
         wrong = sim_settings(ext_status_base_url=address, ext_status_password="Wrong-Password-5512")
         code, output = _cli(test_engine, argv, wrong)
         assert code == 1 and "로그인을 받지 않았습니다" in output
         assert "Wrong-Password-5512" not in output and LOGIN_ID not in output
-        assert str(port) not in output
+        assert str(FAKE_PORT) not in output
         # 로그인은 한 번만 했다
         assert server.requests == ["POST /api/v1/auth/login"]
         code, output = _cli(test_engine, argv, sim_settings(ext_status_base_url=address))

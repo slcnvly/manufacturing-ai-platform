@@ -1,15 +1,14 @@
 """펀칭 라인 상태 원본과 흉내 서버 테스트 (REQ-IOT, DSH-03): 응답 → Snapshot 변환, 오류 코드, 전송.
 
-DB를 쓰지 않는다. 서버는 프로세스 안의 흉내 서버이고, HTTP 전송은 이 테스트가 127.0.0.1에 띄운
-서버에만 붙는다(바깥 주소는 테스트의 네트워크 차단이 막는다). 계정·비밀번호는 지어낸 값이다.
+DB를 쓰지 않는다. 서버는 프로세스 안의 흉내 서버이고, HTTP 전송은 소켓 없는 가짜 연결로 확인한다
+(소켓을 열지 않는다. 바깥 주소는 테스트의 네트워크 차단이 막는다). 계정·비밀번호는 지어낸 값이다.
 """
 
 import json
+import ssl
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
@@ -50,27 +49,30 @@ from app.iot.ext_status.source import (
 )
 from simulator.onetouch.status_server import (
     LINES,
+    MAX_BODY_BYTES,
     MISSING,
     SIM_LOGIN_ID,
     SIM_PASSWORD,
     Account,
     SimulatedLineStatusSource,
     StatusServer,
-    http_server,
+    answer,
+    body_length,
 )
 from tests import network_guard
 from tests.companies.onetouch.ext_status_sim import (
     DEVICE_ID,
+    FAKE_PORT,
     LINE_1,
     LINE_2,
     LOGIN_ID,
     T0,
     TIME_ZONE,
     Clock,
+    FakeNet,
     new_server,
     new_source,
     profile,
-    serving,
     sid,
     sim_settings,
 )
@@ -614,99 +616,136 @@ def test_real_transport_connection_failure_is_fixed_text() -> None:
     assert len(network_guard.blocked_attempts) >= before + 2
 
 
-def test_http_shell_round_trip_uses_the_real_transport() -> None:
-    """REQ-IOT: 127.0.0.1에 띄운 흉내 서버에 표준 HTTP 전송으로 로그인·조회·이력·로그아웃을 한다."""
+def test_http_shell_round_trip_uses_the_real_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    """REQ-IOT: 표준 HTTP 전송의 실제 코드로 로그인·조회·이력·로그아웃을 한다(소켓 없는 가짜 연결).
+
+    요청은 흉내 서버의 HTTP 껍데기가 쓰는 함수(answer)가 받는다.
+    """
     clock = Clock()
     clock.at(70)
     server = new_server(clock)
-    with serving(http_server(server)) as port:
-        settings = sim_settings(ext_status_base_url=f"sim+http://127.0.0.1:{port}")
-        source = _build(settings)
-        assert isinstance(source, SimulatedLineStatusSource)
-        assert isinstance(source._transport, HttpTransport)
-        assert source.health() is True
-        source.login()
-        current = source.current()
-        assert {s.line_code for s in current} == {line.code for line in LINES}
-        # 한글 쿼리(라인·이후·최대)가 그대로 간다
-        got = source.history(LINE_2, after=sid(server, LINE_2, 67), start=None, limit=2)
-        assert [s.snapshot_id for s in got] == [sid(server, LINE_2, 68), sid(server, LINE_2, 69)]
-        assert server.history_queries[-1]["라인"] == LINE_2
-        with pytest.raises(LineRejected):
-            source.history("없는라인", after=None, start=T0, limit=1)
-        # 한글 사번·비밀번호가 깨지지 않는다(UTF-8 본문)
-        server.accounts["연동-사번"] = Account("비밀-값-71")
-        korean = _build(
-            sim_settings(
-                ext_status_base_url=f"sim+http://127.0.0.1:{port}",
-                ext_status_login_id="연동-사번",
-                ext_status_password="비밀-값-71",
-            )
+    net = FakeNet(server).install(monkeypatch)
+    port = FAKE_PORT
+    settings = sim_settings(ext_status_base_url=f"sim+http://127.0.0.1:{port}")
+    source = _build(settings)
+    assert isinstance(source, SimulatedLineStatusSource)
+    assert isinstance(source._transport, HttpTransport)
+    assert source.health() is True
+    source.login()
+    current = source.current()
+    assert {s.line_code for s in current} == {line.code for line in LINES}
+    # 한글 쿼리(라인·이후·최대)가 그대로 간다
+    got = source.history(LINE_2, after=sid(server, LINE_2, 67), start=None, limit=2)
+    assert [s.snapshot_id for s in got] == [sid(server, LINE_2, 68), sid(server, LINE_2, 69)]
+    assert server.history_queries[-1]["라인"] == LINE_2
+    with pytest.raises(LineRejected):
+        source.history("없는라인", after=None, start=T0, limit=1)
+    # 한글 사번·비밀번호가 깨지지 않는다(UTF-8 본문)
+    server.accounts["연동-사번"] = Account("비밀-값-71")
+    korean = _build(
+        sim_settings(
+            ext_status_base_url=f"sim+http://127.0.0.1:{port}",
+            ext_status_login_id="연동-사번",
+            ext_status_password="비밀-값-71",
         )
-        korean.login()
-        assert korean.current()
-        # 다른 계정의 로그인은 이쪽 접속을 끊지 않는다
-        assert source.current()
-        source.logout()
-        with pytest.raises(AuthExpired):
-            source.current()
-        korean.logout()
+    )
+    korean.login()
+    assert korean.current()
+    # 다른 계정의 로그인은 이쪽 접속을 끊지 않는다
+    assert source.current()
+    source.logout()
+    with pytest.raises(AuthExpired):
+        source.current()
+    korean.logout()
     assert server.requests[0] == "GET /health" and server.requests[-1].endswith("/logout")
+    # 전송이 연결에 넘긴 것: 주소, 연결·읽기 시간 제한, 머리글, 응답 크기 상한, 닫기
+    assert all(
+        (call["scheme"], call["host"], call["port"]) == ("http", "127.0.0.1", port)
+        and call["timeout"] == ext_status.CONNECT_TIMEOUT_SECONDS
+        and call["read_timeout"] == ext_status.READ_TIMEOUT_SECONDS
+        and call["read_amount"] == ext_status.MAX_RESPONSE_BYTES + 1
+        and call["closed"] is True
+        for call in net.calls
+    )
+    health, login, status = net.calls[0], net.calls[1], net.calls[2]
+    assert (health["method"], health["target"], health["body"]) == ("GET", "/health", None)
+    assert health["headers"] == {"Accept": "application/json", "Connection": "close"}
+    assert (login["method"], login["target"]) == ("POST", PATH_LOGIN)
+    assert login["headers"]["Content-Type"] == "application/json; charset=utf-8"
+    assert "Authorization" not in login["headers"]
+    assert status["headers"]["Authorization"].startswith("Bearer ") and status["body"] is None
 
 
-class _OddHandler(BaseHTTPRequestHandler):
-    """리다이렉트·느린 응답을 흉내 내는 테스트 전용 서버."""
-
-    hits: list[str] = []
-
-    def do_GET(self) -> None:
-        type(self).hits.append(self.path)
-        if self.path == "/health":
-            self.send_response(302)
-            self.send_header("Location", "/moved")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        if self.path.startswith("/slow"):
-            time.sleep(1.0)
-        body = b'{"ok": true}'
-        try:
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        except OSError:
-            # 받는 쪽이 시간 제한으로 먼저 끊었다
-            pass
-
-    def log_message(self, format: str, *args: Any) -> None:
-        pass
+def test_http_shell_request_parsing_without_a_socket() -> None:
+    """REQ-IOT: HTTP 껍데기의 요청 해석(대상·머리글·본문 길이)과 응답 머리글을 소켓 없이 본다."""
+    server = new_server(Clock())
+    body = json.dumps({"사번": LOGIN_ID, "비밀번호": TEST_SECRET, "디바이스ID": DEVICE_ID}).encode()
+    reply, headers = answer(server, "POST", PATH_LOGIN, [("Content-Type", "x")], body)
+    assert reply.status == 200
+    assert dict(headers) == {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": str(len(reply.body)),
+        "Connection": "close",
+    }
+    token = parse_json(reply.body)["데이터"]["AccessToken"]
+    # 머리글 이름의 대소문자를 가리지 않고, 쿼리의 한글(퍼센트 인코딩)을 푼다
+    target = PATH_HISTORY + "?%EB%9D%BC%EC%9D%B8=" + "%EC%A1%B0%EA%B4%801%ED%98%B8" + "&최대=2"
+    reply, _ = answer(server, "GET", target, [("AUTHORIZATION", f"Bearer {token}")], None)
+    assert reply.status == 200
+    assert server.history_queries[-1] == {"라인": LINE_1, "최대": "2"}
+    # 실패 경로: 토큰이 없으면 401, 없는 경로는 404
+    assert answer(server, "GET", PATH_STATUS, [], None)[0].status == 401
+    assert answer(server, "GET", "/nowhere?x=1", [], None)[0].status == 404
+    # 본문 길이: 없거나 틀리거나 음수면 0, 상한을 넘지 않는다
+    assert [body_length(v) for v in (None, "", "abc", "-5", "12")] == [0, 0, 0, 0, 12]
+    assert body_length(str(MAX_BODY_BYTES * 3)) == MAX_BODY_BYTES
 
 
 def test_transport_does_not_follow_redirects_and_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-IOT 실패 경로: 리다이렉트를 따라가지 않고, 읽기 시간 제한을 넘으면 SourceUnavailable."""
-    _OddHandler.hits = []
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _OddHandler)
-    server.daemon_threads = True
-    with serving(server) as port:
-        transport = HttpTransport(parse_base_url(f"http://127.0.0.1:{port}"))
-        source = LineStatusSource(
-            transport,
-            login_id=LOGIN_ID,
-            password=TEST_SECRET,
-            device_id=DEVICE_ID,
-            time_zone=TIME_ZONE,
-        )
-        assert transport.send("GET", "/health").status == 302
-        assert source.health() is False
-        assert _OddHandler.hits == ["/health", "/health"]
-        monkeypatch.setattr(ext_status, "READ_TIMEOUT_SECONDS", 0.2)
-        slow = HttpTransport(parse_base_url(f"http://127.0.0.1:{port}/slow"))
+    """REQ-IOT 실패 경로: 리다이렉트를 따라가지 않고, 연결 실패·시간 초과·깨진 응답·너무 큰 응답은
+    SourceUnavailable(고정 문구)이다. 연결은 소켓 없는 가짜다."""
+    net = FakeNet().install(monkeypatch)
+    port = FAKE_PORT
+    transport = HttpTransport(parse_base_url(f"https://testserver:{port}/base/"))
+    source = LineStatusSource(
+        transport,
+        login_id=LOGIN_ID,
+        password=TEST_SECRET,
+        device_id=DEVICE_ID,
+        time_zone=TIME_ZONE,
+    )
+    # 3xx는 그대로 돌려주고(다시 요청하지 않는다) 원본은 정상이 아니라고 본다
+    net.canned = (302, b"")
+    assert transport.send("GET", "/health").status == 302
+    assert source.health() is False
+    assert [call["target"] for call in net.calls] == ["/base/health", "/base/health"]
+    # https 주소는 인증서를 검증하는 연결로 간다
+    assert net.calls[0]["scheme"] == "https" and net.calls[0]["context"] is not None
+    assert (net.calls[0]["host"], net.calls[0]["port"]) == ("testserver", port)
+    assert net.calls[0]["context"].verify_mode == ssl.CERT_REQUIRED
+    assert net.calls[0]["context"].check_hostname is True
+    # 쿼리는 퍼센트 인코딩해서 보낸다
+    transport.send("GET", "/q", query={"라인": LINE_1})
+    assert net.calls[-1]["target"] == "/base/q?%EB%9D%BC%EC%9D%B8=%EC%A1%B0%EA%B4%801%ED%98%B8"
+    # 연결 실패·읽기 시간 초과·깨진 응답 줄: 고정 문구만(주소 없음), 연결은 닫는다
+    for failure in ("connect", "timeout", "protocol"):
+        net.fail = failure
         with pytest.raises(SourceUnavailable) as error:
-            slow.send("GET", "/health")
-        assert_clean(str(error.value), "127.0.0.1", str(port))
-        # 응답이 너무 크면 읽지 않는다
-        monkeypatch.setattr(ext_status, "READ_TIMEOUT_SECONDS", 5)
-        monkeypatch.setattr(ext_status, "MAX_RESPONSE_BYTES", 4)
-        with pytest.raises(SourceUnavailable):
-            transport.send("GET", "/big")
+            transport.send("GET", "/health")
+        assert str(error.value) == ext_status.UNREACHABLE
+        assert_clean(str(error.value) + repr(error.value), "testserver", str(port))
+        assert error.value.__cause__ is None and error.value.__suppress_context__ is True
+        assert net.calls[-1]["closed"] is True
+    net.fail = None
+    # 응답이 상한보다 크면 버린다(상한 + 1바이트까지만 읽는다)
+    monkeypatch.setattr(ext_status, "MAX_RESPONSE_BYTES", 4)
+    net.canned = (200, b"12345")
+    with pytest.raises(SourceUnavailable) as error:
+        transport.send("GET", "/big")
+    assert str(error.value) == ext_status.BROKEN_REPLY and net.calls[-1]["read_amount"] == 5
+    net.canned = (200, b"1234")
+    assert transport.send("GET", "/big").body == b"1234"
+    # 깨진 본문(JSON이 아님)은 원본이 SourceUnavailable로 바꾼다
+    net.canned = (200, b"<ht")
+    with pytest.raises(SourceUnavailable):
+        source.login()

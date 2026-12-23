@@ -578,24 +578,54 @@ class _HttpServer(ThreadingHTTPServer):
         self.status_server = status_server
 
 
+MAX_BODY_BYTES = 1024 * 1024
+
+
+def body_length(value: str | None) -> int:
+    """Content-Length 머리글 → 읽을 본문 길이(없거나 틀리면 0, 상한 MAX_BODY_BYTES)."""
+    try:
+        return max(0, min(int(value or 0), MAX_BODY_BYTES))
+    except ValueError:
+        return 0
+
+
+def answer(
+    status_server: StatusServer,
+    method: str,
+    target: str,
+    headers: Iterable[tuple[str, str]],
+    body: bytes | None,
+) -> tuple[Reply, list[tuple[str, str]]]:
+    """HTTP 요청 하나(요청 줄의 대상·머리글·본문) → 흉내 서버의 답과 응답 머리글.
+
+    소켓을 쓰지 않는다(HTTP 껍데기와 테스트가 같이 쓴다).
+    """
+    parts = urlsplit(target)
+    query = {key: values[0] for key, values in parse_qs(parts.query).items()}
+    lowered = {key.lower(): value for key, value in headers}
+    reply = status_server.handle(method, parts.path, query, lowered, body)
+    reply_headers = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Content-Length", str(len(reply.body))),
+        ("Connection", "close"),
+    ]
+    return reply, reply_headers
+
+
 class _Handler(BaseHTTPRequestHandler):
+    """얇은 껍데기: 소켓에서 읽어 answer()에 넘기고 그 답을 쓴다."""
+
     server: _HttpServer
-    MAX_BODY = 1024 * 1024
 
     def _serve(self) -> None:
-        parts = urlsplit(self.path)
-        query = {key: values[0] for key, values in parse_qs(parts.query).items()}
-        try:
-            length = min(int(self.headers.get("Content-Length") or 0), self.MAX_BODY)
-        except ValueError:
-            length = 0
+        length = body_length(self.headers.get("Content-Length"))
         body = self.rfile.read(length) if length > 0 else None
-        headers = {key.lower(): value for key, value in self.headers.items()}
-        reply = self.server.status_server.handle(self.command, parts.path, query, headers, body)
+        reply, reply_headers = answer(
+            self.server.status_server, self.command, self.path, self.headers.items(), body
+        )
         self.send_response(reply.status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(reply.body)))
-        self.send_header("Connection", "close")
+        for name, value in reply_headers:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(reply.body)
 
