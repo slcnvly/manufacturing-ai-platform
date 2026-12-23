@@ -10,7 +10,6 @@ import type { LotTrace, ShipmentPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const MATCHED: Record<LotTrace['matched_by'], string> = {
   product_lot: '제품 LOT 번호',
@@ -141,9 +140,6 @@ export function LotTracePage() {
       {trace.isError && !notFound && <Alert type="error" showIcon title={errorMessage(trace.error)} />}
       {data && (
         <>
-          {data.data_kind === 'synthetic' && (
-            <SyntheticNote text="이 추적 결과는 가상 데이터이며 실제 생산·출하 실적이 아닙니다." />
-          )}
           <Card size="small" title={`출하와 ${word('production_order')} (${MATCHED[data.matched_by]}로 찾음)`}>
             <Descriptions size="small" column={{ xs: 1, md: 3 }}>
               <Descriptions.Item label="제품 LOT">{data.shipment?.product_lot_no ?? '출하 전'}</Descriptions.Item>

@@ -317,7 +317,7 @@ quote_flow() {
   # 생성기가 화면과 같은 API를 부르려면 관리자 로그인이 필요하다. 그 계정 하나만 잠깐 켰다가 끈다.
   trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
   docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
-    --login-id e2e_admin --display-name "가상 데이터 생성용" --role admin >/dev/null
+    --login-id e2e_admin --display-name "자료 준비용" --role admin >/dev/null
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
     python -m simulator.quote_flow "$@"
 }
@@ -330,7 +330,7 @@ estimate_history() {
   password="$(new_test_password)"
   trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
   docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
-    --login-id e2e_admin --display-name "가상 데이터 생성용" --role admin >/dev/null
+    --login-id e2e_admin --display-name "자료 준비용" --role admin >/dev/null
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
     python -m simulator.estimate_history
 }
@@ -345,7 +345,7 @@ site_flow() {
   trap 'docker compose exec -T backend python -m app.cli deactivate-user --login-id e2e_admin >/dev/null 2>&1 || echo "e2e_admin 계정을 끄지 못했습니다(직접 꺼 주세요)." >&2' EXIT
   docker compose exec -T backend python -m simulator.orders seed-master >/dev/null
   docker compose exec -T -e E2E_PASSWORD="$password" backend python -m app.cli ensure-test-user \
-    --login-id e2e_admin --display-name "가상 데이터 생성용" --role admin >/dev/null
+    --login-id e2e_admin --display-name "자료 준비용" --role admin >/dev/null
   docker compose exec -T -e E2E_PASSWORD="$password" -e FLOW_LOGIN_ID="e2e_admin" backend \
     python -m simulator.site_flow || code=$?
   if [ "$code" -eq 3 ]; then

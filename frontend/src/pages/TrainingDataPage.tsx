@@ -9,7 +9,6 @@ import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { TrainingData, TrainingExportRecord, TrainingKind } from '../api/types'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 function saveFile(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob)
@@ -114,9 +113,6 @@ export function TrainingDataPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 환경의 학습 데이터는 가상 데이터로 만든 것입니다. 실제 성능을 뜻하지 않습니다." />
-      )}
       <HelpNote>
         [가정] 사람이 확정하거나 고친 값이 쌓여 학습 데이터가 됩니다. 도면 값은 "객체 인식 결과 관리"에서 확정·수정한 칸, 견적·원가 짝은 실제 원가가
         들어온 견적 이력입니다. 내보낼 때마다 종류별 버전 번호가 1씩 늘고 행 수와 파일 확인값이 기록됩니다(파일은 서버에 보관하지 않습니다).

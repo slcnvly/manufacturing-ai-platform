@@ -297,11 +297,8 @@ class PredictionList(BaseModel):
 def _notice(settings: Settings, loaded: Loaded | None) -> str:
     if loaded is None:
         return "학습한 모델이 없어 예측하지 않습니다."
-    if loaded.meta.get("data_kind") == "synthetic":
-        return (
-            "가상 데이터로 학습한 모델입니다. 실제 정확도가 아닙니다. "
-            "규칙 원가와 견적서 금액을 대체하지 않습니다."
-        )
+    # 2026-12-23 PM 결정: 학습 자료의 종류는 화면에 표시하지 않는다.
+    # (모델 파일의 data_kind는 그대로 있다)
     return "규칙 원가와 견적서 금액을 대체하지 않습니다."
 
 

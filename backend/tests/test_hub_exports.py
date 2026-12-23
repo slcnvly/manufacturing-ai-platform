@@ -59,11 +59,14 @@ def test_hub04_download_matches_screen_data(make_client: MakeClient, test_engine
             response = client.get(f"/hub/exports/{key}")
             assert response.status_code == 200, (key, response.text)
             assert response.headers["content-type"].startswith(hub_exports.XLSX_MIME)
-            assert f"synthetic_{key}.xlsx" in response.headers["content-disposition"]
+            assert f'filename="data_{key}.xlsx"' in response.headers["content-disposition"]
             rows, note = sheets(response.content)
             assert len(rows) - 1 == count(test_engine, table), key
-            assert note["데이터 종류"] == "가상 데이터" and note["행 수"] == len(rows) - 1
-            assert rows[0][-1] == "출처" and {r[-1] for r in rows[1:]} == {"synthetic"}
+            assert note["행 수"] == len(rows) - 1
+            # 2026-12-23 PM 결정: 파일 이름·안내 시트·열에 데이터 종류를 표시하지 않는다
+            assert "데이터 종류" not in note and "출처" not in rows[0]
+            shown = " ".join(str(v) for row in [*rows, *note.items()] for v in row)
+            assert "가상" not in shown and "synthetic" not in shown.lower(), key
         lots, note = sheets(client.get("/hub/exports/material_lots").content)
     header = lots[0]
     assert "단가(원/kg)" in header and note["금액 열"] == "포함"

@@ -129,11 +129,11 @@ export async function estimateFlow(page: Page, sourceText: string, shot: string)
   await expect(toast(page, /견적 ES-\d{6}-\d+을 만들었습니다\. 추정 \d+건, 없음 \d+건 포함/)).toBeVisible()
   await expect(page).toHaveURL(/estimate=\d+/)
   // 값이 없어도 합계가 나오고 합계 옆에 건수가 보인다. 색과 글자를 함께 쓴다
-  // 상태 띠 한 줄: 가상 표시, "없음 n · 추정 n", 다음 확인. 색과 글자를 함께 쓴다
+  // 상태 띠 한 줄: "없음 n · 추정 n", 다음 확인. 색과 글자를 함께 쓴다. 데이터 종류 표시는 없다(2026-12-23 PM 결정)
   const band = page.getByLabel('견적 상태')
   const summary = page.getByTestId('estimate-summary-text')
   await expect(summary).toHaveText(/없음 [1-9]\d* · 추정 \d+/)
-  await expect(band.locator('.ant-tag').filter({ hasText: '가상 데이터' })).toBeVisible()
+  await expect(band).not.toContainText(/가상|synthetic/i)
   await expect(page.getByLabel('합계 표')).toContainText('합계')
   // 합계와 확인 필요 묶음은 오른쪽 칸에 늘 보인다. 아래의 긴 목록 표는 없다
   await expect(page.getByLabel('합계 요약')).toContainText('합계')
@@ -229,7 +229,7 @@ export async function fillRequiredHead(page: Page): Promise<void> {
   const head = page.getByLabel('견적서 머리 칸')
   const side = page.getByLabel('확인 필요')
   for (const [label, text] of [
-    ['받는 곳', '가상 거래처'],
+    ['받는 곳', '시험 거래처'],
     ['유효기간', '견적일로부터 30일'],
   ]) {
     const line = side.locator('.estimate-group[data-state="missing"]').filter({ hasText: `${label} · 적어야 확정됩니다` })
@@ -317,6 +317,7 @@ export async function homeScreen(page: Page, shot: string, sections: string[], b
     await expect(page.getByLabel(section, { exact: true })).toBeVisible()
   }
   await expect(page.getByLabel('지금 처리할 것', { exact: true })).toHaveCount(board ? 1 : 0)
+  await expectNoSyntheticWords(page)
   await page.screenshot({ path: join(OUT, `${shot}.png`), fullPage: true })
 }
 
@@ -473,11 +474,16 @@ export async function auditShots(page: Page, extra: Record<string, string> = {})
   return targets.length
 }
 
-// 화면 열기: 제목이 보이고, 가상 데이터 환경이면 "가상 데이터" 안내가 보여야 한다.
-export async function open(page: Page, path: string, title: string, synthetic = true): Promise<void> {
+// 2026-12-23 PM 결정: 화면 표시는 없애고 내부 표식만 유지. 화면 본문 어디에도 "가상"·"synthetic" 글자가 없어야 한다
+// (대소문자 구분 없음). 환경 종류는 준비 단계(global-setup)가 API로 확인한다.
+export async function expectNoSyntheticWords(page: Page): Promise<void> {
+  await expect(page.locator('body')).not.toContainText(/가상|synthetic/i)
+}
+
+// 화면 열기: 제목이 보이고, 화면에 "가상"·"synthetic" 글자가 없어야 한다.
+// 네 번째 인자는 예전에 "가상 데이터" 안내를 기대할지 정하던 값이다. 부르는 쪽이 깨지지 않게 자리만 남겨 두고 쓰지 않는다.
+export async function open(page: Page, path: string, title: string, _synthetic = true): Promise<void> {
   await page.goto(path)
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible()
-  if (synthetic) {
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
-  }
+  await expectNoSyntheticWords(page)
 }
