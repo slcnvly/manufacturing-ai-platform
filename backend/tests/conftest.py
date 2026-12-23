@@ -65,6 +65,9 @@ def pytest_configure(config: pytest.Config) -> None:
     for name in [n for n in os.environ if n.startswith("OPENAI_")]:
         del os.environ[name]
     os.environ["AGENT_ENABLED"] = "false"
+    # REQ-IOT: 바깥 상태 서버의 주소·계정·비밀번호도 테스트가 읽지 않게 지운다(코드 기본값).
+    for name in [n for n in os.environ if n.startswith("EXT_STATUS_")]:
+        del os.environ[name]
     # 테스트는 항상 가상 데이터 환경으로 실행한다(개발 스택이 실제 데이터 환경이어도 같게, KD-1).
     # 기본 회사는 테스트 전용 회사다(공통 코드 테스트가 실제 회사 프로필 값에 기대지 않게).
     # 회사별 동작은 override_settings(company=...)로 따로 테스트한다(test_company_separation.py).
@@ -260,6 +263,8 @@ def truncate_all(test_engine: Engine) -> None:
                 "claims, shipments, inspections, process_results, material_usages, "
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "
+                "ext_status_alarm_events, ext_status_cursors, ext_status_snapshots, "
+                "equipment_status_bits, "
                 "agent_tool_calls, agent_model_requests, agent_questions, "
                 "quote_work_standards, quote_option_prices, quote_part_prices, "
                 "quote_documents, rule_quote_lines, rule_quotes, "

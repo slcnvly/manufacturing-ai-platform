@@ -7,20 +7,29 @@
   python -m app.cli unlock-user --login-id <아이디>   (로그인 실패로 잠긴 계정을 바로 푼다)
   python -m app.cli check-data-environment [--before-migration]   (기동 시 DB 표식 확인, KD-1)
   python -m app.cli claim-company   (회사 표식이 비어 있는 DB에 COMPANY를 한 번 적는다)
+  python -m app.cli import-status-bits --file <CSV>   (상태 워드 비트표 넣기, REQ-IOT)
+  python -m app.cli ext-status probe health|status [--yes-connect]   (바깥 상태 서버 한 번 확인)
+  python -m app.cli ext-status resume   (인증 문제로 멈춘 수집기를 다시 돌 수 있게 푼다)
+  python -m app.cli ext-status prune    (보관 기간이 지난 원본 스냅샷 지우기)
 
 비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
 기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
 """
 
 import argparse
+import csv
 import getpass
+import io
 import os
 import re
 import sys
 from collections.abc import Callable, Sequence
+from datetime import date
+from pathlib import Path
 from typing import TextIO
 
 from sqlalchemy import Engine, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app import login_guard
@@ -34,7 +43,17 @@ from app.data_environment import (
     precheck,
 )
 from app.db import get_engine
-from app.models import User
+from app.iot.ext_status import collector as ext_status
+from app.iot.ext_status.source import (
+    AuthExpired,
+    AuthRejected,
+    LineRejected,
+    SourceConfigError,
+    SourceError,
+    SourceUnavailable,
+    build_source,
+)
+from app.models import EquipmentStatusBit, User
 from app.permissions import ADMIN_ROLE, ROLES
 from app.security import PasswordPolicyError, hash_password, normalize_password
 from app.user_ops import revoke_sessions, set_password
@@ -241,6 +260,193 @@ def ensure_test_user(
     db.commit()
 
 
+STATUS_BIT_COLUMNS = (
+    "line_code",
+    "word",
+    "bit",
+    "code_name",
+    "description",
+    "is_alarm",
+    "effective_from",
+)
+_TRUE_WORDS = frozenset({"true", "1", "y", "yes"})
+_FALSE_WORDS = frozenset({"false", "0", "n", "no"})
+
+
+def _status_bit_row(row: dict[str, str | None]) -> tuple[dict[str, object], list[str]]:
+    """CSV 한 줄 → (값, 오류 문구들). 값은 오류가 없을 때만 쓴다."""
+    cell = {name: (row.get(name) or "").strip() for name in STATUS_BIT_COLUMNS}
+    problems: list[str] = []
+    if not 1 <= len(cell["line_code"]) <= 64:
+        problems.append("line_code는 1~64자여야 합니다")
+    if not 1 <= len(cell["word"]) <= 8:
+        problems.append("word는 1~8자여야 합니다")
+    bit = int(cell["bit"]) if re.fullmatch(r"\d{1,2}", cell["bit"]) else -1
+    if not 0 <= bit <= 15:
+        problems.append("bit는 0~15의 정수여야 합니다")
+    if not 1 <= len(cell["code_name"]) <= 64:
+        problems.append("code_name은 1~64자여야 합니다")
+    if len(cell["description"]) > 200:
+        problems.append("description은 200자 이하여야 합니다")
+    flag = cell["is_alarm"].lower()
+    if flag not in _TRUE_WORDS | _FALSE_WORDS:
+        problems.append("is_alarm은 true 또는 false여야 합니다")
+    effective_from: date | None = None
+    try:
+        effective_from = date.fromisoformat(cell["effective_from"])
+    except ValueError:
+        problems.append("effective_from은 YYYY-MM-DD 날짜여야 합니다")
+    values: dict[str, object] = {
+        "line_code": cell["line_code"],
+        "word": cell["word"],
+        "bit": bit,
+        "mask": 1 << max(bit, 0),
+        "code_name": cell["code_name"],
+        "description": cell["description"],
+        "is_alarm": flag in _TRUE_WORDS,
+        "effective_from": effective_from,
+    }
+    return values, problems
+
+
+def import_status_bits(db: Session, path: str) -> int:
+    """상태 워드 비트표 CSV를 넣는다(REQ-IOT). 돌려주는 값: 넣거나 갱신한 줄 수.
+
+    열: line_code,word,bit,code_name,description,is_alarm,effective_from (머리글 필수).
+    같은 (라인, 워드, 비트, 적용 시작일)이 있으면 갱신한다. 형식 오류가 하나라도 있으면 줄 번호와
+    함께 모아서 알리고 아무것도 넣지 않는다. 감사 로그에는 줄 수만 남긴다.
+    """
+    try:
+        content = Path(path).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        raise CliError("파일을 읽지 못했습니다(UTF-8 CSV인지 확인해 주세요).") from None
+    reader = csv.DictReader(io.StringIO(content))
+    header = [name.strip() for name in reader.fieldnames or []]
+    missing = [name for name in STATUS_BIT_COLUMNS if name not in header]
+    if missing:
+        raise CliError("머리글에 없는 열이 있습니다: " + ", ".join(missing))
+    reader.fieldnames = header
+    rows: list[dict[str, object]] = []
+    problems: list[str] = []
+    seen: dict[tuple[object, ...], int] = {}
+    for line_no, row in enumerate(reader, start=2):
+        values, found = _status_bit_row(row)
+        key = (values["line_code"], values["word"], values["bit"], values["effective_from"])
+        if not found and key in seen:
+            found.append(f"{seen[key]}번째 줄과 같은 비트·적용 시작일입니다")
+        if found:
+            problems.extend(f"{line_no}번째 줄: {message}" for message in found)
+            continue
+        seen[key] = line_no
+        rows.append(values)
+    if problems:
+        raise CliError("형식 오류가 있어 아무것도 넣지 않았습니다.\n" + "\n".join(problems))
+    if not rows:
+        raise CliError("넣을 줄이 없습니다.")
+    statement = pg_insert(EquipmentStatusBit)
+    db.execute(
+        statement.on_conflict_do_update(
+            index_elements=["line_code", "word", "bit", "effective_from"],
+            set_={
+                name: statement.excluded[name]
+                for name in ("mask", "code_name", "description", "is_alarm")
+            },
+        ),
+        rows,
+    )
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.status_bits_imported",
+        target_type="equipment_status_bits",
+        after={"rows": len(rows)},
+    )
+    db.commit()
+    return len(rows)
+
+
+PROBE_PLAN = {
+    "health": "바깥 상태 서버의 상태 확인 주소를 한 번 부릅니다(로그인하지 않습니다).",
+    "status": (
+        "바깥 상태 서버에 로그인 한 번 → 지금 상태 조회 한 번 → 로그아웃을 합니다. "
+        "같은 계정으로 접속해 있는 다른 곳이 있으면 그쪽 접속이 끊길 수 있습니다."
+    ),
+}
+PROBE_ERRORS: dict[type[SourceError], str] = {
+    AuthExpired: "인증이 만료됐습니다(다른 곳에서 같은 계정으로 접속했을 수 있습니다).",
+    AuthRejected: "로그인을 받지 않았습니다(비밀번호 또는 권한).",
+    SourceUnavailable: "바깥 상태 서버에 연결하지 못했습니다.",
+    LineRejected: "요청이 거절됐습니다.",
+}
+
+
+def ext_status_probe(settings: Settings, target: str, yes_connect: bool, out: TextIO) -> None:
+    """바깥 상태 서버를 사람이 한 번 확인한다(REQ-IOT). DB에 아무것도 쓰지 않는다.
+
+    수집기의 "한 곳에서만"·데이터 종류 검사를 하지 않는다. 대신 --yes-connect가 없으면 무엇을
+    할지만 알리고 접속하지 않는다. 결과에는 라인 코드·상태·수집지연·수집 시각·줄 수만 찍는다.
+    """
+    try:
+        source = build_source(settings)
+    except SourceConfigError as exc:
+        raise CliError(str(exc)) from None
+    if source is None:
+        raise CliError("이 회사에는 상태 원본 모듈이 없습니다.")
+    if not yes_connect:
+        print(PROBE_PLAN[target], file=out)
+        print("접속하지 않았습니다. 실제로 하려면 --yes-connect 를 붙여 주세요.", file=out)
+        return
+    try:
+        if target == "health":
+            print("정상" if source.health() else "정상이 아님", file=out)
+            return
+        source.login()
+        try:
+            snapshots = source.current()
+        finally:
+            source.logout()
+    except SourceError as exc:
+        raise CliError(PROBE_ERRORS.get(type(exc), "바깥 상태 서버 오류입니다.")) from None
+    for snap in snapshots:
+        print(
+            f"{snap.line_code}\t{snap.line_state}\t"
+            f"{'수집지연' if snap.stale else '정상'}\t"
+            f"{snap.collected_at.isoformat()}\t줄 {len(snap.items)}개",
+            file=out,
+        )
+    print(f"라인 {len(snapshots)}개", file=out)
+
+
+def ext_status_resume(db: Session) -> int:
+    """멈춘 수집기를 다시 돌 수 있게 푼다(감사 로그). 수집기는 따로 다시 띄운다."""
+    count = ext_status.resume(db)
+    if count == 0:
+        raise CliError("멈춘 상태가 아닙니다.")
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.ext_status_resumed",
+        target_type="ext_status_cursors",
+        after={"lines": count},
+    )
+    db.commit()
+    return count
+
+
+def ext_status_prune(db: Session, settings: Settings) -> int:
+    """보관 기간이 지난 원본 스냅샷을 지운다(상태가 바뀐 스냅샷은 남긴다, 감사 로그)."""
+    count = ext_status.prune(db, settings)
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.ext_status_pruned",
+        target_type="ext_status_snapshots",
+        after={"rows": count, "retention_days": settings.ext_status_retention_days},
+    )
+    db.commit()
+    return count
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -276,6 +482,21 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "claim-company", help="회사 표식이 비어 있는 DB에 설정된 회사(COMPANY)를 한 번 적는다"
     )
+    bits = sub.add_parser("import-status-bits", help="상태 워드 비트표 CSV 넣기(감사 로그)")
+    bits.add_argument("--file", required=True)
+    ext = sub.add_parser("ext-status", help="바깥 상태 서버 수집(확인·다시 돌리기·정리)")
+    ext_sub = ext.add_subparsers(dest="ext_command", required=True)
+    probe = ext_sub.add_parser("probe", help="바깥 상태 서버를 한 번 확인한다(DB에 쓰지 않는다)")
+    probe.add_argument("target", choices=sorted(PROBE_PLAN))
+    probe.add_argument(
+        "--yes-connect",
+        action="store_true",
+        help="실제로 접속한다(없으면 무엇을 할지만 알린다)",
+    )
+    ext_sub.add_parser("resume", help="인증 문제로 멈춘 수집기를 다시 돌 수 있게 푼다(감사 로그)")
+    ext_sub.add_parser(
+        "prune", help="보관 기간이 지난 원본 스냅샷을 지운다(상태가 바뀐 것은 남긴다)"
+    )
     return parser
 
 
@@ -299,8 +520,23 @@ def main(
         if args.command == "claim-company":
             print(claim_company(engine, settings.company, settings.data_kind), file=out)
             return 0
+        if args.command == "ext-status" and args.ext_command == "probe":
+            # DB를 쓰지 않는다(세션을 열지 않는다)
+            ext_status_probe(settings, args.target, args.yes_connect, out)
+            return 0
         with Session(engine) as db:
-            if args.command == "create-admin":
+            if args.command == "import-status-bits":
+                count = import_status_bits(db, args.file)
+                print(f"비트표 {count}줄을 넣었습니다.", file=out)
+            elif args.command == "ext-status" and args.ext_command == "resume":
+                count = ext_status_resume(db)
+                print(
+                    f"멈춘 상태를 풀었습니다(라인 {count}개). 수집기를 다시 띄워 주세요.", file=out
+                )
+            elif args.command == "ext-status":
+                count = ext_status_prune(db, settings)
+                print(f"보관 기간이 지난 원본 {count}건을 지웠습니다.", file=out)
+            elif args.command == "create-admin":
                 create_admin(
                     db,
                     settings,

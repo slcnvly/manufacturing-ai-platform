@@ -12,6 +12,26 @@
 
 name: manufacturing-ai-platform
 
+# 바깥 상태 서버에서 설비 상태를 당겨 읽기(REQ-IOT). 모두 선택 값이고 기본은 꺼짐이다.
+# backend(조회 API, 한 번 확인하는 CLI)와 ext-status(수집기)가 같은 값을 받는다.
+# 비밀번호는 값(.env의 EXT_STATUS_PASSWORD) 또는 파일 경로 가운데 하나만 준다. 로그·화면에 찍지 않는다.
+x-ext-status-env: &ext-status-env
+  EXT_STATUS_ENABLED: ${EXT_STATUS_ENABLED:-false}
+  EXT_STATUS_BASE_URL: ${EXT_STATUS_BASE_URL:-}
+  EXT_STATUS_LOGIN_ID: ${EXT_STATUS_LOGIN_ID:-}
+  EXT_STATUS_PASSWORD: ${EXT_STATUS_PASSWORD:-}
+  EXT_STATUS_PASSWORD_FILE: ${EXT_STATUS_PASSWORD_FILE:-}
+  EXT_STATUS_DEVICE_ID: ${EXT_STATUS_DEVICE_ID:-}
+  EXT_STATUS_POLL_SECONDS: ${EXT_STATUS_POLL_SECONDS:-5}
+  EXT_STATUS_HISTORY_MAX: ${EXT_STATUS_HISTORY_MAX:-5000}
+  EXT_STATUS_FIRST_WINDOW_MINUTES: ${EXT_STATUS_FIRST_WINDOW_MINUTES:-14400}
+  EXT_STATUS_RETRY_SECONDS: ${EXT_STATUS_RETRY_SECONDS:-30}
+  EXT_STATUS_CATCHUP_ROUNDS: ${EXT_STATUS_CATCHUP_ROUNDS:-20}
+  EXT_STATUS_RETENTION_DAYS: ${EXT_STATUS_RETENTION_DAYS:-30}
+  EXT_STATUS_STALE_AS_GAP: ${EXT_STATUS_STALE_AS_GAP:-true}
+  EXT_STATUS_PLACE: ${EXT_STATUS_PLACE:-}
+  EXT_STATUS_TIME_ZONE: ${EXT_STATUS_TIME_ZONE:-Asia/Seoul}
+
 services:
   db:
     image: pgvector/pgvector:0.8.7-pg16-trixie
@@ -96,6 +116,8 @@ services:
       # 설비 모니터링(DSH-03): 수신 끊김 경고 기준과 "수신 없음" 간격(초). 선택 값
       IOT_STALE_AFTER_SECONDS: ${IOT_STALE_AFTER_SECONDS:-30}
       IOT_GAP_SECONDS: ${IOT_GAP_SECONDS:-30}
+      # 바깥 상태 서버에서 당겨 읽기(REQ-IOT): 값은 위의 x-ext-status-env
+      <<: *ext-status-env
       # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어. 선택 값
       MATERIAL_LOT_PREFIX: ${MATERIAL_LOT_PREFIX:-RM}
       # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어. 선택 값
@@ -273,6 +295,31 @@ services:
         condition: service_started
       iot-init:
         condition: service_completed_successfully
+
+  ext-status:
+    # 바깥 상태 서버 수집기(REQ-IOT): docker compose --profile ext-status up -d
+    # 회사 프로필에 상태 원본 모듈이 있고, EXT_STATUS_ENABLED=true이고, 이 실행 환경의 이름
+    # (EXT_STATUS_PLACE)이 회사 프로필의 수집을 맡은 곳과 같을 때만 돈다. 아니면 접속 없이 끝난다.
+    # 인증 문제로 멈추면 다시 떠도 접속하지 않는다(python -m app.cli ext-status resume으로 푼다).
+    profiles: ["ext-status"]
+    build: *backend-build
+    image: manufacturing-ai-platform-backend
+    command: python -m app.iot.ext_status
+    restart: on-failure:5
+    mem_limit: 256m
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      COMPANY: ${COMPANY:?COMPANY is required (deploy/<company>/<kind>.env)}
+      DATA_KIND: ${DATA_KIND:?DATA_KIND is required (synthetic/real)}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS is required}
+      <<: *ext-status-env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
 
   frontend:
     build:
