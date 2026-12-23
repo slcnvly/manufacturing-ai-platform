@@ -22,6 +22,7 @@ from sqlalchemy import (
     LargeBinary,
     MetaData,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -1447,6 +1448,124 @@ class IotRejectedMessage(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+# ------------------------------------------- 바깥 상태 서버에서 당겨 읽기 (REQ-IOT, DSH-03, PRC-02)
+# 회사의 바깥 상태 서버를 주기적으로 읽어 쌓는다(app/iot/ext_status/). 응답의 모양은 회사 폴더의
+# 상태 원본 모듈이 맡고, 아래 표에는 정규화된 값과 받은 줄 원본만 둔다.
+
+
+class ExtStatusSnapshot(Base):
+    """바깥 상태 서버의 스냅샷 하나 = 행 하나. 받은 값 그대로 둔다(원본).
+
+    (line_code, snapshot_id)가 고유 키다. 같은 스냅샷을 다시 받아도 한 번만 저장한다.
+    line_state는 받은 값 그대로다(상태 행 equipment_telemetry에는 우리 상태로 바꿔 넣는다).
+    stale = 원본이 "수집지연"이라고 한 값. 보관 기간이 지나면 지운다(상태가 바뀐 스냅샷은 남긴다).
+    """
+
+    __tablename__ = "ext_status_snapshots"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("line_code", "snapshot_id"),
+        Index("ix_ext_status_snapshots_line_code_collected_at", "line_code", "collected_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64))
+    snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    elapsed_seconds: Mapped[int | None] = mapped_column(Integer)
+    stale: Mapped[bool] = mapped_column(Boolean)
+    line_state: Mapped[str] = mapped_column(String(16))
+    last_alarm_code: Mapped[str | None] = mapped_column(String(64))
+    # 64비트 상태 값(부호 없는 값이 BIGINT 범위를 넘을 수 있어 NUMERIC으로 둔다)
+    status_word: Mapped[Decimal | None] = mapped_column(Numeric(20, 0))
+    # 워드 이름 → 16진 문자열
+    words: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    job_no: Mapped[str | None] = mapped_column(String(64))
+    coil_code: Mapped[str | None] = mapped_column(String(64))
+    # 원본의 줄 목록 그대로(키는 회사마다 다르다. 화면에 쓰는 키는 원본 모듈의 DISPLAY_FIELDS)
+    items: Mapped[list[Any]] = mapped_column(JSONB)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    data_source: Mapped[str] = mapped_column(String(16))
+
+
+class ExtStatusCursor(Base):
+    """라인마다 어디까지 받았는가와 수집기의 상태. 라인 하나에 행 하나.
+
+    last_snapshot_id가 비어 있으면 아직 받은 것이 없는 라인이다(첫 수집 범위만큼 과거부터 받는다).
+    halted = 인증 문제로 멈춘 상태. 사람이 `python -m app.cli ext-status resume`으로만 푼다.
+    halt_reason과 last_error_code에는 고정 문구·고정 낱말만 넣는다(예외 원문을 넣지 않는다).
+    current_* = 가장 최근 "지금 상태" 조회 결과(이력이 비어 있어도 통신 끊김을 알 수 있게).
+    """
+
+    __tablename__ = "ext_status_cursors"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64), unique=True)
+    last_snapshot_id: Mapped[int | None] = mapped_column(BigInteger)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(32))
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    halted: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    halt_reason: Mapped[str | None] = mapped_column(String(200))
+    current_state: Mapped[str | None] = mapped_column(String(16))
+    current_stale: Mapped[bool | None] = mapped_column(Boolean)
+    current_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    current_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    line_name: Mapped[str | None] = mapped_column(String(100))
+
+
+class EquipmentStatusBit(Base):
+    """상태 워드의 비트 뜻(기준정보). `python -m app.cli import-status-bits`로 넣는다.
+
+    mask = 1 << bit. is_alarm인 비트만 알람 구간(ext_status_alarm_events)을 기록한다.
+    같은 비트의 뜻이 바뀌면 effective_from(적용 시작일)이 다른 행을 더한다.
+    """
+
+    __tablename__ = "equipment_status_bits"
+    __table_args__ = (
+        CheckConstraint("bit >= 0 AND bit <= 15", name="bit_range"),
+        UniqueConstraint("line_code", "word", "bit", "effective_from"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64))
+    word: Mapped[str] = mapped_column(String(8))
+    bit: Mapped[int] = mapped_column(SmallInteger)
+    mask: Mapped[int] = mapped_column(Integer)
+    code_name: Mapped[str] = mapped_column(String(64))
+    description: Mapped[str] = mapped_column(String(200))
+    is_alarm: Mapped[bool] = mapped_column(Boolean)
+    effective_from: Mapped[date] = mapped_column(Date)
+
+
+class ExtStatusAlarmEvent(Base):
+    """알람 비트가 켜져 있던 구간 하나. 끝나지 않은 구간(ended_at NULL)은 비트마다 하나뿐이다."""
+
+    __tablename__ = "ext_status_alarm_events"
+    __table_args__ = (
+        Index(
+            "uq_ext_status_alarm_events_open",
+            "line_code",
+            "word",
+            "bit",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+        Index("ix_ext_status_alarm_events_line_code_started_at", "line_code", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64))
+    word: Mapped[str] = mapped_column(String(8))
+    bit: Mapped[int] = mapped_column(SmallInteger)
+    started_snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_snapshot_id: Mapped[int | None] = mapped_column(BigInteger)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # ------------------------------------------- 수주 → 입고 → 공정 → 검사 → 출하 → 클레임 (추적)

@@ -32,6 +32,8 @@ export interface Me {
   // 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
   estimates: boolean
   can_view_prices: boolean
+  // 바깥 상태 서버에서 라인 상태를 읽는 회사인가(DSH-03 화면 위쪽의 "라인 상태" 묶음)
+  ext_status: boolean
   // 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
   closed_features: Partial<Record<string, string>>
   // 출하 화면의 칸 순서와 머리글([칸, 머리글]). 비어 있으면 공통 기본 순서 / 출하 줄을 보이지 않음
@@ -950,6 +952,60 @@ export interface EquipmentStatusPage {
   stale_after_seconds: number
   gap_seconds: number
   equipment: EquipmentStatus[]
+}
+
+// ---- 바깥 상태 서버에서 읽은 라인 상태(DSH-03, REQ-IOT) — GET /dsh/ext-status/lines, /alarms
+export type ExtLineState = 'running' | 'idle' | 'alarm' | 'disconnected' | 'unknown'
+
+export interface ExtStatusLine {
+  line_code: string
+  line_name: string | null
+  equipment_code: string
+  status: ExtLineState
+  // 받은 상태 원문(한 번도 확인하지 못했으면 null)
+  raw_state: string | null
+  // 가장 최근 스냅샷의 값(원본 값을 글자로). 없으면 null
+  file_name: string | null
+  length_mm: string | null
+  quantity: string | null
+  speed: string | null
+  job_no: string | null
+  // 작업지시 번호가 우리 작업지시와 이어지면 그 수주번호·제품명
+  order_no: string | null
+  product_name: string | null
+  coil_code: string | null
+  // 코일 코드가 원자재 LOT과 이어지면 그 LOT 번호
+  material_lot_no: string | null
+  collected_at: string | null
+  halted: boolean
+  halt_reason: string | null
+  last_success_at: string | null
+}
+
+export interface ExtStatusLinesPage {
+  stale_after_seconds: number
+  // 수집기가 멈춘 상태인가와 그 이유(서버의 고정 문구)
+  halted: boolean
+  halt_reason: string | null
+  lines: ExtStatusLine[]
+}
+
+export interface ExtStatusAlarm {
+  id: number
+  line_code: string
+  word: string
+  bit: number
+  // 비트표의 이름·설명(비트표에 없으면 null)
+  code_name: string | null
+  description: string | null
+  started_at: string
+  ended_at: string | null
+  duration_seconds: number
+  active: boolean
+}
+
+export interface ExtStatusAlarmsPage {
+  alarms: ExtStatusAlarm[]
 }
 
 export interface ProcessJob {

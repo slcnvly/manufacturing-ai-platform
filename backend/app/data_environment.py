@@ -44,6 +44,7 @@ DATA_SOURCE_TABLES = (
     "generated_boms",
     "quote_documents",
     "equipment_telemetry",
+    "ext_status_snapshots",
     "production_orders",
     "material_lots",
 )
