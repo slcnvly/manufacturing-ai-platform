@@ -11,8 +11,9 @@
 - 수집기는 한 곳에서만 돈다(바깥 서버는 한 계정이 한 곳에서만 접속할 수 있다): 실행 환경의 이름
   (EXT_STATUS_PLACE)이 회사 프로필의 이름과 같을 때만 뜨고, 같은 DB에서 두 개가 돌지 않게
   PostgreSQL advisory lock을 잡는다. 조건이 맞지 않으면 바깥 서버에 한 번도 접속하지 않는다.
-- 실제 서버의 값은 실제 자료다: 실제 서버 원본은 실제 데이터 환경에서만, 흉내 서버 원본은 가상
-  데이터 환경에서만 돈다.
+- 실제 서버의 값은 실제 자료다: 실제 서버 원본은 실제 자료를 두는 DB에만, 흉내 서버 원본은 가상
+  데이터 환경의 DB에만 쓴다. 가상 데이터 환경에 설비 상태 전용 DB(store.py)가 있으면 수집기는
+  그 DB(실제)만 쓰므로 실제 서버 원본만 돈다.
 - 인증이 다시 로그인한 뒤에도 만료되거나 로그인이 거절되면 멈춘다(halted). 멈춘 상태는 사람이
   `python -m app.cli ext-status resume`으로만 푼다.
 - 로그에는 라인 코드·건수·오류 낱말만 남긴다(토큰·계정·주소·예외 원문을 남기지 않는다).
@@ -55,6 +56,7 @@ from app.iot.ext_status.source import (
     build_source,
     password_conflict,
 )
+from app.iot.ext_status.store import status_engine, status_kind
 from app.models import (
     EquipmentStatusBit,
     EquipmentTelemetry,
@@ -128,7 +130,7 @@ def startup_refusal(settings: Settings, profile: CompanyProfile) -> str | None:
 def kind_refusal(settings: Settings, source: StatusSource) -> str | None:
     """실제 서버 원본은 실제 데이터 환경에서만, 흉내 서버 원본은 가상 데이터 환경에서만."""
     wanted = "synthetic" if source.is_simulated else "real"
-    return None if settings.data_kind == wanted else REFUSE_KIND
+    return None if status_kind(settings) == wanted else REFUSE_KIND
 
 
 @dataclass
@@ -277,7 +279,7 @@ def _snapshot_row(settings: Settings, snap: Snapshot) -> dict[str, Any]:
         "job_no": _clip(snap.job_no, 64),
         "coil_code": _clip(snap.coil_code, 64),
         "items": [dict(item) for item in snap.items],
-        "data_source": settings.data_kind,
+        "data_source": status_kind(settings),
     }
 
 
@@ -305,7 +307,7 @@ def _telemetry_row(
         "produced_count": produced,
         # 상태 행의 측정값 묶음은 숫자(JSON)로 둔다(있던 수집 길과 같은 모양)
         "signals": {key: float(value) for key, value in snap.signals.items()} or None,
-        "data_source": settings.data_kind,
+        "data_source": status_kind(settings),
     }
 
 
@@ -631,7 +633,7 @@ def serve(engine: Engine, settings: Settings, stop: threading.Event) -> int:
         logger.error(refusal)
         return EXIT_REFUSED
     try:
-        logger.info(check_or_claim(engine, settings.company, settings.data_kind))
+        logger.info(check_or_claim(engine, settings.company, status_kind(settings)))
     except DataEnvironmentMismatch as exc:
         logger.error("%s", exc)
         return EXIT_REFUSED
@@ -664,4 +666,6 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    return serve(get_engine(), get_settings(), stop)
+    settings = get_settings()
+    # 전용 DB를 쓰는 환경이면 수집기는 그 DB만 쓴다(지금 DB에는 접속하지 않는다)
+    return serve(status_engine(settings, get_engine()), settings, stop)
