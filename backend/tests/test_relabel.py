@@ -13,7 +13,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import CadFile, CadFileContent, Customer, Item
+from app.models import CadExtraction, CadFile, CadFileContent, Customer, Item
 from simulator import eto, relabel
 from tests.helpers import create_user, execute
 from tests.trace_helpers import make_order, scalar
@@ -211,6 +211,62 @@ def test_adm04_relabel_drawings_leaves_what_it_cannot_fix(test_engine: Engine) -
         assert relabel.relabel_drawings(db, (), {}, apply=True) == {"found": 2, "left": 2}
     assert _drawing(test_engine, pdf)[1] == binary
     assert _drawing(test_engine, bad)[1] == broken
+
+
+def _add_preview(engine: Engine, file_id: int, svg: str) -> None:
+    with Session(engine) as db, db.begin():
+        db.add(
+            CadExtraction(
+                file_id=file_id,
+                entity_counts={},
+                text_count=1,
+                dimension_count=0,
+                layer_count=1,
+                warnings=["그대로"],
+                preview_svg=svg,
+            )
+        )
+
+
+def _extraction(engine: Engine, file_id: int) -> CadExtraction:
+    with Session(engine) as db:
+        row = db.get_one(CadExtraction, file_id)
+        db.expunge(row)
+        return row
+
+
+def test_adm04_redraw_previews_replaces_old_picture_only(test_engine: Engine) -> None:
+    """원본을 고친 뒤 미리보기 그림만 다시 그린다. 읽은 값 쪽 열은 그대로다 (ADM-04, QTE-01)."""
+    settings = get_settings()
+    user_id = create_user(test_engine, "relabel_admin3", role="admin")
+    file_id = _add_drawing(test_engine, user_id, "VD-5.dxf", _dxf(OLD_TITLE))
+    _add_preview(test_engine, file_id, "<svg>옛 그림</svg>")
+
+    with Session(test_engine) as db, db.begin():
+        assert relabel.redraw_previews(db, settings, apply=False) == {"found": 1, "left": 1}
+    assert _extraction(test_engine, file_id).preview_svg == "<svg>옛 그림</svg>"
+
+    with Session(test_engine) as db, db.begin():
+        relabel.relabel_drawings(db, ((OLD_TITLE, "NOTE"),), {}, apply=True)
+        assert relabel.redraw_previews(db, settings, apply=True) == {"found": 1, "left": 0}
+    row = _extraction(test_engine, file_id)
+    assert row.preview_svg is not None and "<svg" in row.preview_svg
+    assert row.preview_svg != "<svg>옛 그림</svg>"
+    assert row.preview_bytes == len(row.preview_svg.encode("utf-8"))
+    assert row.warnings == ["그대로"] and row.text_count == 1
+    # 같은 원본은 같은 그림이 된다: 다시 세면 0이다
+    with Session(test_engine) as db, db.begin():
+        assert relabel.redraw_previews(db, settings, apply=False) == {"found": 0, "left": 0}
+
+
+def test_adm04_redraw_previews_counts_drawings_it_cannot_draw(test_engine: Engine) -> None:
+    """그릴 수 없는 원본은 그림을 그대로 두고 left로 센다 (ADM-04)."""
+    user_id = create_user(test_engine, "relabel_admin4", role="admin")
+    file_id = _add_drawing(test_engine, user_id, "VD-6.dxf", b"0\nSECTION\nbroken\n")
+    _add_preview(test_engine, file_id, "<svg>옛 그림</svg>")
+    with Session(test_engine) as db, db.begin():
+        assert relabel.redraw_previews(db, get_settings(), apply=True) == {"found": 1, "left": 1}
+    assert _extraction(test_engine, file_id).preview_svg == "<svg>옛 그림</svg>"
 
 
 def test_adm04_company_drawing_phrases_missing_module_is_empty() -> None:

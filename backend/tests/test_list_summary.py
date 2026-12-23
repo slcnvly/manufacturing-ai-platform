@@ -6,6 +6,7 @@
 
 from collections.abc import Callable
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
@@ -14,11 +15,15 @@ from sqlalchemy.orm import Session
 from app.company import load_profile
 from app.list_summary import FOCUSES, SCREENS
 from app.models import Customer, Inspection, MaterialLot, ProcessResult, Shipment
+from app.trace import TIME_ZONE
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
 from tests.trace_helpers import NOW, add_inspection, make_order, seed_generated
 
 MakeClient = Callable[[], TestClient]
+
+# 요약의 "오늘"은 업무 시간대의 날짜다. UTC 날짜로 잡으면 한국 시간 자정~오전 9시에 하루 어긋난다
+TODAY = NOW.astimezone(ZoneInfo(TIME_ZONE)).date()
 
 # 요약 이름 → 그 요약이 거르는 목록 API
 LISTS = {
@@ -75,7 +80,7 @@ def test_prc01_orders_summary_counts_due_and_stage(
 ) -> None:
     """공정실적: 납기 지남·임박은 끝나지 않은 건만 세고, 급한 순서는 납기가 이른 순서다 (PRC-01)."""
     client = admin_client(make_client, test_engine)
-    today = NOW.date()
+    today = TODAY
     final = load_profile(scenario_company()).packing_process_code
     late = make_order(test_engine, "VSO-T-0001", due_date=today - timedelta(days=40))
     make_order(test_engine, "VSO-T-0002", due_date=today + timedelta(days=2))
@@ -119,7 +124,7 @@ def test_shp01_inb01_summary_counts_today_and_inspection(
 ) -> None:
     """출하: 오늘 나갈 것은 지난 예정도 넣는다. 입고: 검사 전·불합격은 가장 최근 검사로 본다."""
     client = admin_client(make_client, test_engine)
-    today = NOW.date()
+    today = TODAY
     order_id = make_order(test_engine, "VSO-T-0001", due_date=today - timedelta(days=3))
     other_id = make_order(test_engine, "VSO-T-0002", due_date=today + timedelta(days=90))
     with Session(test_engine) as db, db.begin():
