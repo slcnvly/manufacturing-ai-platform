@@ -22,6 +22,7 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import Customer, InboundPlan, Inspection, MaterialLot, MaterialUsage
 from app.numbering import next_day_number
 from app.permissions import can_view_prices, require_permission
@@ -219,11 +220,15 @@ def list_lots(
     db: Db,
     settings: AppSettings,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> LotPage:
-    """입고 목록(최근 입고일 먼저). q는 LOT 번호·재질·규격·공급처 이름의 일부."""
-    conditions = []
+    """입고 목록(최근 입고일 먼저). q는 LOT 번호·재질·규격·공급처 이름의 일부.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
+    conditions = focus_conditions("lots", focus, db, settings)
     if q and q.strip():
         like = f"%{q.strip()}%"
         conditions.append(
