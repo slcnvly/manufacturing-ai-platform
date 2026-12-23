@@ -10,7 +10,6 @@ import {
   Descriptions,
   Flex,
   Popconfirm,
-  Select,
   Switch,
   Table,
   Tag,
@@ -60,16 +59,16 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
   const me = useMe()
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
-  // 2026-12-23 PM 결정: 실제 환경이 아니면 출처 등급 선택 칸을 내지 않고 환경의 값을 그대로 보낸다(내부 표식은 유지).
-  const chooseSource = me.data_kind === 'real'
-  const [dataSource, setDataSource] = useState<string | undefined>(chooseSource ? undefined : me.data_kind)
+  // 출처 등급 선택 칸은 없다(2026-12-23 PM 결정). 서버는 환경과 같은 값만 받으므로 환경의 값을 그대로 보낸다
+  // (내부 표식은 유지: 행의 data_source).
+  const dataSource = me.data_kind
   const [localError, setLocalError] = useState<string | null>(null)
 
   const upload = useMutation({
     mutationFn: () => {
       const form = new FormData()
       form.append('file', file as File)
-      form.append('data_source', dataSource ?? '')
+      form.append('data_source', dataSource)
       return apiFetch<ImportBatch>('/hub/order-imports', { method: 'POST', body: form })
     },
     onSuccess: (batch) => {
@@ -89,18 +88,6 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
           또는 YYYY-MM-DD.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
-          {chooseSource && (
-            <Select
-              placeholder="출처 등급 선택(필수)"
-              style={{ width: 220 }}
-              value={dataSource}
-              onChange={setDataSource}
-              options={[
-                { value: 'synthetic', label: '시험용 자료' },
-                { value: 'real', label: 'real (실제 데이터)' },
-              ]}
-            />
-          )}
           <Upload
             accept=".xlsx"
             maxCount={1}
@@ -123,7 +110,7 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
           </Upload>
           <Button
             type="primary"
-            disabled={!file || !dataSource}
+            disabled={!file}
             loading={upload.isPending}
             onClick={() => upload.mutate()}
           >
