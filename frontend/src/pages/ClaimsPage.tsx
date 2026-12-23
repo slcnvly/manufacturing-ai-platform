@@ -10,8 +10,8 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/types'
 import { useMe } from '../auth/context'
 import { HelpNote } from '../components/HelpNote'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | 'open' | 'closed'
@@ -59,11 +59,23 @@ export function ClaimsPage() {
   const [state, setState] = useState<StateFilter>('all')
   const [editing, setEditing] = useState<ClaimRecord | 'new' | null>(null)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 찾는 말과 상태 고르기는 처음으로 돌아간다
+  const [focus, setFocus] = useState<string | null>(null)
+  // 찾는 말 칸을 화면이 바꿀 때만 새로 그린다(사람이 칠 때는 그대로 둔다)
+  const [searchKey, setSearchKey] = useState(0)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setKeyword('')
+    setSearchKey((n) => n + 1)
+    setState('all')
+    setPage(1)
+  }
+
   const claims = useQuery({
-    queryKey: ['shp', 'claims', page, keyword, state],
+    queryKey: ['shp', 'claims', page, keyword, state, focus],
     queryFn: () =>
       apiFetch<ClaimPage>('/shp/claims', {
-        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}) },
+        query: { page, page_size: PAGE_SIZE, state, ...(keyword ? { q: keyword } : {}), ...(focus ? { focus } : {}) },
       }),
     placeholderData: keepPreviousData,
   })
@@ -142,10 +154,20 @@ export function ClaimsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {claims.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 클레임과 집계는 가상 데이터이며 실제 클레임 실적이 아닙니다." />
-      )}
-      {analysis.isError && <Alert type="error" showIcon title={errorMessage(analysis.error)} />}
+      <ListSummary
+        screen="claims"
+        scope="shp"
+        focus={focus}
+        onFocus={pickFocus}
+        onOpen={(row) => {
+          setFocus(null)
+          setState('all')
+          setKeyword(row.q)
+          setSearchKey((n) => n + 1)
+          setPage(1)
+        }}
+      />
+      {analysis.isError &&<Alert type="error" showIcon title={errorMessage(analysis.error)} />}
       {stats && (
         <>
           <Card size="small">
@@ -185,7 +207,9 @@ export function ClaimsPage() {
       )}
       <Flex gap={8} wrap align="center">
         <Input.Search
+          key={searchKey}
           allowClear
+          defaultValue={keyword}
           placeholder="클레임 번호·제품 LOT·수주번호·고객사"
           style={{ width: 320 }}
           onSearch={(value) => {

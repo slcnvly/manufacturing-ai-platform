@@ -1,4 +1,4 @@
-// 역할별 첫 화면 점검(읽기 전용): 지금 떠 있는 가상 환경에서 역할 계정마다 첫 화면을 열어 그림을 남긴다.
+// 역할별 첫 화면 점검(읽기 전용): 지금 떠 있는 환경에서 역할 계정마다 첫 화면을 열어 그림을 남긴다.
 // 자료를 만들지 않는다(조회가 아닌 요청은 막고 실패로 센다). 실행은 `scripts/dev.sh role-shots`만 쓴다.
 // 역할마다 확인하는 것:
 //   - 첫 화면이 열리고 실패한 API 요청이 없다
@@ -62,6 +62,8 @@ for (const [loginId, role] of ACCOUNTS) {
     // 납기가 지난 건은 "납기 임박"에 없다(따로 "납기 지남"에 있다)
     const soon = content.locator('[aria-label^="납기 임박"]')
     if ((await soon.count()) > 0) await expect(soon.first()).not.toContainText('지남')
+    // 2026-12-23 PM 결정: 화면 어디에도 "가상"·"synthetic" 글자가 없다
+    await expect.soft(page.locator('body'), '화면의 가상·synthetic 글자').not.toContainText(/가상|synthetic/i)
     expect.soft(failedRequests, '실패한 API 요청').toEqual([])
     expect(writes, '조회가 아닌 요청(막았습니다)').toEqual([])
     await context.close()

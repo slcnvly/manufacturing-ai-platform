@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app.order_excel import HEADERS
-from simulator.orders import case_normal, normal_rows, workbook_bytes
+from simulator.orders import CUSTOMERS, case_normal, normal_rows, workbook_bytes
 from tests.order_helpers import admin_client, confirm, role_client, seed_master, upload_ok
 
 EXPECTED = [dict(zip(HEADERS, r, strict=True)) for r in normal_rows()]
@@ -38,7 +38,7 @@ def test_hub02_lists_confirmed_orders(admin: TestClient) -> None:
     first = body["items"][0]
     assert set(first) >= {"order_no", "customer_name", "item_name", "quantity", "data_source"}
     assert first["data_source"] == "synthetic"
-    assert first["customer_name"].startswith("가상거래처")
+    assert first["customer_name"] in {name for _, name in CUSTOMERS}
     # 정렬: 수주일자 내림차순 → 수주번호 → 행번호
     keys = [(i["order_date"], i["order_no"], i["line_no"]) for i in body["items"]]
     assert keys == sorted(keys, key=lambda k: (-date.fromisoformat(k[0]).toordinal(), k[1], k[2]))

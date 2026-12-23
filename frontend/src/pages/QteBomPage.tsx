@@ -112,9 +112,6 @@ function useLatestBom(fileId: number | null) {
 function BomHeader({ bom }: { bom: GeneratedBom }) {
   return (
     <Flex vertical gap={8}>
-      {bom.data_source === 'synthetic' && (
-        <Alert type="info" showIcon title="가상 데이터: 가상 도면·가상 템플릿·가상 산식으로 만든 결과입니다." />
-      )}
       {bom.notes.map((n) => (
         <Alert key={n} type="warning" showIcon title={n} />
       ))}
@@ -258,7 +255,7 @@ function QuoteBreakdownTable({ breakdown }: { breakdown: QuoteBreakdown }) {
   )
 }
 
-function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrite: boolean; synthetic: boolean }) {
+function QuoteDocuments({ bomId, canWrite }: { bomId: number; canWrite: boolean }) {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const [form] = Form.useForm<{ quantity: number; customer_name?: string; remarks?: string }>()
@@ -283,7 +280,7 @@ function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrit
               <InputNumber min={1} max={100000} precision={0} />
             </Form.Item>
             <Form.Item name="customer_name" label="고객" rules={[{ max: 200 }]}>
-              <Input placeholder={synthetic ? '가상 고객사' : '고객명'} style={{ width: 200 }} />
+              <Input placeholder="고객명" style={{ width: 200 }} />
             </Form.Item>
             <Form.Item name="remarks" label="비고" rules={[{ max: 500 }]}>
               <Input style={{ width: 240 }} />
@@ -299,7 +296,6 @@ function QuoteDocuments({ bomId, canWrite, synthetic }: { bomId: number; canWrit
           <Card key={d.id} size="small" type="inner" title={`${d.quote_no}${d.customer_name ? ` · ${d.customer_name}` : ''}`}
             extra={
               <Space>
-                {d.data_source === 'synthetic' && <Tag>가상 데이터</Tag>}
                 {d.cost_status === 'incomplete' ? <Tag color="orange">원가 불완전</Tag> : <Tag color="green">원가 완전</Tag>}
                 {d.needs_review && <Tag color="gold">확인 필요</Tag>}
               </Space>
@@ -395,7 +391,6 @@ export function QteCostPage() {
         {bom.data && pricesVisible && q && (
           <Card size="small" title={`BOM #${q.bom_id} 규칙 원가 · 단가 기준일 ${q.price_date}`}>
             <Flex vertical gap={12}>
-              {q.data_source === 'synthetic' && <Alert type="info" showIcon title="가상 데이터: 가상 단가·임률로 계산한 원가입니다. 실제 견적이 아닙니다." />}
               {q.needs_review && <Alert type="warning" showIcon title="확인 필요: 합계를 그대로 쓰기 전에 확인할 사항이 있습니다." description={q.review_notes.join(' ')} />}
               {bom.data.status === 'no_template' && <Alert type="warning" showIcon title="템플릿 없음: 표준 BOM이 없어 원가를 계산하지 못했습니다." />}
               <Descriptions
@@ -440,7 +435,7 @@ export function QteCostPage() {
             </Flex>
           </Card>
         )}
-        {bom.data && pricesVisible && q && <QuoteDocuments bomId={q.bom_id} canWrite={me.permissions.QTE === 'write'} synthetic={q.data_source === 'synthetic'} />}
+        {bom.data && pricesVisible && q && <QuoteDocuments bomId={q.bom_id} canWrite={me.permissions.QTE === 'write'} />}
       </Flex>
   )
   return (

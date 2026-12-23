@@ -9,8 +9,8 @@ import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
 import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 function dateTime(value: string | null): string {
   return value === null ? '-' : new Date(value).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
@@ -47,10 +47,14 @@ export function LotHistoryPage() {
   const [keyword, setKeyword] = useState('')
   const [lotNo, setLotNo] = useState(() => params.get('lot') ?? '')
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 그 조건의 LOT을 50건까지 보여 준다
+  const [focus, setFocus] = useState<string | null>(null)
   const candidates = useQuery({
-    queryKey: ['inb', 'lot-candidates', keyword],
+    queryKey: ['inb', 'lot-candidates', keyword, focus],
     queryFn: () =>
-      apiFetch<MaterialLotPage>('/inb/material-lots', { query: { q: keyword, page_size: 10 } }),
+      apiFetch<MaterialLotPage>('/inb/material-lots', {
+        query: focus ? { focus, page_size: 50 } : { q: keyword, page_size: 10 },
+      }),
     // 찾기 전에는 최근 입고한 것을 보여 준다(빈 화면으로 두지 않는다)
     enabled: lotNo === '',
   })
@@ -66,11 +70,22 @@ export function LotHistoryPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
+      <ListSummary
+        screen="lot_history"
+        scope="inb"
+        focus={focus}
+        onFocus={(next) => {
+          setFocus(next)
+          setKeyword('')
+          setLotNo('')
+        }}
+      />
       <Input.Search
         allowClear
         placeholder="원자재 LOT 번호(일부만 넣어도 됩니다) 또는 재질·공급처"
         style={{ maxWidth: 480 }}
         onSearch={(value) => {
+          setFocus(null)
           setKeyword(value.trim())
           setLotNo('')
         }}
@@ -103,9 +118,6 @@ export function LotHistoryPage() {
       {history.isError && !notFound && <Alert type="error" showIcon title={errorMessage(history.error)} />}
       {data && (
         <>
-          {data.data_kind === 'synthetic' && (
-            <SyntheticNote text="이 이력은 가상 데이터이며 실제 입고·출하 실적이 아닙니다." />
-          )}
           <Card size="small" title="입고">
             <Descriptions size="small" column={{ xs: 1, md: 3 }}>
               <Descriptions.Item label="원자재 LOT">{data.lot.lot_no}</Descriptions.Item>

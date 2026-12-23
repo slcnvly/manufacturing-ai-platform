@@ -1,6 +1,7 @@
 // 이 회사(양산형: 수주 1건 → 작업지시 여러 건 → 제품 LOT 여러 개)의 가상 시나리오로 등록·수정까지 하는
 // 화면 테스트. 테스트 전용 스택(DB는 실행할 때마다 새로 만든다)에서만 돈다: scripts/dev.sh e2e
 // 테스트 이름 맨 앞의 번호가 캡처 파일 이름이고 결과표의 번호다. 값은 모두 가상 데이터다.
+// 2026-12-23 PM 결정: 화면에는 "가상"·"synthetic" 글자가 없어야 한다(화면에 넣는 값에도 쓰지 않는다).
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
@@ -12,6 +13,7 @@ import {
   dialog,
   estimateFlow,
   expect,
+  expectNoSyntheticWords,
   field,
   fill,
   homeScreen,
@@ -33,9 +35,13 @@ const ctx = runContext()
 const UNIT = '작업지시 건'
 
 // scripts/dev.sh e2e가 먼저 돌리는 가상 현장 흐름(simulator.site_flow)의 현장 이름
-const SEED_SITE = '가상 현장 A동'
+const SEED_SITE = '해담 물류센터 A동'
 // 같은 흐름이 만드는 부재 100줄짜리 현장(긴 견적 화면 확인용)
-const LARGE_SITE = '가상 대형 현장'
+const LARGE_SITE = '다솜 물류창고 신축 현장'
+// 같은 생성기(simulator.site_cad write)가 만드는 도면 2장과 kg 단가표의 파일 이름
+const TABLE_FILE = 'A동_부재표.dxf'
+const PIECE_FILE = 'A동_단품도.dxf'
+const RATE_FILE = 'kg단가표_2026-07.xlsx'
 // 부재 목록 → 견적 확정 → 작업지시까지 끝까지 가는 한 건의 건명(11d에서 적고 11e에서 찾는다)
 const CASE_TITLE = 'e2e 끝까지 가는 건'
 
@@ -53,11 +59,11 @@ async function search(page: Page, text: string): Promise<void> {
 test.describe('로그인 전', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('00 로그인 화면 — 가상 데이터 표시', async ({ page, watch }) => {
+  test('00 로그인 화면 — 데이터 종류 표시가 없다 (ADM-04, 2026-12-23 PM 결정)', async ({ page, watch }) => {
     watch.allow(401) // 로그인 전의 내 정보 조회
     await page.goto('/login')
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
     await expect(page.getByRole('button', { name: '로그인' })).toBeVisible()
+    await expectNoSyntheticWords(page)
   })
 
   test('00b 로그인 화면 — 회사 로고와 이름이 위에 있고 시스템 이름은 작게 (ADM-01)', async ({ page, watch }) => {
@@ -179,7 +185,8 @@ test.describe('관리자', () => {
       await expect(section.getByText(name).first()).toBeVisible()
     }
     await expect(section.getByText('95% 이상').first()).toBeVisible()
-    await expect(section.getByText('가상 데이터').first()).toBeVisible()
+    // 데이터 종류 표시는 없다(2026-12-23 PM 결정)
+    await expectNoSyntheticWords(page)
   })
 
   test('06 데이터통합관리 — 다른 회사의 양식 탭이 없다', async ({ page }) => {
@@ -221,12 +228,13 @@ test.describe('관리자', () => {
   test('09 현장 · 현장 도면 — 처리된 도면의 부재 줄, 현장 등록, 도면 올리기', async ({ page }) => {
     await open(page, '/qte-01', '현장 · 현장 도면', false)
     await pickSite(page, SEED_SITE)
-    await expect(page.getByText('가상 데이터').first()).toBeVisible()
-    const table = row(page, '가상현장_부재표.dxf')
+    const table = row(page, TABLE_FILE)
     await expect(table).toContainText('고객 원본')
     await expect(table).toContainText('완료')
     await expect(table).toContainText('4줄 (규칙 r6)')
-    await expect(row(page, '가상현장_단품도.dxf')).toContainText('2줄 (규칙 r6)')
+    await expect(row(page, PIECE_FILE)).toContainText('2줄 (규칙 r6)')
+    // 현장을 고른 뒤(현장 이름·도면 파일 이름이 보이는 상태)에도 데이터 종류 표시가 없다
+    await expectNoSyntheticWords(page)
     // 새 현장을 등록하면 번호가 만들어지고 그 현장이 골라진다
     await fill(page, '거래처 코드', 'C-0002')
     await fill(page, '현장 이름', `E2E ${ctx.runId} 현장`)
@@ -234,10 +242,10 @@ test.describe('관리자', () => {
     await expect(toast(page, /현장을 등록했습니다\(C-0002-\d{4}-\d{3}\)/)).toBeVisible()
     await expect(page.getByText('올린 도면이 없습니다.')).toBeVisible()
     // 도면을 올리면 처리 대기로 들어간다(테스트 스택에는 도면 처리기가 떠 있지 않다)
-    await page.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상현장_부재표.dxf'))
+    await page.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', TABLE_FILE))
     await page.getByRole('button', { name: '올리기' }).click()
     await expect(toast(page, '도면을 올렸습니다')).toBeVisible()
-    await expect(row(page, '가상현장_부재표.dxf')).toContainText('대기')
+    await expect(row(page, TABLE_FILE)).toContainText('대기')
   })
 
   test('10 부재 목록 검토 — 초안의 출처·대응표, 고친 줄·넣은 줄 표시, 확정', async ({ page }) => {
@@ -247,10 +255,11 @@ test.describe('관리자', () => {
     const lines = page.locator('tr.ant-table-row')
     await expect(lines).toHaveCount(6)
     await expect(lines.filter({ hasText: '초안' })).toHaveCount(6)
-    await expect(lines.filter({ hasText: '자동(표) · 가상현장_부재표.dxf' })).toHaveCount(4)
-    await expect(lines.filter({ hasText: '자동(치수) · 가상현장_단품도.dxf' })).toHaveCount(2)
-    // 대응표: 도면 규격 3.0t 세 줄은 견적 규격 2.8t로 보인다(가상 값)
-    await expect(lines.filter({ hasText: '가상-C-120x60x2.8' })).toHaveCount(3)
+    await expect(lines.filter({ hasText: `자동(표) · ${TABLE_FILE}` })).toHaveCount(4)
+    await expect(lines.filter({ hasText: `자동(치수) · ${PIECE_FILE}` })).toHaveCount(2)
+    // 대응표: 도면 규격 3.0t 세 줄은 견적 규격 2.8t로 보인다(지은 값)
+    await expect(lines.filter({ hasText: 'C-120x60x2.8' })).toHaveCount(3)
+    await expectNoSyntheticWords(page)
     // 수량을 고치면 "고침", 줄을 넣으면 "넣은 줄"
     const g1 = lines.filter({ has: page.locator('input[value="G1"]') })
     const quantity = g1.locator('.ant-input-number input').nth(1)
@@ -261,7 +270,7 @@ test.describe('관리자', () => {
     const added = lines.last()
     await added.locator('td').nth(3).locator('input').fill('E2E 추가')
     await added.locator('.ant-select').first().click()
-    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: '가상-SQ-80x80x3.0' }).click()
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option', { hasText: 'SQ-80x80x3.0' }).click()
     await added.locator('.ant-input-number input').nth(0).fill('1000')
     await added.locator('.ant-input-number input').nth(1).fill('2')
     await added.locator('.ant-input-number input').nth(1).press('Tab')
@@ -269,11 +278,11 @@ test.describe('관리자', () => {
     await page.getByRole('button', { name: '표에서 붙여넣기' }).click()
     await page
       .getByLabel('붙여 넣을 내용')
-      .fill('이름\t규격\t길이\t수량\n가상 붙임\t가상-c-120X60X2.6\t1,500\t3EA\n')
+      .fill('이름\t규격\t길이\t수량\nE2E 붙임\tc-120X60X2.6\t1,500\t3EA\n')
     await page.getByRole('button', { name: '1줄 넣기' }).click()
-    const pasted = lines.filter({ has: page.locator('input[value="가상 붙임"]') })
+    const pasted = lines.filter({ has: page.locator('input[value="E2E 붙임"]') })
     await expect(pasted).toContainText('붙여넣기')
-    await expect(pasted).toContainText('가상-C-120x60x2.6')
+    await expect(pasted).toContainText('C-120x60x2.6')
     // 고른 줄의 수량을 한 번에 바꾸고, 한 줄을 복제한다
     await pasted.locator('input[type="checkbox"]').check()
     await page.getByLabel('일괄 변경할 수량').fill('9')
@@ -285,7 +294,7 @@ test.describe('관리자', () => {
     const b1 = lines.filter({ has: page.locator('input[value="B1"]') })
     const quoteSpec = b1.getByLabel('견적 규격')
     await quoteSpec.click()
-    await quoteSpec.fill('가상-SQ-80x80x3.0')
+    await quoteSpec.fill('SQ-80x80x3.0')
     await quoteSpec.press('Enter')
     await expect(b1).toContainText('고름')
     await expect(lines).toHaveCount(9)
@@ -313,10 +322,10 @@ test.describe('관리자', () => {
     // P1 줄은 kg당 단가를 직접 넣는다
     await card.locator('tr.ant-table-row').filter({ hasText: 'P1' }).locator('.ant-input-number input').fill('1500')
     await card.getByRole('button', { name: '운반비 줄 더하기' }).click()
-    await card.getByLabel('운반비 내용').fill('가상 운반 1대')
+    await card.getByLabel('운반비 내용').fill('5톤 운반 1대')
     await card.getByLabel('운반비 금액').fill('300000')
     await card.getByRole('button', { name: '차감 줄 더하기' }).click()
-    await card.getByLabel('차감 내용').fill('가상 차감')
+    await card.getByLabel('차감 내용').fill('잔재 차감')
     await card.getByLabel('차감 금액').fill('50000')
     await card.getByLabel('차감 금액').press('Tab')
     await card.getByRole('button', { name: '견적 저장' }).click()
@@ -326,8 +335,8 @@ test.describe('관리자', () => {
     await expect(rows.filter({ hasText: '협의 단가' })).toHaveCount(3)
     await expect(rows.filter({ hasText: '직접 입력' })).toHaveCount(1)
     await expect(rows.filter({ hasText: '일반 단가' })).toHaveCount(5)
-    await expect(rows.filter({ hasText: '가상-C-120x60x3.0 → 가상-C-120x60x2.8' })).toHaveCount(3)
-    await expect(rows.filter({ hasText: '차감' }).filter({ hasText: '가상 차감' })).toContainText('-50,000')
+    await expect(rows.filter({ hasText: 'C-120x60x3.0 → C-120x60x2.8' })).toHaveCount(3)
+    await expect(rows.filter({ hasText: '잔재 차감' })).toContainText('-50,000')
     await expect(detail.getByText('직접 입력한 단가(단가표를 쓰지 않음)')).toBeVisible()
     await expect(detail.getByText(/합계 [\d,]+ 원/)).toBeVisible()
     await expect(detail.getByText('빠진 입력값 있음')).toHaveCount(0)
@@ -336,12 +345,12 @@ test.describe('관리자', () => {
     await page.locator('.ant-popconfirm button', { hasText: /표\s?시/ }).click()
     await expect(toast(page, '1판을 최종 견적으로 표시했습니다.')).toBeVisible()
     await expect(detail.getByText('최종', { exact: true }).first()).toBeVisible()
-    // 최종 견적 → 작업지시: 구역 × 견적 규격으로 묶인다(가상 현장은 구역이 없어 규격 셋 = 3건)
+    // 최종 견적 → 작업지시: 구역 × 견적 규격으로 묶인다(이 현장은 구역이 없어 규격 셋 = 3건)
     const orders = page.locator('.ant-card').filter({ hasText: /작업지시 \(C-0001-\d{4}-\d{3}\)/ }).last()
     await expect(orders.getByText('만든 작업지시가 없습니다.')).toBeVisible()
     await orders.getByRole('button', { name: '최종 견적으로 작업지시 만들기' }).click()
     await expect(toast(page, '작업지시 3건을 만들었습니다.')).toBeVisible()
-    const mapped = orders.locator('tr.ant-table-row').filter({ hasText: '가상-C-120x60x2.8' })
+    const mapped = orders.locator('tr.ant-table-row').filter({ hasText: 'C-120x60x2.8' })
     await expect(mapped).toContainText('3줄')
     await expect(mapped).toContainText('구역 없음')
     await expect(orders.getByRole('button', { name: '최종 견적으로 작업지시 만들기' })).toHaveCount(0)
@@ -379,8 +388,8 @@ test.describe('관리자 — 견적 작성', () => {
       headers,
       data: {
         lines: [
-          { name: '가상 포스트 1', length_mm: '2400', quantity: '8', bundle_no: '가상 다발 1' },
-          { name: '가상 거더 1', length_mm: '4900', quantity: '6' },
+          { name: '포스트 P-1', length_mm: '2400', quantity: '8', bundle_no: '다발 B-1' },
+          { name: '거더 G-1', length_mm: '4900', quantity: '6' },
         ],
       },
     })
@@ -396,13 +405,13 @@ test.describe('관리자 — 견적 작성', () => {
     const detail = page.getByLabel(`출하 줄 ${shipment.shipment_no}`).first()
     await expect(detail.locator('tr.ant-table-row').first()).toBeVisible()
     expect(await titles(detail)).toEqual(['NO', '품명', '규격', '길이', '수량', '비고'])
-    await expect(detail.locator('tr.ant-table-row').first()).toContainText('가상 포스트 1')
-    await expect(detail.locator('tr.ant-table-row').first()).toContainText('가상 다발 1')
+    await expect(detail.locator('tr.ant-table-row').first()).toContainText('포스트 P-1')
+    await expect(detail.locator('tr.ant-table-row').first()).toContainText('다발 B-1')
     await page.screenshot({ path: join(OUT, '11a-invoice.png'), fullPage: true })
   })
 
   test('11b 견적 작성 — 추정·없음 표시, 값 넣기, 추정 한꺼번에 확인, 확정, 새 판', async ({ page }) => {
-    // 가상 현장의 부재 목록에서 시작한다
+    // 생성기가 만든 현장의 부재 목록에서 시작한다
     await estimateFlow(page, SEED_SITE, '11b')
     // 이 회사 견적서의 순서: 부재 줄 → 볼트 → 운반비 → 합계
     for (const title of ['부재', '볼트', '운반비']) {
@@ -644,26 +653,26 @@ test.describe('관리자 — 기준정보', () => {
     // kg 단가: 엑셀 미리보기 → 확정
     await card.getByRole('tab', { name: 'kg 단가(일반 · 거래처)' }).click()
     await expect(card.getByText('협의 단가 · C-0001')).toBeVisible()
-    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상_단가표.xlsx'))
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', RATE_FILE))
     await card.getByRole('button', { name: '미리보기' }).click()
     await expect(card.getByText('읽은 줄 4개, 오류가 있는 줄 0개')).toBeVisible()
     await card.getByRole('button', { name: '확정해서 넣기' }).click()
     await expect(toast(page, '단가 4줄을 넣었습니다.')).toBeVisible()
     await expect(card.getByText('협의 단가 · C-0002')).toBeVisible()
     // 같은 파일을 다시 올리면 모두 "이미 있음"이라 확정할 수 없다
-    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', '가상_단가표.xlsx'))
+    await card.locator('input[type="file"]').setInputFiles(join(FIXTURES, 'site', RATE_FILE))
     await card.getByRole('button', { name: '미리보기' }).click()
     await expect(card.getByText('읽은 줄 4개, 오류가 있는 줄 4개')).toBeVisible()
     await expect(card.getByRole('button', { name: '확정해서 넣기' })).toBeDisabled()
     // 대응표는 거래처별이다
     await card.getByRole('tab', { name: '거래처별 대응표' }).click()
     const pane = card.getByRole('tabpanel').filter({ visible: true })
-    await expect(row(pane, 'C-0001')).toContainText('가상-C-120x60x2.8')
+    await expect(row(pane, 'C-0001')).toContainText('C-120x60x2.8')
     await fill(pane, '거래처 코드', 'C-0002')
     // 규격은 글자를 쳐서 걸러 낸 뒤 고른다
     for (const [label, code] of [
-      ['도면 규격', '가상-C-120x60x3.0'],
-      ['견적 규격', '가상-C-120x60x2.6'],
+      ['도면 규격', 'C-120x60x3.0'],
+      ['견적 규격', 'C-120x60x2.6'],
     ]) {
       const input = pane.getByLabel(label)
       await input.click()
@@ -672,7 +681,7 @@ test.describe('관리자 — 기준정보', () => {
     }
     await card.getByRole('button', { name: '대응표 줄 등록' }).click()
     await expect(toast(page, '대응표 줄을 등록했습니다.')).toBeVisible()
-    await expect(row(pane, 'C-0002')).toContainText('가상-C-120x60x2.6')
+    await expect(row(pane, 'C-0002')).toContainText('C-120x60x2.6')
   })
 })
 

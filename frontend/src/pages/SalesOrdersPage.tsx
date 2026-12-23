@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Page, SalesOrderRow } from '../api/types'
 import { DataSourceTag } from '../components/DataSourceTag'
+import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
 
@@ -27,6 +28,14 @@ export function SalesOrdersPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
 
+  // 화면 위 요약에서 고른 조건(없으면 null). 고르면 다른 조건은 비운다
+  const [focus, setFocus] = useState<string | null>(null)
+  const pickFocus = (next: string | null) => {
+    setFocus(next)
+    setFilters(EMPTY)
+    setPage(1)
+  }
+
   const update = (next: Partial<Filters>) => {
     setFilters((prev) => ({ ...prev, ...next }))
     setPage(1)
@@ -38,6 +47,7 @@ export function SalesOrdersPage() {
     customer_code: filters.customerCode.trim() || undefined,
     item_code: filters.itemCode.trim() || undefined,
     batch_id: filters.batchId ?? undefined,
+    focus: focus ?? undefined,
     page,
     page_size: pageSize,
   }
@@ -83,6 +93,7 @@ export function SalesOrdersPage() {
   function allOrders() {
     return (
       <Flex vertical gap={12}>
+        <ListSummary screen="sales_orders" scope="hub" focus={focus} onFocus={pickFocus} />
         <Flex gap={8} wrap>
           <DatePicker.RangePicker
             value={filters.range}

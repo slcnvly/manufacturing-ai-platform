@@ -11,7 +11,6 @@ import { word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 type Range = [Dayjs | null, Dayjs | null] | null
 
@@ -145,9 +144,6 @@ export function ProcessHistoryPage() {
       {history.isFetching && <Spin />}
       {data && (
         <>
-          {data.data_kind === 'synthetic' && (
-            <SyntheticNote text="이 공정 이력은 가상 데이터이며 실제 생산 실적이 아닙니다." />
-          )}
           <Typography.Text>
             {MATCHED[data.matched_by]()}로 찾음 · {word('production_order')} {data.orders.length}건{data.truncated ? ' (50건까지만 표시)' : ''}
           </Typography.Text>
@@ -238,9 +234,6 @@ export function ProcessAnalysisPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
-      {data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 소요 시간은 가상 데이터로 계산한 값이며 실제 실적이 아닙니다." />
-      )}
       <Flex gap={8} align="center" wrap>
         <Typography.Text>기간(공정 종료일)</Typography.Text>
         <DatePicker.RangePicker allowEmpty={[true, true]} value={range} onChange={(value) => setRange(value)} />

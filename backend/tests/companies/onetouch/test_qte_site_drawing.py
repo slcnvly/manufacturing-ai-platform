@@ -403,6 +403,37 @@ def test_qte01_site_drawing_failures(
     assert "알 수 없는 규격의 줄 1개" in " ".join(draft["notes"])
 
 
+def _no_label(text: str) -> bool:
+    return "가상" not in text and "synthetic" not in text.lower()
+
+
+def test_qte01_generated_site_names_and_drawings_have_no_synthetic_word() -> None:
+    """QTE-01~03: 생성기의 현장·규격·품목·파일 이름과 도면 글자에 "가상"·"synthetic"이 없다.
+
+    2026-12-23 PM 결정: 화면에 표시하지 않는다(생성기 자료인지는 행의 data_source로 구분한다).
+    검사 자체가 표시를 잡아내는지도 함께 본다(옛 머리글은 통과하지 못한다).
+    """
+    flow: Any = company_module(CODE, "site_flow")
+    names = [
+        flow.SITE_NAME,
+        flow.LARGE_SITE_NAME,
+        flow.QUOTE_SPEC,
+        *flow.UNIT_ITEM,
+        *(code for code, _, _ in flow.SPECS),
+        site_cad.TABLE_FILE_NAME,
+        site_cad.PIECE_FILE_NAME,
+        site_cad.RATE_FILE_NAME,
+    ]
+    for doc in (site_cad.table_document(), site_cad.piece_document()):
+        texts = [entity.dxf.text for entity in doc.modelspace().query("TEXT")]
+        assert texts
+        names.extend(texts)
+    assert all(name.strip() and _no_label(name) for name in names)
+    assert flow.SITE_NAME != flow.LARGE_SITE_NAME
+    assert not _no_label("가상 현장 도면 (synthetic) - 실제 도면 아님")
+    assert not _no_label("Synthetic drawing")
+
+
 def test_qte01_synthetic_site_flow_reaches_a_complete_quote(
     make_client: MakeClient, test_engine: Engine, site_company: None
 ) -> None:

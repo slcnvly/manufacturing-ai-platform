@@ -546,7 +546,6 @@ def export_training_data(
     ) + 1
     exported_at = db.scalar(select(_time(func.now())))
     date_text = str(exported_at)[:10].replace("-", "")
-    kind_text = "가상 데이터" if settings.data_kind == "synthetic" else "실제 데이터"
 
     book = Workbook()
     sheet = book.active
@@ -563,15 +562,10 @@ def export_training_data(
         ("학습 데이터 종류", kind.name),
         ("버전", version),
         ("내보낸 시각(한국 시간)", exported_at),
-        ("데이터 종류", kind_text),
         ("행 수", len(rows)),
         ("참고", "빈 칸은 값이 없다는 뜻입니다(0이 아닙니다)."),
-        (
-            "주의",
-            "가상 데이터로 만든 학습 데이터입니다. 실제 성능을 뜻하지 않습니다."
-            if settings.data_kind == "synthetic"
-            else "실제 회사 데이터입니다. 회사 밖으로 보내지 마세요.",
-        ),
+        # 2026-12-23 PM 결정: 데이터 종류는 파일에 적지 않는다(내보내기 기록의 data_source는 그대로)
+        ("주의", "회사 데이터입니다. 회사 밖으로 보내지 마세요."),
     ):
         note.append(line)
     buffer = io.BytesIO()

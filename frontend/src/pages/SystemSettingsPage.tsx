@@ -79,9 +79,12 @@ export function SystemSettingsPage() {
           <Card size="small" title="실행 환경">
             <Descriptions size="small" column={{ xs: 1, md: 4 }}>
               <Descriptions.Item label="회사">{data.company_name}</Descriptions.Item>
-              <Descriptions.Item label="데이터 종류">
-                {data.data_kind === 'synthetic' ? <Tag color="orange">가상 데이터</Tag> : <Tag color="green">실제 데이터</Tag>}
-              </Descriptions.Item>
+              {/* 2026-12-23 PM 결정: 데이터 종류 항목은 실제 환경에서만 낸다 */}
+              {data.data_kind === 'real' && (
+                <Descriptions.Item label="데이터 종류">
+                  <Tag color="green">실제 데이터</Tag>
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label="프로그램 버전">{data.app_version}</Descriptions.Item>
               <Descriptions.Item label="DB 구조 버전">{data.db_revision ?? '-'}</Descriptions.Item>
             </Descriptions>

@@ -20,12 +20,12 @@ from simulator.flow_api import Api, Caller, FlowError
 
 DEFAULT_COUNT = 4
 # 확정에 필요한 머리 칸이 비어 있을 때 넣는 가상 값(칸 이름 → 글)
-HEAD_TEXT = {"customer_name": "가상 거래처", "validity": "견적일로부터 30일"}
+HEAD_TEXT = {"customer_name": "해담산업", "validity": "견적일로부터 30일"}
 # 지난 견적 사이의 간격(일). 추천 기간(설정값) 안에 들어가게 짧게 둔다
 STEP_DAYS = 45
 # 건마다 값을 조금씩 다르게 한다(추천 근거의 최소~최대가 보이게)
 STEP_PERCENT = Decimal("4")
-TEXT_VALUE = "가상"
+TEXT_VALUE = "별도 협의"
 
 Values = Mapping[tuple[str, str], Decimal]
 
@@ -72,7 +72,7 @@ def run(api: Caller, values: Values, today: date, count: int = DEFAULT_COUNT) ->
             _, now = api.call("POST", f"/qte/estimates/{estimate['id']}/accept-estimated")
             # 확정에 필요한 머리 칸(받는 곳, 유효기간 등)이 비어 있으면 가상 값으로 채운다
             head = {
-                missing["key"]: HEAD_TEXT.get(missing["key"], "가상 값")
+                missing["key"]: HEAD_TEXT.get(missing["key"], TEXT_VALUE)
                 for missing in now.get("head_missing") or []
             }
             if head:
