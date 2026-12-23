@@ -60,8 +60,10 @@ test.describe('로그인 전', () => {
     const brand = page.getByTestId('company-brand')
     await expect(brand.getByRole('heading', { name: '경동글로벌텍' })).toBeVisible()
     await expect(brand.getByText('제조 업무 시스템')).toBeVisible()
-    // 로고 파일을 아직 받지 못했다: 그림을 지어내지 않고 이름 글자만 둔다
-    await expect(page.getByTestId('company-logo')).toHaveCount(0)
+    // 회사 문양이 실제로 읽혔다(깨진 그림이면 가로 크기가 0이다). 이름은 글자로 쓴다
+    const logo = brand.getByTestId('company-logo')
+    await expect(logo).toBeVisible()
+    expect(await logo.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBeGreaterThan(0)
     // 계정·비밀번호를 보여 주는 빠른 로그인은 없다: 입력 칸은 비어 있고 단추는 로그인 하나뿐이다
     await expect(page.getByLabel('아이디')).toHaveValue('')
     await expect(page.getByLabel('비밀번호')).toHaveValue('')
@@ -865,11 +867,11 @@ test.describe('관리자', () => {
 
   test('46 첫 화면(관리자) — 역할의 할 일 묶음과 지금 처리할 것', async ({ page }) => {
     await homeScreen(page, 'home-admin', ['확인 필요한 견적', '만들 작업지시', '납기 지남', '진행 중', '오늘 입고', '오늘 나갈 것'])
-    // 왼쪽 위: 회사 이름과 그 아래 작은 시스템 이름(ADM-01). 로고 파일은 아직 없다
+    // 왼쪽 위: 회사 문양(흰 바탕 칸), 회사 이름과 그 아래 작은 시스템 이름(ADM-01)
     const brand = page.getByRole('banner').getByTestId('company-brand')
     await expect(brand).toContainText('경동글로벌텍')
     await expect(brand).toContainText('제조 업무 시스템')
-    await expect(brand.getByTestId('company-logo')).toHaveCount(0)
+    await expect(brand.getByTestId('company-logo')).toBeVisible()
     // 한 건은 한 묶음에만 나온다: 납기 지남·납기 임박·진행 중의 줄(번호)이 겹치지 않는다
     const shown: string[] = []
     for (const label of ['납기 지남', '진행 중']) {
