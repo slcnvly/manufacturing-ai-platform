@@ -31,6 +31,7 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db
+from app.list_summary import focus_conditions
 from app.models import (
     ACTIVE_IMPORT_STATUSES,
     Customer,
@@ -532,16 +533,21 @@ def cancel_order_import(batch_id: int, request: Request, current: Writer, db: Db
 def list_sales_orders(
     _: Reader,
     db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
     order_date_from: date | None = None,
     order_date_to: date | None = None,
     customer_code: str | None = None,
     item_code: str | None = None,
     batch_id: int | None = None,
+    focus: Annotated[str | None, Query(max_length=32)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
 ) -> SalesOrderPage:
-    """확정된 수주 조회(HUB-02). 기간은 수주일자 기준 from 이상 to 이하."""
-    conditions: list[Any] = []
+    """확정된 수주 조회(HUB-02). 기간은 수주일자 기준 from 이상 to 이하.
+
+    focus는 화면 위 요약의 칸(app/list_summary.py)이다.
+    """
+    conditions: list[Any] = focus_conditions("sales_orders", focus, db, settings)
     if order_date_from is not None:
         conditions.append(SalesOrder.order_date >= order_date_from)
     if order_date_to is not None:

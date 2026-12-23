@@ -43,6 +43,8 @@ export interface Me {
   feature_labels: Partial<Record<string, string>>
   // 한 메뉴 줄로 합친 기능(합쳐진 요구사항 ID → 남는 요구사항 ID). 합쳐진 쪽은 메뉴에 없고 주소는 남는 쪽으로 간다
   merged_features: Partial<Record<string, string>>
+  // 맨 위에 요약을 보여 주는 목록 화면의 이름(회사 프로필). 없으면 요약이 없다
+  list_summaries: string[]
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)

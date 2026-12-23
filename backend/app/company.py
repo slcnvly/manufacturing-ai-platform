@@ -301,6 +301,9 @@ class CompanyProfile:
     # 실제 수집을 해도 되는 한 곳의 이름. 실행 환경의 EXT_STATUS_PLACE와 같아야 수집기가 돈다
     # (바깥 서버는 한 계정이 한 곳에서만 접속할 수 있다).
     ext_status_collector_place: str = ""
+    # 목록 화면 맨 위에 요약(오늘·이번 주 건수, 납기 지남·임박, 단계별 건수, 급한 순서)을 보여 줄
+    # 화면(app/list_summary.py SCREENS의 이름). 비우면 어느 화면에도 요약이 없다.
+    list_summaries: frozenset[str] = frozenset()
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

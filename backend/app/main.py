@@ -40,6 +40,7 @@ from app.inb_receipts import router as inb_receipts_router
 from app.inb_supplier_quality import router as inb_supplier_quality_router
 from app.kpi_productivity import router as kpi_productivity_router
 from app.kpi_quality import router as kpi_quality_router
+from app.list_summary import router as list_summary_router
 from app.middleware import install_error_handlers, install_middlewares
 from app.mst_codes import router as mst_codes_router
 from app.mst_quality_standards import router as mst_quality_standards_router
@@ -163,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(prc_orders_router)
     application.include_router(flow_router)
     application.include_router(flow_home_router)
+    application.include_router(list_summary_router)
     application.include_router(prc_results_router)
     application.include_router(prc_work_conditions_router)
     application.include_router(kpi_productivity_router)

@@ -97,6 +97,8 @@ class MeResponse(BaseModel):
     feature_labels: dict[str, str]
     # 한 메뉴 줄로 합친 기능(합쳐진 요구사항 ID → 남는 요구사항 ID). 합쳐진 쪽은 메뉴에 없다
     merged_features: dict[str, str]
+    # 맨 위에 요약을 보여 주는 목록 화면(app/list_summary.py SCREENS의 이름). 없으면 요약이 없다
+    list_summaries: list[str]
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -129,6 +131,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         shipment_line_columns=[list(pair) for pair in profile.shipment_line_columns],
         feature_labels=dict(profile.feature_labels),
         merged_features=dict(profile.merged_features),
+        list_summaries=sorted(profile.list_summaries),
     )
 
 

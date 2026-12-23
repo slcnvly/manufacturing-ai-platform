@@ -69,6 +69,20 @@ PROFILE = CompanyProfile(
     lead_time_kpis=LEAD_TIME_KPIS,
     packing_process_code="010",
     final_stage_label="포장",
+    # 목록 화면 위의 요약을 모두 켠다(app/list_summary.py). 다른 테스트 회사는 켜지 않는다
+    list_summaries=frozenset(
+        {
+            "orders",
+            "shipments",
+            "lot_trace",
+            "lots",
+            "lot_history",
+            "inspections",
+            "claims",
+            "sales_orders",
+            "estimates",
+        }
+    ),
     terms={"production_order": "시험 작업 묶음", "product_model": "시험 제품"},
     notification_rules=(
         "delivery_risk",
