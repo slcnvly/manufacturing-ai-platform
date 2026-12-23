@@ -85,6 +85,8 @@ class MeResponse(BaseModel):
     # 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
     estimates: bool
     can_view_prices: bool
+    # 바깥 상태 서버에서 라인 상태를 읽는 회사인가(회사 프로필에 상태 원본 모듈이 있다, DSH-03)
+    ext_status: bool
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 안내). 메뉴에서 숨기고 직접 열면 안내만 보인다
     closed_features: dict[str, str]
     # 출하 화면의 칸 순서와 머리글([칸, 머리글]의 목록, 회사 프로필). 비어 있으면 공통 기본 순서,
@@ -121,6 +123,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         site_quotes=bool(profile.weight_quote_module),
         estimates=bool(profile.estimate_module),
         can_view_prices=can_view_prices(user.role),
+        ext_status=bool(profile.ext_status_module),
         closed_features=dict(profile.closed_features),
         shipment_columns=[list(pair) for pair in profile.shipment_columns],
         shipment_line_columns=[list(pair) for pair in profile.shipment_line_columns],

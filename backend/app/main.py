@@ -20,6 +20,7 @@ from app.company import profile_for
 from app.company_api import company_routers
 from app.config import Settings, get_settings
 from app.dsh_equipment import router as dsh_equipment_router
+from app.dsh_ext_status import router as dsh_ext_status_router
 from app.dsh_production import router as dsh_production_router
 from app.dsh_quality import router as dsh_quality_router
 from app.dsh_shipping import router as dsh_shipping_router
@@ -142,6 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_history_router)
     application.include_router(agt_agent_router)
     application.include_router(dsh_equipment_router)
+    application.include_router(dsh_ext_status_router)
     application.include_router(inb_receipts_router)
     application.include_router(inb_lot_history_router)
     application.include_router(inb_supplier_quality_router)
