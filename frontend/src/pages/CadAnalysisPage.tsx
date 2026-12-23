@@ -50,15 +50,18 @@ function UploadCard({ onUploaded }: { onUploaded: () => void }) {
           다 읽으면 아래 목록의 상태가 바뀝니다(보통 몇 분 안). PDF는 글자를 읽고 그림도 함께 봅니다.
         </Typography.Text>
         <Flex gap={8} wrap align="center">
-          <Select
-            style={{ width: 240 }}
-            value={dataSource}
-            onChange={setDataSource}
-            options={[
-              { value: 'synthetic', label: 'synthetic (가상 데이터)' },
-              { value: 'real', label: 'real (실제 데이터)' },
-            ]}
-          />
+          {/* 2026-12-23 PM 결정: 실제 환경이 아니면 출처 선택 칸을 내지 않고 환경의 값을 그대로 보낸다(내부 표식은 유지) */}
+          {me.data_kind === 'real' && (
+            <Select
+              style={{ width: 240 }}
+              value={dataSource}
+              onChange={setDataSource}
+              options={[
+                { value: 'synthetic', label: '시험용 자료' },
+                { value: 'real', label: 'real (실제 데이터)' },
+              ]}
+            />
+          )}
           <Upload
             accept=".dwg,.dxf,.pdf"
             maxCount={1}

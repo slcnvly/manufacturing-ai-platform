@@ -39,7 +39,6 @@ import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
 import { CaseChain } from '../components/CaseChain'
-import { DataSourceTag } from '../components/DataSourceTag'
 
 type State = 'sure' | 'estimated' | 'missing'
 
@@ -954,17 +953,10 @@ export function EstimatePage() {
               </Button>
             </Space>
           </Flex>
-          {/* 상태 띠 한 줄: 가상 표시, 남은 건수, 다음 확인, 한꺼번에 확인, 확정 */}
+          {/* 상태 띠 한 줄: 남은 건수, 다음 확인, 한꺼번에 확인, 확정 */}
           <Card size="small" className="estimate-no-print" aria-label="견적 상태" styles={{ body: { padding: '6px 12px' } }}>
             <Flex justify="space-between" align="center" wrap gap={8}>
               <Space wrap size={8}>
-                {e.data_source === 'synthetic' && (
-                  <Tooltip title="가상 단가와 가상 견적 이력으로 만든 견적입니다. 실제 견적이 아닙니다.">
-                    <span>
-                      <DataSourceTag source={e.data_source} />
-                    </span>
-                  </Tooltip>
-                )}
                 <Typography.Text strong data-testid="estimate-summary-text">
                   {e.status === 'confirmed' ? (
                     doneText(e.estimated_count)

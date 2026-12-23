@@ -28,6 +28,22 @@ DEFAULT_COUNT = 80
 ORDER_SPACING_DAYS = 3
 KEY_PREFIX = "V"  # 가상 데이터의 번호 앞 글자
 
+# 거래처 이름: 실제처럼 보이게 지어낸 이름이다.
+# (2026-12-23 PM 결정 — 화면에 "가상"을 표시하지 않는다)
+# 실제 회사를 가리키지 않는다. 받은 실제 자료의 거래처 이름과 겹치지 않는지 확인했다(결정 기록).
+# 생성기 자료인지는 이름이 아니라 번호의 접두어(KEY_PREFIX)와 행의 data_source로 구분한다.
+CUSTOMER_NAMES = (
+    "해담산업",
+    "누리온이엔지",
+    "가온테크",
+    "다솜엔지니어링",
+    "미르산업개발",
+    "새벽정공",
+)
+SUPPLIER_NAMES = ("보람스틸", "한결금속", "늘찬철강", "아람특수강")
+VENDOR_NAMES = ("다온정밀", "예솔테크")
+INSPECTOR_NAME = "품질관리팀"
+
 
 @dataclass(frozen=True)
 class Stage:
@@ -246,9 +262,9 @@ def generate(
     now = datetime.combine(anchor, time(9), tzinfo=UTC)
     year = anchor.strftime("%y")
     partners = (
-        [(f"{KEY_PREFIX}C-{n:02d}", f"가상 고객사 {n}", "고객사") for n in range(1, 7)]
-        + [(f"{KEY_PREFIX}S-{n:02d}", f"가상 공급처 {n}", "공급처") for n in range(1, 5)]
-        + [(f"{KEY_PREFIX}O-{n:02d}", f"가상 외주처 {n}", "외주처") for n in range(1, 3)]
+        [(f"{KEY_PREFIX}C-{n:02d}", name, "고객사") for n, name in enumerate(CUSTOMER_NAMES, 1)]
+        + [(f"{KEY_PREFIX}S-{n:02d}", name, "공급처") for n, name in enumerate(SUPPLIER_NAMES, 1)]
+        + [(f"{KEY_PREFIX}O-{n:02d}", name, "외주처") for n, name in enumerate(VENDOR_NAMES, 1)]
     )
     longest = max(scenario.stages, key=lambda s: s.days).process_code
     incoming = next((s.inspection for s in scenario.stages if s.inspection), None)
@@ -520,7 +536,7 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                     material_lot_id=row.id,
                     result=lot.result,
                     inspected_at=lot.inspected_at,
-                    inspector="가상 검사자",
+                    inspector=INSPECTOR_NAME,
                 )
             )
             counts["inspections"] += 1
@@ -564,7 +580,7 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                     production_order_id=row_order.id,
                     result=inspection.result,
                     inspected_at=inspection.inspected_at,
-                    inspector="가상 검사자",
+                    inspector=INSPECTOR_NAME,
                 )
             )
             counts["inspections"] += 1
@@ -599,7 +615,7 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                         shipment_id=shipment.id,
                         received_on=order.claim_received_on,
                         claim_type=order.claim_type,
-                        description="가상 클레임(생성기)",
+                        description="고객 접수 내용 확인 중",
                         cause_process_code=order.claim_cause_process,
                     )
                 )

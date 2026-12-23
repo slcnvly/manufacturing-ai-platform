@@ -49,9 +49,14 @@ def test_hub01_normal_rows_unique_keys_and_valid_format() -> None:
         assert cells["품목코드"] in item_codes and cells["거래처코드"] in customer_codes
 
 
-def test_hub01_synthetic_names_marked() -> None:
-    assert all("가상" in name for _, name, _ in ITEMS)
-    assert all("가상" in name for _, name in CUSTOMERS)
+def test_hub01_generated_names_have_no_synthetic_word() -> None:
+    """생성기의 품목·거래처 이름에 "가상"·"synthetic"이 없다 (HUB-01, 2026-12-23 PM 결정).
+
+    화면에 표시하지 않기로 했다. 생성기 자료인지는 행의 data_source로 구분한다.
+    """
+    names = [name for _, name, _ in ITEMS] + [name for _, name in CUSTOMERS]
+    assert names and all(name.strip() for name in names)
+    assert not any("가상" in name or "synthetic" in name.lower() for name in names)
 
 
 def test_hub01_other_batch_overlaps_two_keys() -> None:

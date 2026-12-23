@@ -9,7 +9,6 @@ export interface LeadTimeTileProps {
   targetHours: string | null
   count: number
   excludedCount: number
-  synthetic: boolean
 }
 
 function grouped(value: string): string {
@@ -33,7 +32,7 @@ function Verdict({ average, baseline, target }: { average: string | null; baseli
 
 export function LeadTimeTile(props: LeadTimeTileProps) {
   return (
-    <Card size="small" title={props.name} extra={props.synthetic ? <Tag color="orange">가상 데이터</Tag> : null}>
+    <Card size="small" title={props.name}>
       <Flex vertical gap={8}>
         <Statistic
           title="현재값(평균)"

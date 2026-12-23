@@ -15,7 +15,6 @@ import { manyWorkOrders, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 const PAGE_SIZE = 20
 type StateFilter = 'all' | ProductionState
@@ -151,9 +150,6 @@ export function ProcessResultsPage() {
     <Flex vertical gap={12}>
       <PageTitle />
       <WorkTodoCard />
-      {orders.data?.data_kind === 'synthetic' && (
-        <SyntheticNote text="이 화면의 공정 실적은 가상 데이터이며 실제 생산 실적이 아닙니다." />
-      )}
       <Flex gap={8} wrap align="center">
         <Input.Search
           allowClear

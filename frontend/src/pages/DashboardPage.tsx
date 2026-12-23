@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import { HelpNote } from '../components/HelpNote'
 import { LeadTimeTile } from '../components/LeadTimeTile'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 import type { DashboardData, DashboardTopEntry, DataKind, DataQualityMetric } from '../api/types'
 import { useMe } from '../auth/context'
 
@@ -48,15 +47,14 @@ function percent(part: number, total: number): string {
   return total === 0 ? '-' : `${((part * 100) / total).toFixed(1)}%`
 }
 
+// 2026-12-23 PM 결정: 데이터 환경 글은 실제 환경에서만 보인다(그 밖의 환경에서는 아무것도 그리지 않는다).
 function EnvironmentHeader({ environment, label }: { environment: DataKind; label: string }) {
-  const kindText = environment === 'synthetic' ? '가상 데이터' : '실제 데이터'
+  if (environment !== 'real') return null
+  const kindText = '실제 데이터'
   const text = label ? `${label} · ${kindText}` : kindText
-  const type = environment === 'synthetic' ? 'warning' : 'info'
-  const note =
-    environment === 'synthetic' ? '이 화면의 모든 숫자는 가상(synthetic) 데이터 집계이며 실제 업무 실적이 아닙니다.' : ''
   return (
     <Alert
-      type={type}
+      type="info"
       showIcon
       data-testid="dashboard-environment"
       title={
@@ -64,7 +62,6 @@ function EnvironmentHeader({ environment, label }: { environment: DataKind; labe
           데이터 환경: {text} <Tag style={{ fontSize: 16, padding: '2px 8px' }}>{environment}</Tag>
         </Typography.Title>
       }
-      description={note || undefined}
     />
   )
 }
@@ -419,7 +416,6 @@ function AgentSection({ data }: { data: DashboardData }) {
 }
 
 function LeadTimeSection({ data }: { data: DashboardData }) {
-  const synthetic = data.data_kind === 'synthetic'
   return (
     <Card title="5. 리드타임 KPI" extra={<Link to="/kpi-01">KPI 화면에서 자세히</Link>}>
       <Row gutter={[12, 12]}>
@@ -432,7 +428,6 @@ function LeadTimeSection({ data }: { data: DashboardData }) {
               targetHours={kpi.target_hours}
               count={kpi.count}
               excludedCount={kpi.excluded_count}
-              synthetic={synthetic}
             />
           </Col>
         ))}
@@ -495,12 +490,6 @@ function DataQualitySection({ data }: { data: DashboardData }) {
   if (data.data_quality.length === 0) return null
   return (
     <Card title="6. 데이터 유효성" data-testid="data-quality">
-      {data.data_kind === 'synthetic' && (
-        <SyntheticNote
-          style={{ marginBottom: 12 }}
-          text="이 값은 가상 데이터로 계산한 것이며 실제 데이터의 유효성이 아닙니다. 계산식은 모두 [가정]입니다."
-        />
-      )}
       <Table<DataQualityMetric>
         rowKey="code"
         size="small"

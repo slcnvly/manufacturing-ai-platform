@@ -6,7 +6,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { AgentScope } from '../api/types'
 import { AgentAsk } from '../components/AgentAsk'
 import { PageTitle } from '../components/PageTitle'
-import { SyntheticNote } from '../components/SyntheticNote'
 
 // 서버의 문서 검색 도구 이름(backend/app/agent_tools_docs.py)
 const DOCUMENT_SEARCH_TOOL = 'search_documents'
@@ -24,9 +23,6 @@ function ScopedAgentPage({ code }: { code: string }) {
       {data && (
         <>
           <PageTitle />
-          {data.data_kind === 'synthetic' && (
-            <SyntheticNote text="이 환경의 답은 가상 데이터를 조회한 결과입니다." />
-          )}
           <Typography.Text type="secondary">
             {data.description} 질문은 하나씩 따로 처리되며 조회만 합니다.
             {/* 문서 검색 도구가 이 화면의 묶음에 없을 때만 알린다(입고·출하 화면에는 문서 검색이 있다) */}

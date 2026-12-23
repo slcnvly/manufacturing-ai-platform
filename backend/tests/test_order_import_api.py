@@ -453,7 +453,10 @@ def test_hub01_real_rejected_in_synthetic_environment(
 ) -> None:
     response = upload(admin, case_normal(), data_source="real")
     assert response.status_code == 400
-    assert "실제 데이터(real)" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "실제 데이터 등급" in detail
+    # 2026-12-23 PM 결정: 오류 문구에도 "가상"·"synthetic"을 쓰지 않는다
+    assert "가상" not in detail and "synthetic" not in detail.lower()
     assert count(test_engine, "order_import_batches") == 0
 
 
