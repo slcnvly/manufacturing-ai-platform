@@ -21,12 +21,13 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
+from app.cad_fonts import use_hangul_font
+
 FULL_W = 1600
 ZOOM_W = 2000
 TILE_W = 1568
 OVERLAP = 0.06
 MAX_HEIGHT = 4000
-HANGUL_FONT = "NanumGothic.ttf"
 # 멀리 떨어진 점·작은 조각이 범위를 키워 그림이 비어 보이면 범위를 잡는 분위를 넓혀 다시 그린다.
 TRIMS = (0.005, 0.02, 0.05, 0.10, 0.20, 0.30)
 MIN_INK = 0.004  # 흰색이 아닌 점의 비율이 이보다 작으면 "비어 있다"고 본다
@@ -36,17 +37,6 @@ EXIT_EMPTY = 3
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
 Primitive = tuple[str, list[Point]]
-
-
-def use_hangul_font() -> None:
-    from ezdxf.fonts import fonts
-
-    original = fonts.make_font
-
-    def make_font(font_name: str, cap_height: float, width_factor: float = 1.0) -> Any:
-        return original(HANGUL_FONT, cap_height, width_factor)
-
-    fonts.make_font = make_font
 
 
 def record(dxf_path: str) -> Any:

@@ -8,8 +8,14 @@
   어느 키인지는 회사의 상태 원본 모듈(DISPLAY_FIELDS)이 정한다. 없으면 그 칸은 null.
 - 작업지시 번호 ↔ 우리 작업지시, 코일 코드 ↔ 원자재 LOT은 조회할 때 글자로만 이어 본다
   (앞뒤 빈칸 제거, 대소문자 무시). 원자재 사용 기록을 만들지 않는다.
+- 설비 상태 표는 설비 상태 쪽 DB에서 읽는다(app/iot/ext_status/store.py: 가상 데이터 환경이면
+  전용 DB, 아니면 지금 DB). 작업지시·원자재 LOT은 언제나 지금 DB에서 읽는다.
+- "아직 연결되지 않음"(connected = false): 수집기가 한 번도 돌지 않았거나, 전용 DB를 쓰는
+  환경에서 수집이 꺼져 있거나(EXT_STATUS_ENABLED), 설비 상태 쪽 DB를 읽지 못할 때다. 이때도
+  200으로 답한다(오류 화면을 내지 않는다). 라인은 프로필 순서로, 상태는 unknown, 값은 null이다.
 """
 
+import logging
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
@@ -17,6 +23,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
@@ -24,6 +31,7 @@ from app.company import profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.iot.ext_status.source import DISPLAY_KEYS, display_fields
+from app.iot.ext_status.store import get_status_db, split_name
 from app.models import (
     EquipmentStatusBit,
     ExtStatusAlarmEvent,
@@ -33,6 +41,8 @@ from app.models import (
     ProductionOrder,
 )
 from app.permissions import require_permission
+
+logger = logging.getLogger(__name__)
 
 
 def require_ext_status(settings: Annotated[Settings, Depends(get_settings)]) -> None:
@@ -47,6 +57,7 @@ router = APIRouter(
 
 Reader = Annotated[CurrentUser, Depends(require_permission("DSH", "read"))]
 Db = Annotated[Session, Depends(get_db)]
+StatusDb = Annotated[Session, Depends(get_status_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 LineStatus = Literal["running", "idle", "alarm", "disconnected", "unknown"]
@@ -86,6 +97,8 @@ class ExtLineOut(BaseModel):
 
 
 class ExtLinesPage(BaseModel):
+    # 거짓이면 화면은 "아직 연결되지 않음"만 보여 준다(위 설명)
+    connected: bool
     stale_after_seconds: int
     # 어느 라인이든 수집기가 멈춘 상태인가와 그 이유(고정 문구)
     halted: bool
@@ -135,21 +148,61 @@ def _norm(value: str) -> str:
     return value.strip().lower()
 
 
+def _switched_off(settings: Settings) -> bool:
+    """전용 DB를 쓰는 환경에서 수집이 꺼져 있는가(그러면 있는 값도 보여 주지 않는다)."""
+    return split_name(settings) is not None and not settings.ext_status_enabled
+
+
+def _tried(cursor: ExtStatusCursor) -> bool:
+    """수집기가 이 라인을 한 번이라도 돌았는가(성공·실패·멈춤 어느 것이든)."""
+    return cursor.halted or any(
+        value is not None
+        for value in (cursor.current_checked_at, cursor.last_success_at, cursor.last_error_at)
+    )
+
+
+def _read_state(
+    status_db: Session, line_codes: list[str]
+) -> tuple[dict[str, ExtStatusCursor], dict[str, ExtStatusSnapshot]] | None:
+    """커서와 라인별 가장 최근(수집지연 아닌) 스냅샷. 설비 상태 쪽 DB를 읽지 못하면 None."""
+    try:
+        cursors = {c.line_code: c for c in status_db.scalars(select(ExtStatusCursor)).all()}
+        latest: dict[str, ExtStatusSnapshot] = {}
+        for line_code in line_codes:
+            found = status_db.scalars(
+                select(ExtStatusSnapshot)
+                .where(ExtStatusSnapshot.line_code == line_code, ~ExtStatusSnapshot.stale)
+                .order_by(ExtStatusSnapshot.snapshot_id.desc())
+                .limit(1)
+            ).one_or_none()
+            if found is not None:
+                latest[line_code] = found
+    except SQLAlchemyError as exc:
+        # 예외 원문에는 접속 정보가 있을 수 있다(클래스 이름만 남긴다)
+        logger.warning("설비 상태 쪽 DB를 읽지 못했습니다(%s).", type(exc).__name__)
+        status_db.rollback()
+        return None
+    return cursors, latest
+
+
 @router.get("/lines")
-def ext_status_lines(_user: Reader, db: Db, settings: AppSettings) -> ExtLinesPage:
+def ext_status_lines(
+    _user: Reader, db: Db, status_db: StatusDb, settings: AppSettings
+) -> ExtLinesPage:
     profile = profile_for(settings)
     fields = display_fields(settings)
     now: datetime = db.scalar(select(func.now()))  # type: ignore[assignment]
-    cursors = {c.line_code: c for c in db.scalars(select(ExtStatusCursor)).all()}
+    state = (
+        None
+        if _switched_off(settings)
+        else _read_state(status_db, [line.line_code for line in profile.ext_status_lines])
+    )
+    cursors, snapshots = state if state is not None else ({}, {})
+    connected = any(_tried(cursor) for cursor in cursors.values())
     lines: list[ExtLineOut] = []
     for line in profile.ext_status_lines:
         cursor = cursors.get(line.line_code)
-        latest = db.scalars(
-            select(ExtStatusSnapshot)
-            .where(ExtStatusSnapshot.line_code == line.line_code, ~ExtStatusSnapshot.stale)
-            .order_by(ExtStatusSnapshot.snapshot_id.desc())
-            .limit(1)
-        ).one_or_none()
+        latest = snapshots.get(line.line_code)
         first: dict[str, Any] = {}
         if latest is not None and latest.items and isinstance(latest.items[0], dict):
             first = latest.items[0]
@@ -193,6 +246,7 @@ def ext_status_lines(_user: Reader, db: Db, settings: AppSettings) -> ExtLinesPa
         )
     halted = [line for line in lines if line.halted]
     return ExtLinesPage(
+        connected=connected,
         stale_after_seconds=settings.iot_stale_after_seconds,
         halted=bool(halted),
         halt_reason=halted[0].halt_reason if halted else None,
@@ -203,11 +257,22 @@ def ext_status_lines(_user: Reader, db: Db, settings: AppSettings) -> ExtLinesPa
 @router.get("/alarms")
 def ext_status_alarms(
     _user: Reader,
-    db: Db,
+    status_db: StatusDb,
     settings: AppSettings,
     line_code: Annotated[str | None, Query(max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ExtAlarmsPage:
+    if _switched_off(settings):
+        return ExtAlarmsPage(alarms=[])
+    try:
+        return _alarms(status_db, settings, line_code, limit)
+    except SQLAlchemyError as exc:
+        logger.warning("설비 상태 쪽 DB를 읽지 못했습니다(%s).", type(exc).__name__)
+        status_db.rollback()
+        return ExtAlarmsPage(alarms=[])
+
+
+def _alarms(db: Session, settings: Settings, line_code: str | None, limit: int) -> ExtAlarmsPage:
     now: datetime = db.scalar(select(func.now()))  # type: ignore[assignment]
     statement = (
         select(ExtStatusAlarmEvent)

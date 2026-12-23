@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { WorkCondition, WorkConditionList, WorkConditionOutlier } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
@@ -121,7 +120,6 @@ export function WorkConditionsPage() {
       render: (_, r) =>
         r.comparison === null || r.comparison.count === 0 ? '-' : r.comparison.outlier_count > 0 ? <Tag color="orange">{r.comparison.outlier_count}건</Tag> : '없음',
     },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {

@@ -96,6 +96,8 @@ export function ExtStatusPanel() {
   if (!enabled) {
     return null
   }
+  // 연결 전에는 빈 라인 카드와 알람 표 대신 안내 한 줄만 보여 준다
+  const connected = lines.data?.connected === true
   return (
     <Flex vertical gap={12} data-testid="ext-status-panel">
       <Typography.Title level={5} style={{ margin: 0 }}>
@@ -104,7 +106,16 @@ export function ExtStatusPanel() {
       {lines.isError && (
         <Alert type="error" showIcon title="라인 상태를 불러오지 못했습니다." description={errorMessage(lines.error)} />
       )}
-      {lines.data?.halted && (
+      {lines.data && !lines.data.connected && (
+        <Alert
+          type="info"
+          showIcon
+          data-testid="ext-status-not-connected"
+          title="아직 연결되지 않음"
+          description="설비와 연결되면 라인별 상태와 알람 이력이 여기에 나옵니다."
+        />
+      )}
+      {connected && lines.data?.halted && (
         <Alert
           type="warning"
           showIcon
@@ -112,7 +123,7 @@ export function ExtStatusPanel() {
           description={lines.data.halt_reason ?? undefined}
         />
       )}
-      {lines.data && (
+      {connected && lines.data && (
         <Row gutter={[12, 12]}>
           {lines.data.lines.map((line) => (
             <Col key={line.line_code} xs={24} lg={12}>
@@ -121,7 +132,7 @@ export function ExtStatusPanel() {
           ))}
         </Row>
       )}
-      {alarms.data && (
+      {connected && alarms.data && (
         <Card size="small" title="알람 이력(최근 20건)">
           <Table
             rowKey="id"

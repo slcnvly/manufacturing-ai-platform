@@ -226,6 +226,9 @@ class Settings(BaseSettings):
     # ---- 바깥 상태 서버에서 당겨 읽기 (REQ-IOT, DSH-03, PRC-02). app/iot/ext_status/
     # 회사 프로필에 상태 원본 모듈이 있는 회사만 쓴다. 기본은 꺼짐.
     ext_status_enabled: bool = False
+    # 가상 데이터 환경에서 실제 설비 상태만 따로 담는 DB의 이름(같은 DB 서버, 소문자·숫자·밑줄).
+    # 비어 있으면 나누지 않는다. 쓰는 조건과 만드는 법: app/iot/ext_status/store.py
+    ext_status_db_name: str = Field(default="", pattern=r"^([a-z][a-z0-9_]{0,62})?$")
     ext_status_base_url: str = Field(default="", max_length=500)
     ext_status_login_id: str = Field(default="", max_length=200)
     # 비밀번호: 값(EXT_STATUS_PASSWORD) 또는 파일 경로(EXT_STATUS_PASSWORD_FILE) 가운데 하나만.

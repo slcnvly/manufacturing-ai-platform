@@ -9,7 +9,6 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { WorkStandard, WorkStandardList } from '../api/types'
 import { useMe } from '../auth/context'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
@@ -95,7 +94,6 @@ export function WorkStandardsPage() {
     { title: '작업', dataIndex: 'title' },
     { title: '절차', dataIndex: 'procedure', render: (value: string) => <span style={{ whiteSpace: 'pre-wrap' }}>{value}</span> },
     { title: '주의 사항', render: (_, r) => r.caution ?? '-' },
-    { title: '출처', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     ...(canWrite
       ? [
           {

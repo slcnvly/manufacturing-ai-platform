@@ -7,7 +7,6 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Page, SalesOrderRow } from '../api/types'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
@@ -74,7 +73,6 @@ export function SalesOrdersPage() {
     { title: '도면번호', dataIndex: 'drawing_no', render: (v: string | null) => v ?? '-' },
     { title: '견적번호', dataIndex: 'quote_no', render: (v: string | null) => v ?? '-' },
     { title: '배치', dataIndex: 'batch_id', render: (v: number) => `#${v}` },
-    { title: '출처', dataIndex: 'data_source', render: (_, r) => <DataSourceTag source={r.data_source} /> },
   ]
 
   return (
