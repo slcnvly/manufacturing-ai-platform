@@ -100,6 +100,33 @@ def test_adm04_relabel_refuses_real_environment(
     assert "가상 데이터 환경에서만" in capsys.readouterr().err
 
 
+def test_adm04_relabel_refuses_to_run_without_hangul_font(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """실패 경로: 한글 글꼴이 없는 곳(도면 처리 컨테이너가 아닌 곳)에서는 돌지 않는다 (ADM-04)."""
+    execute(
+        test_engine,
+        "INSERT INTO customers (customer_code, customer_name, data_source)"
+        " VALUES ('VC-1', '가상 고객사 1', 'synthetic')",
+    )
+    monkeypatch.setattr(relabel, "hangul_font_available", lambda: False)
+    for command in ("check", "apply"):
+        assert relabel.main([command]) == 2
+        assert "cad-worker" in capsys.readouterr().err
+    # 아무것도 고치지 않았다
+    assert scalar(test_engine, "SELECT customer_name FROM customers") == "가상 고객사 1"
+
+
+def test_adm04_relabel_runs_where_hangul_font_exists(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """글꼴이 있는 곳에서는 돈다 (ADM-04)."""
+    monkeypatch.setattr(relabel, "hangul_font_available", lambda: True)
+    monkeypatch.setattr("app.db.get_engine", lambda: test_engine)
+    assert relabel.main(["check"]) == 0
+    assert '"command": "check"' in capsys.readouterr().out
+
+
 def test_adm04_company_phrases_missing_module_is_empty() -> None:
     """회사 폴더에 짝 모듈이 없으면 공통 짝만 쓴다 (ADM-04)."""
     assert relabel.company_phrases("no_such_company") == ()

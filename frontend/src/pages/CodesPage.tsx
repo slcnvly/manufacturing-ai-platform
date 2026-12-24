@@ -7,7 +7,6 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { CustomerRow, ItemRow, Page } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 
 const PAGE_SIZE = 20
@@ -58,7 +57,6 @@ function ItemsTab({ canWrite }: { canWrite: boolean }) {
     { title: '품목코드', dataIndex: 'item_code' },
     { title: '품목명', dataIndex: 'item_name' },
     { title: '기본 단위', dataIndex: 'default_unit' },
-    { title: '출처', dataIndex: 'data_source', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     {
       title: '사용',
       dataIndex: 'is_active',
@@ -165,7 +163,6 @@ function CustomersTab({ canWrite }: { canWrite: boolean }) {
   const columns: TableColumnsType<CustomerRow> = [
     { title: '거래처코드', dataIndex: 'customer_code' },
     { title: '거래처명', dataIndex: 'customer_name' },
-    { title: '출처', dataIndex: 'data_source', render: (_, r) => <DataSourceTag source={r.data_source} /> },
     {
       title: '사용',
       dataIndex: 'is_active',

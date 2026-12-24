@@ -8,7 +8,6 @@ import { useMe } from '../auth/context'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
 import { word } from '../auth/companyWords'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
@@ -193,9 +192,6 @@ export function LotTracePage() {
               </Descriptions.Item>
               <Descriptions.Item label="수주 확정">{dateTime(data.order.order_confirmed_at)}</Descriptions.Item>
               <Descriptions.Item label="납기">{data.order.due_date ?? '없음'}</Descriptions.Item>
-              <Descriptions.Item label="출처">
-                <DataSourceTag source={data.order.data_source} />
-              </Descriptions.Item>
             </Descriptions>
           </Card>
           <Card size="small" title={`클레임 ${data.claims.length}건`}>
