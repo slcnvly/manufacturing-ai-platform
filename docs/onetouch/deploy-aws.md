@@ -74,4 +74,4 @@
 - 사람이 쓸 관리자·PM·역할 계정(사용자가 만든다: 관리자는 서버 명령 `python -m app.cli create-admin`, 넘겨줄 계정은 `--must-change-password`, 역할 계정은 사용자 관리 화면).
 - 경보 메일 구독 확인(받은 메일의 링크를 눌러야 알림이 간다).
 - S3 권한 좁히기(5절), 도메인, 디스크 스냅샷 일정, Session Manager 접속 시험, 서버 로그 모으기, 무중단 배포.
-- 설비 상태 연동(설계만 됨, [mes-integration-design.md](mes-integration-design.md)).
+- 설비 상태 연동: 설비 상태 전용 DB와 수집기 서비스가 배포 구성에 있다(2026-12-24). 수집기는 꺼져 있고 실제 서버에는 접속하지 않았다. 켜는 순서와 서버에서 돌리는 명령은 [mes-integration-design.md](mes-integration-design.md) 11-4·11-6. 전용 DB(`app_onetouch_status_real`)도 매일 백업에 들어간다. 복원은 같은 `scripts/restore_db.sh`로 새 이름에 하고, 그 이름을 `EXT_STATUS_DB_NAME`으로 준다.

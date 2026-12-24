@@ -11,6 +11,8 @@
   python -m app.cli ext-status probe health|status [--yes-connect]   (바깥 상태 서버 한 번 확인)
   python -m app.cli ext-status resume   (인증 문제로 멈춘 수집기를 다시 돌 수 있게 푼다)
   python -m app.cli ext-status prune    (보관 기간이 지난 원본 스냅샷 지우기)
+  python -m app.cli ext-status prepare-db   (설비 상태 전용 DB 만들기·migration·표식 확인)
+      비트표 넣기·resume·prune은 설비 상태 쪽 DB에서 한다(app/iot/ext_status/store.py).
 
 비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
 기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
@@ -44,6 +46,7 @@ from app.data_environment import (
 )
 from app.db import get_engine
 from app.iot.ext_status import collector as ext_status
+from app.iot.ext_status import store as ext_status_store
 from app.iot.ext_status.source import (
     AuthExpired,
     AuthRejected,
@@ -497,6 +500,10 @@ def _parser() -> argparse.ArgumentParser:
     ext_sub.add_parser(
         "prune", help="보관 기간이 지난 원본 스냅샷을 지운다(상태가 바뀐 것은 남긴다)"
     )
+    ext_sub.add_parser(
+        "prepare-db",
+        help="설비 상태 전용 DB를 쓸 수 있게 한다(없으면 생성, migration, 표식 확인)",
+    )
     return parser
 
 
@@ -524,6 +531,18 @@ def main(
             # DB를 쓰지 않는다(세션을 열지 않는다)
             ext_status_probe(settings, args.target, args.yes_connect, out)
             return 0
+        if args.command == "ext-status" and args.ext_command == "prepare-db":
+            try:
+                print(ext_status_store.prepare(settings, engine), file=out)
+            except ValueError as exc:
+                raise CliError(str(exc)) from None
+            return 0
+        if args.command in ("ext-status", "import-status-bits"):
+            # 설비 상태 표는 설비 상태 쪽 DB에 있다(전용 DB를 쓰지 않으면 지금 DB)
+            try:
+                engine = ext_status_store.status_engine(settings, engine)
+            except ValueError as exc:
+                raise CliError(str(exc)) from None
         with Session(engine) as db:
             if args.command == "import-status-bits":
                 count = import_status_bits(db, args.file)

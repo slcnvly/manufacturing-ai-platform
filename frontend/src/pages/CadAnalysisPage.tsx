@@ -10,7 +10,6 @@ import { useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { CadFileDetail, CadFileSummary, CadJobStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
-import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 
 export const CAD_KEY = ['qte', 'cad-files'] as const
@@ -101,7 +100,6 @@ export function CadAnalysisPage() {
     { title: '도면', dataIndex: 'id', width: 70, render: (id: number) => `#${id}` },
     { title: '파일', dataIndex: 'file_name' },
     { title: '형식', key: 'format', render: (_, f) => `${f.file_format.toUpperCase()}${f.dwg_version ? ` (${f.dwg_version})` : ''}` },
-    { title: '출처', key: 'source', render: (_, f) => <DataSourceTag source={f.data_source} /> },
     {
       title: '처리',
       key: 'status',

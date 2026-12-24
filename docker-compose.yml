@@ -17,6 +17,8 @@ name: manufacturing-ai-platform
 # 비밀번호는 값(.env의 EXT_STATUS_PASSWORD) 또는 파일 경로 가운데 하나만 준다. 로그·화면에 찍지 않는다.
 x-ext-status-env: &ext-status-env
   EXT_STATUS_ENABLED: ${EXT_STATUS_ENABLED:-false}
+  # 가상 데이터 환경에서 실제 설비 상태만 따로 담는 DB의 이름. 비어 있으면 나누지 않는다
+  EXT_STATUS_DB_NAME: ${EXT_STATUS_DB_NAME:-}
   EXT_STATUS_BASE_URL: ${EXT_STATUS_BASE_URL:-}
   EXT_STATUS_LOGIN_ID: ${EXT_STATUS_LOGIN_ID:-}
   EXT_STATUS_PASSWORD: ${EXT_STATUS_PASSWORD:-}
