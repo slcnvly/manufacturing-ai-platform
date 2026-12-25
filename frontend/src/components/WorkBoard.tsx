@@ -142,8 +142,9 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
       title={`${data.shown_above > 0 || (scope === 'home' && data.kind === 'orders') ? '그 밖에 처리할 것' : '지금 처리할 것'} ${active.length}건`}
       aria-label="지금 처리할 것"
       extra={
-        <Flex gap={8} align="center">
-          <Input.Search allowClear placeholder={`${unit}번호·건명·거래처 일부`} style={{ width: 240 }} onChange={(event) => setKeyword(event.target.value)} aria-label="처리할 것 찾기" />
+        // 좁은 화면에서는 찾기 칸과 묶는 기준이 두 줄로 접힌다(제목 자리를 남겨 옆으로 넘치지 않게)
+        <Flex gap={8} align="center" justify="flex-end" wrap style={{ maxWidth: 'max(210px, calc(100vw - 260px))', paddingBlock: 4 }}>
+          <Input.Search allowClear placeholder={`${unit}번호·건명·거래처 일부`} style={{ width: 240, maxWidth: '100%' }} onChange={(event) => setKeyword(event.target.value)} aria-label="처리할 것 찾기" />
           <Segmented<GroupBy>
             value={groupBy}
             onChange={setGroupBy}
