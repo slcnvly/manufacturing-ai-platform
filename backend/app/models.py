@@ -952,6 +952,34 @@ class CadVisionRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class CadAutodeskRun(Base):
+    """Autodesk로 DWG를 한 번 읽은 기록과 그 값(QTE-01·02). 지금 방식의 값과 섞지 않는다."""
+
+    __tablename__ = "cad_autodesk_runs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'ok', 'error', 'skipped')", name="status"),
+        Index("ix_cad_autodesk_runs_file_id", "file_id"),
+        Index("ix_cad_autodesk_runs_started_at", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    status: Mapped[str] = mapped_column(String(8))
+    # 실패·건너뜀 사유 코드만(응답 원문은 저장하지 않는다)
+    reason: Mapped[str | None] = mapped_column(String(64))
+    # {항목: {"value_text", "value_number"}}. 성공했을 때만 있다
+    features: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Autodesk 처리 시간(초, 무료 한도를 쓰는 단위). 도는 동안과 시간을 모를 때는 상한값
+    processing_seconds: Mapped[Decimal | None] = mapped_column(Numeric)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    # Autodesk 저장소에 올린 도면과 결과를 지웠는가
+    uploads_deleted: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
+    requested_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class CadFeatureEdit(Base):
     """Feature 수정 이력(QTE-02). 사람이 고친 값은 골든 데이터 후보다."""
 
