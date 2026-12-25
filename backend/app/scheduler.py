@@ -1,4 +1,4 @@
-"""주기 실행: 알림 점검과 문서 색인 대기 처리 (ADM-03, INB-05, SHP-05).
+"""주기 실행: 알림 점검, 문서 색인 대기 처리, 설비 상태 정리 (ADM-03, INB-05, SHP-05, REQ-IOT).
 
   python -m app.scheduler            SCHEDULER_INTERVAL_SECONDS마다 한 바퀴씩 돈다
   python -m app.scheduler --once     한 바퀴만 돌고 끝낸다
@@ -8,6 +8,8 @@
 - 시작할 때 DB 표식(회사·데이터 종류)을 확인한다(다르면 종료). migration은 backend가 한다.
 - 한 가지 일이 실패해도 다른 일과 다음 바퀴는 계속한다. 로그에는 예외 클래스 이름과 건수만 남긴다.
 - 문서 색인은 임베딩을 쓸 수 있을 때만 한다(꺼짐·한도 초과면 건너뛴다).
+- 설비 상태의 보관 기간 정리는 전용 DB를 쓰는 환경에서 하루에 한 번만 한다
+  (app/iot/ext_status/retention.py. 수집이 꺼져 있어도 쌓인 자료는 정리한다).
 """
 
 import argparse
@@ -22,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app import notifications, rag
 from app.config import Settings, get_settings
+from app.iot.ext_status import retention
 from app.models import RagChunk, RagDocument
 
 logger = logging.getLogger(__name__)
@@ -77,6 +80,7 @@ def run_once(
         "notifications_created": 0,
         "documents_indexed": 0,
         "documents_failed": 0,
+        "ext_status_deleted": 0,
         "errors": 0,
     }
     try:
@@ -90,6 +94,13 @@ def run_once(
     except Exception as exc:  # noqa: BLE001
         result["errors"] += 1
         logger.error("scheduler: document indexing failed: %s", type(exc).__name__)
+    try:
+        pruned = retention.prune_daily(engine, settings)
+        if pruned is not None:
+            result["ext_status_deleted"] = pruned.snapshots + pruned.telemetry
+    except Exception as exc:  # noqa: BLE001
+        result["errors"] += 1
+        logger.error("scheduler: ext status pruning failed: %s", type(exc).__name__)
     logger.info("scheduler: %s", result)
     return result
 
