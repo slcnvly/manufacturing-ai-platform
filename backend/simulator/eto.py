@@ -265,6 +265,15 @@ def generate_plans(scenario: Scenario, *, anchor: date, seed: int = SEED) -> lis
     return plans
 
 
+CUTOFF_TIME = time(9)  # UTC(업무 시간대로는 저녁 6시)
+
+
+def last_cutoff(now: datetime) -> datetime:
+    """이미 지난 가장 가까운 CUTOFF_TIME. 낮에 넣어도 앞날의 시각이 적힌 실적이 생기지 않게 한다."""
+    cutoff = datetime.combine(now.astimezone(UTC).date(), CUTOFF_TIME, tzinfo=UTC)
+    return cutoff if cutoff <= now else cutoff - timedelta(days=1)
+
+
 def _span(rng: random.Random, days: Decimal, low: float, high: float) -> timedelta:
     return timedelta(minutes=int(float(days) * 24 * 60 * rng.uniform(low, high)))
 
@@ -277,10 +286,14 @@ def generate(
     anchor: date,
     seed: int = SEED,
     count: int = DEFAULT_COUNT,
+    until: datetime | None = None,
 ) -> EtoData:
-    """같은 (scenario, anchor, seed, count)이면 같은 결과."""
+    """같은 (scenario, anchor, seed, count, until)이면 같은 결과.
+
+    until까지 일어난 일만 만든다. 주지 않으면 기준일의 CUTOFF_TIME까지다.
+    """
     rng = random.Random(seed)  # noqa: S311 (가상 데이터, 보안 용도 아님)
-    now = datetime.combine(anchor, time(9), tzinfo=UTC)
+    now = until or datetime.combine(anchor, CUTOFF_TIME, tzinfo=UTC)
     year = anchor.strftime("%y")
     partners = (
         [(f"{KEY_PREFIX}C-{n:02d}", name, "고객사") for n, name in enumerate(CUSTOMER_NAMES, 1)]

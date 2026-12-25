@@ -217,6 +217,7 @@ def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list
         outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
         claim_types=tuple(profile.claim_types),
         anchor=today,
+        until=eto.last_cutoff(now),
     )
     with Session(engine) as db, db.begin():
         eto.load(db, data, settings.data_kind)

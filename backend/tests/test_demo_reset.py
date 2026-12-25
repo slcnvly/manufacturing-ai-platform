@@ -20,11 +20,13 @@ from app.config import Settings, get_settings
 from app.models import Base
 from app.trace import TIME_ZONE
 from simulator import demo_reset
+from simulator.eto import last_cutoff
 from simulator.flow_api import Api
 from tests.flow_helpers import ClientCaller
 from tests.helpers import execute
 from tests.order_helpers import admin_client, count, override_settings, role_client
 from tests.test_field_screens import use_profile
+from tests.trace_helpers import scalar
 
 MakeClient = Callable[[], TestClient]
 COMPANY = "testplant"
@@ -91,6 +93,18 @@ def test_adm04_fill_twice_gives_the_same_data_and_keeps_accounts(
     }
     assert states == {"work", "pause"}
     assert "오늘 완료 1건" in first[0][-1]
+    # 앞날의 시각이 적힌 실적은 없다
+    late = "SELECT count(*) FROM process_results WHERE started_at > now() OR ended_at > now()"
+    assert scalar(test_engine, late) == 0
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"), [("2026-11-02T08:59", "2026-11-01"), ("2026-11-02T09:00", "2026-11-02")]
+)
+def test_adm04_cutoff_is_never_in_the_future(now: str, expected: str) -> None:
+    """ADM-04: 저녁이 되기 전에 넣으면 전날 저녁까지의 일만 만든다."""
+    cutoff = last_cutoff(datetime.fromisoformat(now).replace(tzinfo=UTC))
+    assert cutoff.isoformat() == f"{expected}T09:00:00+00:00"
 
 
 @pytest.mark.parametrize(

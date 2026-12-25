@@ -23,7 +23,14 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
-from simulator.eto import OPEN_DUE_MARGIN_DAYS, EtoData, clear_generated, generate, load
+from simulator.eto import (
+    OPEN_DUE_MARGIN_DAYS,
+    SEED,
+    EtoData,
+    clear_generated,
+    generate,
+    load,
+)
 
 ANCHOR = date(2026, 11, 2)
 
@@ -44,14 +51,13 @@ def make_data(count: int = 80, seed: int | None = None, company: str | None = No
     company = company or scenario_company()
     profile = load_profile(company)
     scenario = importlib.import_module(f"app.companies.{company}.eto_scenario").SCENARIO
-    kwargs = {} if seed is None else {"seed": seed}
     return generate(
         scenario,
         outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
         claim_types=tuple(profile.claim_types),
         anchor=ANCHOR,
         count=count,
-        **kwargs,
+        seed=SEED if seed is None else seed,
     )
 
 
