@@ -1523,6 +1523,38 @@ class ExtStatusSnapshot(Base):
     data_source: Mapped[str] = mapped_column(String(16))
 
 
+class ExtStatusMinute(Base):
+    """설비 상태의 분 단위 요약: 라인 하나의 1분 = 행 하나. 계속 남긴다.
+
+    보관 기간이 지난 원본을 지우기 전에 만든다(app/iot/ext_status/retention.py).
+    first/last_snapshot_id = 요약에 들어간 스냅샷 번호의 범위.
+    state_counts = {받은 상태 글자: 스냅샷 수}(수집지연은 빼고 stale_count로 센다).
+    signals = {신호 이름: {min, max, sum, count}}(평균은 sum ÷ count. 반올림해 두지 않는다).
+    """
+
+    __tablename__ = "ext_status_minutes"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("line_code", "minute_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64))
+    minute_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    last_snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    sample_count: Mapped[int] = mapped_column(Integer)
+    stale_count: Mapped[int] = mapped_column(Integer)
+    state_counts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    produced_min: Mapped[int | None] = mapped_column(Integer)
+    produced_max: Mapped[int | None] = mapped_column(Integer)
+    signals: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # 그 1분의 마지막 작업지시 번호·코일 코드
+    job_no: Mapped[str | None] = mapped_column(String(64))
+    coil_code: Mapped[str | None] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+
+
 class ExtStatusCursor(Base):
     """라인마다 어디까지 받았는가와 수집기의 상태. 라인 하나에 행 하나.
 
@@ -1678,6 +1710,8 @@ class MaterialLot(Base):
     weight_kg: Mapped[Decimal] = mapped_column(Numeric)
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric)
     mill_cert_no: Mapped[str | None] = mapped_column(String(100))
+    # 용해 번호(Heat No.). 잔재를 쓸 때도 원래 LOT의 이 번호까지 따라간다. 모르면 NULL
+    heat_no: Mapped[str | None] = mapped_column(String(100))
     remarks: Mapped[str | None] = mapped_column(String(500))
     data_source: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -1785,6 +1819,8 @@ class Inspection(Base):
     inspected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     inspector: Mapped[str | None] = mapped_column(String(100))
     details: Mapped[str | None] = mapped_column(String(500))
+    # 측정기 이름·번호(현장 화면에서 넣는다)
+    instrument: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
 
@@ -1809,10 +1845,233 @@ class Shipment(Base):
     quantity: Mapped[Decimal | None] = mapped_column(Numeric)
     planned_ship_date: Mapped[date | None] = mapped_column(Date)
     shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 만든 것을 쌓아 둔 곳(현장 화면의 마감에서 고른다). 모르면 NULL
+    location_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("locations.id"))
     remarks: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class OrderDrawing(Base):
+    """제작 건이 따를 도면·개정과 승인 (현장 화면). 고치지 않고 줄을 더한다(마지막이 지금 도면)."""
+
+    __tablename__ = "order_drawings"
+    __table_args__ = (Index("ix_order_drawings_production_order_id", "production_order_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    # 올려 둔 도면 파일. 종이 도면만 있으면 NULL
+    cad_file_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("cad_files.id"))
+    drawing_no: Mapped[str] = mapped_column(String(100))
+    revision: Mapped[str] = mapped_column(String(50))
+    note: Mapped[str | None] = mapped_column(String(500))
+    approved_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    approved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class FieldJob(Base):
+    """현장 작업 1건 = 제작 건 × 공정 × 부위(또는 작업지시 줄) × 재작업 순번 (PRC-01).
+
+    공정의 시작·종료 시각은 process_results가 주인이라 여기에 두지 않는다. 사람별 시간은
+    field_work_segments에 있고, 경과·중지·순작업 시간과 투입 공수는 저장하지 않고 계산한다.
+    """
+
+    __tablename__ = "field_jobs"
+    __table_args__ = (
+        # 줄 번호가 없는 작업도 하나만 있어야 한다(NULL을 같은 값으로 본다)
+        UniqueConstraint(
+            "production_order_id",
+            "process_code",
+            "part",
+            "work_order_line_id",
+            "rework_seq",
+            name="uq_field_jobs_target",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint("rework_seq >= 0", name="rework_seq_non_negative"),
+        CheckConstraint(
+            "(total_qty IS NULL AND good_qty IS NULL AND defect_qty IS NULL"
+            " AND pending_qty IS NULL) OR (good_qty >= 0 AND defect_qty >= 0"
+            " AND pending_qty >= 0 AND total_qty = good_qty + defect_qty + pending_qty)",
+            name="quantity_sum",
+        ),
+        CheckConstraint(
+            "quantity_source IN ('manual', 'equipment_confirmed')", name="quantity_source"
+        ),
+        Index("ix_field_jobs_process_code_closed_at", "process_code", "closed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    process_code: Mapped[str] = mapped_column(String(50))
+    # 부위(BOM의 부위 이름). 나누지 않으면 빈 글자
+    part: Mapped[str] = mapped_column(String(50), server_default="", default="")
+    work_order_line_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("work_order_lines.id")
+    )
+    # 0 = 처음 작업, 1부터 = 재작업
+    rework_seq: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    # 이 작업이 따른 도면(시작할 때의 승인 도면)
+    order_drawing_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("order_drawings.id")
+    )
+    # 나중에 제작 인건비 기준으로 쓸 분류(그때의 값을 남긴다). 견적 계산에는 아직 쓰지 않는다
+    product_family: Mapped[str | None] = mapped_column(String(100))
+    size_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    size_unit: Mapped[str | None] = mapped_column(String(20))
+    work_type: Mapped[str | None] = mapped_column(String(50))
+    completed_scope: Mapped[str | None] = mapped_column(String(100))
+    # 수량: 총생산 = 양품 + 불량 + 검사 대기. 넷 다 있거나 넷 다 없다
+    total_qty: Mapped[Decimal | None] = mapped_column(Numeric)
+    good_qty: Mapped[Decimal | None] = mapped_column(Numeric)
+    defect_qty: Mapped[Decimal | None] = mapped_column(Numeric)
+    pending_qty: Mapped[Decimal | None] = mapped_column(Numeric)
+    # manual = 손으로 넣음, equipment_confirmed = 설비 값을 작업자가 확인하거나 고쳐서 저장
+    quantity_source: Mapped[str | None] = mapped_column(String(20))
+    equipment_code: Mapped[str | None] = mapped_column(String(50))
+    equipment_collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    issue_note: Mapped[str | None] = mapped_column(String(500))
+    # 마감에서 만든 출하(제품 LOT). 마감할 때 만들지 않는 회사·공정은 NULL
+    shipment_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("shipments.id"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FieldJobCheck(Base):
+    """현장 작업의 확인 항목 하나(준비·마감). 항목 목록은 회사 프로필에 있다."""
+
+    __tablename__ = "field_job_checks"
+    __table_args__ = (
+        UniqueConstraint("job_id", "item_code"),
+        CheckConstraint("result IN ('ok', 'not_applicable')", name="result"),
+        # 해당 없음은 근거와 함께 남긴다
+        CheckConstraint("result = 'ok' OR note IS NOT NULL", name="reason_required"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    job_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("field_jobs.id"))
+    item_code: Mapped[str] = mapped_column(String(50))
+    result: Mapped[str] = mapped_column(String(16))
+    note: Mapped[str | None] = mapped_column(String(500))
+    checked_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FieldWorkSegment(Base):
+    """한 사람이 한 작업에 쓴 시간 한 토막: 작업(work) 또는 중지(pause)."""
+
+    __tablename__ = "field_work_segments"
+    __table_args__ = (
+        CheckConstraint("kind IN ('work', 'pause')", name="kind"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="time_order"),
+        CheckConstraint("kind = 'work' OR reason_code IS NOT NULL", name="pause_reason"),
+        # 한 사람이 동시에 두 작업을 할 수 없다
+        Index(
+            "uq_field_work_segments_open_work",
+            "user_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL AND kind = 'work'"),
+        ),
+        # 한 작업에서 한 사람의 열린 토막은 하나다
+        Index(
+            "uq_field_work_segments_open_job",
+            "job_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    job_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("field_jobs.id"))
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(8))
+    reason_code: Mapped[str | None] = mapped_column(String(50))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FieldJobMaterial(Base):
+    """현장 작업에 넣은 원자재 LOT. 투입 기록(material_usages)을 가리키기만 한다."""
+
+    __tablename__ = "field_job_materials"
+    __table_args__ = (UniqueConstraint("job_id", "material_usage_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    job_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("field_jobs.id"))
+    material_usage_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("material_usages.id"))
+    # 이 현장 화면이 투입 기록을 만들었는가(고른 것을 빼면 그 기록도 지운다)
+    created_usage: Mapped[bool] = mapped_column(Boolean)
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Measurement(Base):
+    """실측값 하나. 검사(inspections) 또는 현장 작업의 초품 확인 가운데 하나에 붙는다.
+
+    기준·하한·상한은 잴 때의 등록된 기준을 그대로 남긴 것이다. 등록된 기준이 없으면 NULL이다.
+    """
+
+    __tablename__ = "measurements"
+    __table_args__ = (
+        CheckConstraint("(inspection_id IS NULL) <> (field_job_id IS NULL)", name="one_target"),
+        Index("ix_measurements_inspection_id", "inspection_id"),
+        Index("ix_measurements_field_job_id", "field_job_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    inspection_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("inspections.id"))
+    field_job_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("field_jobs.id"))
+    item_name: Mapped[str] = mapped_column(String(100))
+    value: Mapped[Decimal] = mapped_column(Numeric)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    criterion: Mapped[str | None] = mapped_column(String(500))
+    lower_limit: Mapped[Decimal | None] = mapped_column(Numeric)
+    upper_limit: Mapped[Decimal | None] = mapped_column(Numeric)
+    measured_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    measured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class InspectionRequirement(Base):
+    """이 제작 건에 그 검사를 적용하는가와 근거(건마다 정하는 검사 종류만)."""
+
+    __tablename__ = "inspection_requirements"
+    __table_args__ = (UniqueConstraint("production_order_id", "inspection_type"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    production_order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("production_orders.id"))
+    inspection_type: Mapped[str] = mapped_column(String(32))
+    is_applicable: Mapped[bool] = mapped_column(Boolean)
+    basis: Mapped[str] = mapped_column(String(500))
+    decided_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class InspectionFile(Base):
+    """검사 근거자료(사진·성적서) 원본. 검사 결과 한 건에 붙는다."""
+
+    __tablename__ = "inspection_files"
+    __table_args__ = (Index("ix_inspection_files_inspection_id", "inspection_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    inspection_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("inspections.id"))
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(50))
+    file_size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Claim(Base):

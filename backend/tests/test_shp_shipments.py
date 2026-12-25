@@ -208,6 +208,7 @@ def test_shp01_permissions(make_client: MakeClient, test_engine: Engine) -> None
         assert logistics.post("/shp/inspections", json=inspection, headers=CSRF).status_code == 403
     assert logistics.get("/auth/me").json()["actions"] == ["shipment.write"]
     assert admin.get("/auth/me").json()["actions"] == [
+        "drawing.approve",
         "inspection.write",
         "order_import.write",
         "shipment.write",

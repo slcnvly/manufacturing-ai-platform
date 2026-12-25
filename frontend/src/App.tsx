@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
 import { useMe } from './auth/context'
 import { FEATURES, menuCodeOf, type Feature } from './features'
+import { FieldApp } from './field/FieldApp'
 import { AppLayout } from './layout/AppLayout'
 import { HomePage } from './pages/HomePage'
 import { AgentHistoryPage } from './pages/AgentHistoryPage'
@@ -132,6 +133,8 @@ function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
+        {/* 현장 화면: 왼쪽 메뉴 없이 전체 화면 */}
+        <Route path="/pop/*" element={<FieldApp />} />
         <Route element={<AppLayout />}>
           {/* 첫 화면: 역할마다 지금 할 일(45개 기능 화면은 왼쪽 메뉴에 그대로 있다) */}
           <Route index element={<HomePage />} />

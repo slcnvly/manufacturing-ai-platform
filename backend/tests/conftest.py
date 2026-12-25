@@ -252,7 +252,10 @@ def truncate_all(test_engine: Engine) -> None:
     with test_engine.begin() as connection:
         connection.execute(
             text(
-                "TRUNCATE estimate_value_edits, estimate_values, estimates, "
+                "TRUNCATE inspection_files, inspection_requirements, measurements, "
+                "field_job_materials, field_work_segments, field_job_checks, field_jobs, "
+                "order_drawings, "
+                "estimate_value_edits, estimate_values, estimates, "
                 "shipment_lines, work_order_lines, "
                 "site_quote_lines, site_quotes, member_list_lines, member_lists, "
                 "unit_prices, weight_rates, spec_mappings, member_specs, "
@@ -264,7 +267,7 @@ def truncate_all(test_engine: Engine) -> None:
                 "material_lots, production_orders, "
                 "equipment_telemetry, iot_rejected_messages, "
                 "ext_status_alarm_events, ext_status_cursors, ext_status_snapshots, "
-                "equipment_status_bits, "
+                "ext_status_minutes, equipment_status_bits, "
                 "agent_tool_calls, agent_model_requests, agent_questions, "
                 "quote_work_standards, quote_option_prices, quote_part_prices, "
                 "quote_documents, rule_quote_lines, rule_quotes, "
