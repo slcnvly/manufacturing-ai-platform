@@ -135,7 +135,7 @@ textarea.pop-input { min-height: 96px; }
 @media (max-width: 600px) {
   .pop-header { flex-wrap: wrap; gap: 0 12px; padding: 8px 16px; }
   .pop-header-name { flex: 1 1 40%; font-size: 20px; }
-  .pop-header button { flex: 1; min-width: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+  .pop-header button { flex: 1 1 50%; min-width: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
   .pop-link { min-width: 0; white-space: nowrap; }
   .pop-card { padding: 18px; }
   .pop-table th, .pop-table td { padding: 10px 8px; }
