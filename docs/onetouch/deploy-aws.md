@@ -9,7 +9,7 @@
 브라우저 ──HTTPS──> [서버 1대(EC2 t3.medium)]
                      proxy(Caddy, 인증서 자동 발급) → frontend(nginx, 정적 파일) → backend → db(PostgreSQL + pgvector)
                                                                               cad-worker / scheduler / backup
-매일: 서버 안 백업(pg_dump, 14일 보관) → S3 버킷으로 복사(30일 보관)
+매일: 서버 안 백업(pg_dump, 업무 DB 14일·설비 상태 전용 DB 3일 보관) → S3 버킷으로 복사(30일 보관)
 ```
 
 - 서울 리전, Ubuntu 24.04, gp3 50GB(암호화), IMDSv2만, 고정 공인 주소(탄력적 IP).
@@ -29,7 +29,7 @@
 | EBS gp3 50GB | 4.56 |
 | 공인 IPv4 주소 | 3.65 |
 | 경보 4개 + 사용자 지표 2개 | 약 1.0 |
-| S3 백업(30일 보관, 하루 1개 수백 KB) | 약 0.1 |
+| S3 백업(30일 보관, 하루 1개 수백 KB) | 약 0.1 (설비 수집을 켜면 약 0.4~0.7 더, decisions-for-pm.md 28절) |
 | **합계** | **약 47** |
 
 ## 3. 순서 (2026-12-20에 한 그대로)
