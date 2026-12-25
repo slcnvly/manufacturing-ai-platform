@@ -2,7 +2,7 @@
 
 제작 건의 진행 상태(시작 전 / 진행 중 / 완료)와 공정별 재공(지금 그 공정에 있는 건수),
 납기가 지났거나 가까운 진행 중인 건을 돌려준다. 공정 이름은 회사 프로필에서 받는다.
-- 상태 정의는 공정실적관리(PRC-01)와 같다(마지막 공정의 종료 시각이 있으면 완료).
+- 상태 정의는 공정실적관리(PRC-01)와 같다(app.trace.order_finished이면 완료).
 - "지금 공정" = 시작했고 끝나지 않은 공정. 그런 공정이 없는 진행 중인 건은 "공정 사이 대기"로 센다.
 - 납기일이 없는 건은 납기 판단에서 빼고 건수를 따로 돌려준다(0일 남은 것으로 치지 않는다).
 - 설비 가동 상태는 설비상태 모니터링(DSH-03)에 있다. 생산 수량·목표 대비 실적은 자료가 없다.
@@ -23,7 +23,7 @@ from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Customer, ProcessResult, ProductionOrder
 from app.permissions import require_permission
-from app.trace import local_date
+from app.trace import local_date, order_finished
 
 router = APIRouter(prefix="/dsh", tags=["dsh"])
 
@@ -79,7 +79,7 @@ def get_production_status(_: Reader, db: Db, settings: AppSettings) -> Productio
     final = final_process_code(profile)
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     orders = db.execute(
-        select(ProductionOrder, Customer.customer_name).join(
+        select(ProductionOrder, Customer.customer_name, order_finished(final)).join(
             Customer, Customer.id == ProductionOrder.customer_id
         )
     ).all()
@@ -93,16 +93,16 @@ def get_production_status(_: Reader, db: Db, settings: AppSettings) -> Productio
     counts = {"not_started": 0, "in_progress": 0, "completed": 0}
     waiting = overdue = no_due = 0
     open_orders: list[OpenOrder] = []
-    for order, customer_name in orders:
+    for order, customer_name, finished in orders:
         own = rows.get(order.id, [])
         for r in own:
             if r.ended_at is not None and r.process_code in done:
                 done[r.process_code] += 1
+        if finished:
+            counts["completed"] += 1
+            continue
         if not own:
             counts["not_started"] += 1
-            continue
-        if any(r.process_code == final and r.ended_at is not None for r in own):
-            counts["completed"] += 1
             continue
         counts["in_progress"] += 1
         active = sorted(

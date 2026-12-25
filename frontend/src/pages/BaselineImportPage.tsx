@@ -21,6 +21,7 @@ import {
 import type { TableColumnsType, UploadFile } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type {
   BaselineBatch,
@@ -331,7 +332,7 @@ function BatchDetail({ variant, batchId, canWrite }: { variant: Variant; batchId
     { title: '변경', dataIndex: 'update_rows' },
     { title: '동일', dataIndex: 'unchanged_rows' },
     { title: '제외', dataIndex: 'excluded_rows' },
-    { title: '확정', key: 'confirmed', render: (_, s) => (s.confirmed_at ? `${s.confirmed_by_login_id ?? '-'} · ${formatTime(s.confirmed_at)}` : '-') },
+    { title: '확정', key: 'confirmed', render: (_, s) => (s.confirmed_at ? `${accountName(s.confirmed_by_login_id ?? '-')} · ${formatTime(s.confirmed_at)}` : '-') },
   ]
 
   return (
@@ -382,7 +383,7 @@ function BatchDetail({ variant, batchId, canWrite }: { variant: Variant; batchId
               label: '상태',
               children: <Tag color={BATCH_STATUS[b.status].color}>{BATCH_STATUS[b.status].text}</Tag>,
             },
-            { key: 'uploaded', label: '업로드', children: `${b.uploaded_by_login_id ?? '-'} · ${formatTime(b.uploaded_at)}` },
+            { key: 'uploaded', label: '업로드', children: `${accountName(b.uploaded_by_login_id ?? '-')} · ${formatTime(b.uploaded_at)}` },
             { key: 'sha', label: 'SHA-256', children: <Typography.Text code>{b.file_sha256.slice(0, 16)}…</Typography.Text> },
             {
               key: 'skipped',
@@ -475,7 +476,7 @@ export function ImportPage({ variant }: { variant: ImportVariant }) {
       dataIndex: 'error_rows',
       render: (v: number) => (v > 0 ? <Typography.Text type="danger">{v}</Typography.Text> : v),
     },
-    { title: '업로더', dataIndex: 'uploaded_by_login_id' },
+    { title: '업로더', dataIndex: 'uploaded_by_login_id', render: (id: string | null) => accountName(id ?? '-') },
     { title: '업로드 시각', dataIndex: 'uploaded_at', render: (v: string) => formatTime(v) },
   ]
 

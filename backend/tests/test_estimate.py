@@ -73,7 +73,8 @@ def test_qte03_counts_and_rounding() -> None:
     """QTE-03: 건수 문구와 원 단위 반올림(5 이상 올림)."""
     counts = count_states([("sure", False), ("estimated", False), ("estimated", True)])
     assert (counts.estimated, counts.missing, counts.open_estimated) == (2, 0, 1)
-    assert summary_text(counts) == "추정 2건, 없음 0건 포함"
+    # 화면의 추정은 아직 확인하지 않은 것만 센다
+    assert summary_text(counts) == "추정 1건, 없음 0건 포함"
     assert (won(D("0.5")), won(D("1.5")), won(D("2.4"))) == (D(1), D(2), D(2))
 
 
@@ -203,8 +204,19 @@ def test_qte03_confirm_conditions(make_client: MakeClient, test_engine: Engine) 
     still = client.post(f"{url}/confirm", headers=CSRF)
     assert still.status_code == 409 and "추천값 그대로 씀" in still.json()["detail"]
     accepted = client.post(f"{url}/accept-estimated", headers=CSRF).json()
-    # 추정은 그대로 추정으로 세고(합계 옆 문구), 확정을 막지 않는다
-    assert accepted["estimated_count"] == 1
+    # 확인하면 화면의 추정은 줄고(0), 처음에 추정이었던 칸 수(1)와 값의 상태는 그대로 남는다
+    assert (accepted["estimated_count"], accepted["open_estimated_count"]) == (1, 0)
+    assert accepted["summary_text"].startswith("추정 0건")
+    rounding = _cell(accepted, "rule", "rounding")
+    assert (rounding["state"], rounding["accepted"]) == ("estimated", True)
+    (listed,) = client.get("/qte/estimates").json()["items"]
+    assert (listed["estimated_count"], listed["open_estimated_count"]) == (1, 0)
+    # 첫 화면과 목록 위 요약도 같은 숫자다
+    home = {s["key"]: s for s in client.get("/flow/home").json()["sections"]}
+    assert home["estimate_open"]["rows"][0]["detail"] == "없음 2 · 추정 0"
+    assert client.get("/qte/estimates", params={"focus": "estimated"}).json()["items"] == []
+    # 비어 있는 필수 머리 칸도 "없음"이다(요약의 "없음이 있는 견적"에 들어간다)
+    assert len(client.get("/qte/estimates", params={"focus": "missing"}).json()["items"]) == 1
     # 받는 곳과 유효기간이 비어 있으면 확정되지 않고, 확인 목록에 "없음"으로 나온다
     assert [h["key"] for h in accepted["head_missing"]] == ["customer_name", "validity"]
     (blocker,) = accepted["blockers"]

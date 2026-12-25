@@ -4,7 +4,7 @@
   확실(sure)      자료에서 그대로 읽었거나 사람이 넣거나 확인한 값. 표시 없음.
   추정(estimated) 지난 자료로 추천한 값, 근거가 약하게 읽힌 값. 계산에 넣는다(노란 알림).
   없음(missing)   추천할 근거도 없는 값. 0으로 계산에 넣는다(빨간 알림).
-합계 옆에는 늘 "추정 n건, 없음 n건 포함"을 보여 준다.
+합계 옆에는 늘 "추정 n건, 없음 n건 포함"을 보여 준다. 추정은 아직 확인하지 않은 것만 센다.
 
 회사마다 다른 것(줄과 칸, 계산식, 문구, 출처)은 회사 폴더의 견적 도구(EstimateKit)가 정한다.
 이 파일에는 회사 이름·회사별 값이 없다. 금액은 모두 원 단위 정수이고 반올림은 5 이상 올림이다.
@@ -18,9 +18,11 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.company import profile_for
+from app.models import Estimate, EstimateValue
 
 if TYPE_CHECKING:
     from app.config import Settings
@@ -240,12 +242,23 @@ class BuildError(ValueError):
 
 
 @dataclass(frozen=True)
+class FirstStep:
+    """이 견적(자료)보다 먼저 끝내야 하는 일: 알리는 말, 그 화면의 주소, 단추의 말."""
+
+    message: str
+    link: str
+    action: str
+
+
+@dataclass(frozen=True)
 class SourceOption:
     """견적을 시작할 수 있는 출처 한 건(도면 파일, 현장 등)."""
 
     source_id: int
     label: str
     detail: str = ""
+    # 이 자료를 먼저 확정해야 하면 그 안내(없으면 바로 시작해도 된다)
+    first_step: FirstStep | None = None
 
 
 @dataclass(frozen=True)
@@ -295,6 +308,9 @@ class EstimateKit:
     to_work: Callable[[WorkRequest], Sequence[Any]] | None = None
     # 이 견적의 일이 다른 길로 이미 작업지시가 됐는가(할 일 목록에서 빼려고 묻는다)
     work_made: Callable[[Session, Any], bool] | None = None
+    # 이 견적으로 작업지시를 만들기 전에 먼저 끝내야 하는 일(없으면 None). to_work가 막는 조건과
+    # 같아야 한다: 화면이 막히기 전에 미리 알려 주는 데 쓴다
+    first_step: Callable[[Session, Any], FirstStep | None] | None = None
     # 현장 단위 회사: 이 출처 종류의 출처 id가 현장 부재 목록의 id다(현장과 견적을 잇는 데 쓴다)
     site_source: str = ""
 
@@ -338,9 +354,27 @@ def count_states(states: Iterable[tuple[str, bool]]) -> Counts:
     return Counts(estimated, missing, missing, open_estimated)
 
 
+def open_estimated_count() -> Any:
+    """아직 사람이 확인하지 않은 추정 칸 수(Estimate 한 줄에 거는 값).
+
+    Estimate.estimated_count에는 처음에 추정이었던 칸 수(확인한 것 포함)가 그대로 남는다.
+    """
+    return (
+        select(func.count())
+        .select_from(EstimateValue)
+        .where(
+            EstimateValue.estimate_id == Estimate.id,
+            EstimateValue.state == "estimated",
+            EstimateValue.accepted.is_(False),
+        )
+        .correlate(Estimate)
+        .scalar_subquery()
+    )
+
+
 def summary_text(counts: Counts) -> str:
-    """합계 옆에 늘 보이는 문구."""
-    return f"추정 {counts.estimated}건, 없음 {counts.missing}건 포함"
+    """합계 옆에 늘 보이는 문구. 추정은 아직 확인하지 않은 것만 센다(확인할 때마다 준다)."""
+    return f"추정 {counts.open_estimated}건, 없음 {counts.missing}건 포함"
 
 
 CONFIRM_BLOCKED_MISSING = '없음(빨강) 항목은 값을 넣거나 "0이 맞음"을 하나씩 확인해야 확정됩니다.'
@@ -350,20 +384,21 @@ CONFIRM_BLOCKED_ESTIMATED = '추정(노랑) 항목은 "추천값 그대로 씀"�
 def head_missing(kit: EstimateKit, row: Any) -> list[tuple[str, str]]:
     """확정하려면 있어야 하는데 비어 있는 머리 칸: (칸 이름, 화면에 보이는 말)."""
     labels = dict(kit.head)
-    return [
-        (name, labels[name])
-        for name in kit.confirm_requires
-        if name in labels and not (getattr(row, name, None) or "").strip()
-    ]
+    return [(name, labels[name]) for name in _empty_heads(kit.confirm_requires, row)]
 
 
-def shown_missing(kit: EstimateKit, row: Any) -> int:
+def _empty_heads(required: Sequence[str], row: Any) -> list[str]:
+    return [name for name in required if not (getattr(row, name, None) or "").strip()]
+
+
+def shown_missing(required: Sequence[str], row: Any) -> int:
     """화면·목록·내려받기에 보이는 "없음" 건수. 어디서나 이 숫자 하나를 쓴다.
 
     값의 없음(row.missing_count)에, 작성 중이면 비어 있는 확정 필수 머리 칸(받는 곳·유효기간 등)을
     더한다. 확정한 견적은 머리 칸이 다 차 있으므로 값의 없음뿐이다.
+    required = 회사 견적 도구의 confirm_requires.
     """
-    head = len(head_missing(kit, row)) if row.status == "draft" else 0
+    head = len(_empty_heads(required, row)) if row.status == "draft" else 0
     return int(row.missing_count) + head
 
 

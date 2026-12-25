@@ -17,6 +17,7 @@ import {
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Role, UserRow } from '../api/types'
 import { useMe } from '../auth/context'
@@ -87,7 +88,7 @@ export function UsersPage() {
   })
 
   const columns: TableColumnsType<UserRow> = [
-    { title: '아이디', dataIndex: 'login_id' },
+    { title: '아이디', dataIndex: 'login_id', render: (loginId: string) => accountName(loginId) },
     { title: '이름', dataIndex: 'display_name' },
     { title: '역할', dataIndex: 'role', render: (role: string) => roleName(role) },
     {
@@ -161,8 +162,8 @@ export function UsersPage() {
           dialog?.kind === 'create'
             ? '사용자 추가'
             : dialog?.kind === 'edit'
-              ? `사용자 수정 — ${dialog.user.login_id}`
-              : `비밀번호 재설정 — ${dialog?.user.login_id ?? ''}`
+              ? `사용자 수정 — ${accountName(dialog.user.login_id)}`
+              : `비밀번호 재설정 — ${accountName(dialog?.user.login_id ?? '')}`
         }
         footer={null}
         onCancel={close}

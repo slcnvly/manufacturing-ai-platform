@@ -1,0 +1,140 @@
+"""시연 자료(이 회사 전용): 현장 → 부재 목록 → 견적 → 작업지시(QTE-01, QTE-03, PRC-01).
+
+simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값은 모두 지은 것이다.
+- 해 볼 현장 4곳: 도면에서 읽은 부재 목록이 초안이다. 목록 확정 → 견적 → 작업지시를 직접 해 본다.
+- 지난 현장 3곳: 부재 목록과 견적까지 확정했다. 새 견적의 추천값은 여기서 나온다. 그 가운데 한 곳은
+  작업지시까지 만들어 현장 화면에서 절단 길이와 지시 수량이 보인다.
+설비 상태 자료(REQ-IOT)는 건드리지 않는다.
+"""
+
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import Engine
+
+from app.config import Settings
+from simulator import estimate_history
+from simulator.flow_api import Caller, FlowError, process_queued_jobs
+from simulator.onetouch import site_cad, site_flow
+from simulator.onetouch.estimate_history import VALUES
+from simulator.orders import CUSTOMERS
+
+_C, _THIN, _TUBE = site_cad.CHANNEL, site_cad.CHANNEL_THIN, site_cad.TUBE
+
+
+def _members(*rows: tuple[str, site_cad.MemberSpecText, int, int]) -> Any:
+    return tuple(site_cad.SiteMember(*row) for row in rows)
+
+
+# (현장 이름, 거래처, 도면에 적힌 부재). 같은 도면을 두 번 올릴 수 없으므로 부재가 모두 다르다
+DRAFT_SITES = (
+    (site_flow.SITE_NAME, CUSTOMERS[0][0], site_cad.DEMO_MEMBERS),
+    (
+        "가온 냉동창고 B동",
+        CUSTOMERS[1][0],
+        _members(
+            ("G1", _C, 4800, 18),
+            ("G2", _C, 3600, 10),
+            ("P1", _TUBE, 3100, 12),
+            ("P2", _TUBE, 2500, 12),
+            ("B1", _THIN, 1720, 30),
+        ),
+    ),
+    (
+        "미르 농산물 집하장",
+        CUSTOMERS[2][0],
+        _members(
+            ("G1", _C, 5600, 14),
+            ("G2", _THIN, 4300, 20),
+            ("G3", _THIN, 2900, 20),
+            ("P1", _TUBE, 3500, 10),
+            ("B1", _THIN, 1600, 36),
+            ("B2", _THIN, 1450, 18),
+        ),
+    ),
+    (
+        "새벽 부품공장 증축",
+        CUSTOMERS[0][0],
+        _members(
+            ("G1", _C, 6000, 16),
+            ("G2", _C, 4450, 8),
+            ("P1", _TUBE, 4000, 8),
+            ("P2", _TUBE, 2850, 8),
+            ("B1", _THIN, 1900, 24),
+        ),
+    ),
+)
+# 견적까지 확정한 지난 현장 가운데 작은 두 곳(큰 한 곳은 site_flow.run_large): 이름, 거래처, 줄.
+# 운반비는 같은 거래처의 지난 견적에서만 추천되므로 거래처마다 한 곳씩 둔다
+WORKED_SITE = "누리 정비동 신축"
+PAST_SITES = (
+    (WORKED_SITE, CUSTOMERS[0][0], (("G1", 0, 5100, 20), ("G2", 0, 3900, 12), ("P1", 2, 3200, 12))),
+    ("한결 자재창고", CUSTOMERS[2][0], (("G1", 1, 4600, 24), ("P1", 2, 3000, 16))),
+)
+WORK_DUE_DAYS = 6
+
+
+def _confirmed_site(
+    api: Caller,
+    name: str,
+    customer_code: str,
+    first_seen: date,
+    rows: tuple[tuple[str, int, int, int], ...],
+) -> None:
+    _, site = api.call(
+        "POST",
+        "/qte/sites",
+        {"customer_code": customer_code, "name": name, "first_seen_on": first_seen.isoformat()},
+    )
+    lines = [
+        {
+            "zone": "본동",
+            "name": mark,
+            "spec_code": site_flow.SPECS[spec][0],
+            "length_mm": str(length),
+            "quantity": str(quantity),
+        }
+        for mark, spec, length, quantity in rows
+    ]
+    _, made = api.call("POST", f"/qte/sites/{site['id']}/member-lists", {"lines": lines})
+    api.call("POST", f"/qte/member-lists/{made['id']}/confirm")
+
+
+def _work_orders(api: Caller, now: datetime) -> int:
+    """작은 지난 현장 한 곳의 견적으로 작업지시를 만든다."""
+    _, listing = api.call("GET", "/qte/estimates?status=confirmed")
+    estimate = next((e for e in listing["items"] if e["title"] == WORKED_SITE), None)
+    if estimate is None:
+        raise FlowError("작업지시를 만들 견적이 없습니다.")
+    body = {
+        "order_confirmed_at": (now - timedelta(days=1)).isoformat(),
+        "due_date": (now.date() + timedelta(days=WORK_DUE_DAYS)).isoformat(),
+    }
+    _, chain = api.call("POST", f"/flow/estimates/{estimate['id']}/work-orders", body)
+    return len(chain["work_orders"])
+
+
+def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list[str]:
+    today = now.date()
+    _, specs = api.call("GET", "/qte/member-specs")
+    if not any(spec["spec_code"] == site_flow.QUOTE_SPEC for spec in specs["items"]):
+        site_flow.seed_masters(api)
+    past = today - timedelta(days=120)
+    for name, customer_code, rows in PAST_SITES:
+        _confirmed_site(api, name, customer_code, past, rows)
+    site_flow.run_large(api, past)
+    lines = estimate_history.run(api, VALUES, today, count=len(PAST_SITES) + 1)
+    lines.append(f"작업지시 {_work_orders(api, now)}건({WORKED_SITE})")
+    for index, (name, customer_code, members) in enumerate(DRAFT_SITES):
+        seen = today - timedelta(days=9 - 2 * index)
+        lines.append(
+            site_flow.draft_site(
+                api,
+                lambda: process_queued_jobs(engine, settings),
+                name,
+                customer_code,
+                seen,
+                members,
+            )
+        )
+    return lines

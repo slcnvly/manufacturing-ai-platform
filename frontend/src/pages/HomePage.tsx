@@ -27,6 +27,8 @@ interface HomeSection {
   rows: HomeRow[]
   button_label: string
   button_link: string
+  // 무엇을 센 것인지(다른 화면의 숫자와 단위가 다를 때만)
+  note: string
 }
 interface Home {
   today: string
@@ -72,6 +74,7 @@ export function HomePage() {
             >
               {section.rows.length === 0 && <Typography.Text type="secondary">{section.empty}</Typography.Text>}
               <Flex vertical gap={6}>
+                {section.note && section.rows.length > 0 && <Typography.Text type="secondary">{section.note}</Typography.Text>}
                 {/* 지난 줄은 "지난 예정"으로 따로 묶어 맨 위에 빨간색으로(묶음 전체가 지난 것이면 제목이 이미 말한다) */}
                 {section.tone !== 'danger' && section.rows.some((row) => row.late) && (
                   <Typography.Text strong style={{ color: LATE_COLOR }} aria-label={`${section.title} 지난 예정`}>

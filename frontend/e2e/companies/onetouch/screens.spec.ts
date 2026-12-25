@@ -298,12 +298,28 @@ test.describe('관리자', () => {
     await expect(row(page, TABLE_FILE)).toContainText('대기')
   })
 
+  test('09b 견적 작성 — 부재 목록이 확정되지 않은 현장을 고르면 먼저 할 일과 그 화면으로 가는 단추가 보인다 (QTE-03)', async ({ page }) => {
+    await page.goto('/qte-03')
+    await page.getByLabel('견적을 시작할 자료').click()
+    await page.keyboard.type(SEED_SITE)
+    await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: SEED_SITE }).first().click()
+    const step = page.getByTestId('first-step')
+    await expect(step).toContainText('부재 목록을 먼저 확정해 주세요')
+    await page.screenshot({ path: join(OUT, '09b-first-step.png'), fullPage: true })
+    await step.getByRole('button').click()
+    await expect(page.getByRole('heading', { name: '부재 목록', exact: true })).toBeVisible()
+    await expect(page.getByTestId('member-confirm-first')).toBeVisible()
+  })
+
   test('10 부재 목록 검토 — 초안의 출처·대응표, 고친 줄·넣은 줄 표시, 확정', async ({ page }) => {
     await open(page, '/qte-02', '부재 목록', false)
     await pickSite(page, SEED_SITE)
     await expect(page.getByText('고객 원본 도면 2개로 만들었습니다.')).toBeVisible()
     const lines = page.locator('tr.ant-table-row')
     await expect(lines).toHaveCount(6)
+    // 확정 전에는 먼저 할 일을 알려 준다. 출처·근거 칸은 읽을 수 있는 폭이다
+    await expect(page.getByTestId('member-confirm-first')).toContainText('부재 목록을 먼저 확정해 주세요')
+    expect((await page.getByTestId('member-basis').first().boundingBox())?.width ?? 0).toBeGreaterThan(200)
     await expect(lines.filter({ hasText: '초안' })).toHaveCount(6)
     await expect(lines.filter({ hasText: `자동(표) · ${TABLE_FILE}` })).toHaveCount(4)
     await expect(lines.filter({ hasText: `자동(치수) · ${PIECE_FILE}` })).toHaveCount(2)
@@ -360,30 +376,17 @@ test.describe('관리자', () => {
     await page.getByRole('button', { name: /^확\s?정$/ }).click()
     await page.locator('.ant-popconfirm button', { hasText: /확\s?정/ }).click()
     await expect(toast(page, '부재 목록을 확정했습니다')).toBeVisible()
+    await expect(page.getByTestId('member-confirm-first')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '줄 더하기' })).toHaveCount(0)
     await expect(lines.locator('input')).toHaveCount(0)
   })
 
-  test('10b 도면 인식 비교 — 연결되기 전의 안내, 현장의 비교와 두 벌 요약, 길이·수량 없음 표시 (QTE-02)', async ({ page }) => {
+  test('10b 키가 없는 서버에서는 Autodesk 비교가 보이지 않는다 (QTE-02)', async ({ page }) => {
     await open(page, '/qte-02', '부재 목록', false)
     await pickSite(page, SEED_SITE)
-    // 접혀 있다가 펼칠 때 보인다
-    await expect(page.getByTestId('autodesk-not-connected')).toHaveCount(0)
-    await page.getByText('도면 인식 비교 (지금 방식 · Autodesk)').click()
-    const panel = page.getByTestId('site-autodesk')
-    await expect(panel.getByTestId('autodesk-not-connected')).toContainText('아직 연결되지 않음')
-    await expect(panel.getByRole('button', { name: '이 현장을 Autodesk로 읽기' })).toHaveCount(0)
-    // 이 현장의 도면은 DXF라 견줄 수 없는 이유가 보인다
-    await expect(panel.getByText('아직 견줄 수 없습니다: DWG가 아닌 도면이 있음')).toBeVisible()
-    await expect(panel.getByTestId('site-autodesk-summary')).toContainText('전체 · 현장 0곳')
-    await expect(panel.getByTestId('site-autodesk-summary')).toContainText('도면에 길이·수량이 없는 현장을 뺀 결과 · 현장 0곳')
-    // 표시는 저장되고 다시 지울 수 있다(뒤의 테스트에 남기지 않는다)
-    const lacks = panel.getByRole('checkbox', { name: '도면에 길이나 수량이 적혀 있지 않은 현장' })
-    await lacks.click()
-    await expect(lacks).toBeChecked()
-    await lacks.click()
-    await expect(lacks).not.toBeChecked()
-    await expectNoSyntheticWords(page)
+    await expect(page.locator('tr.ant-table-row').first()).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Autodesk')
+    await expect(page.getByText('도면 인식 비교')).toHaveCount(0)
   })
 
   test('11 현장 견적 — 단가 출처(협의·일반·직접 입력), 차감 줄, 판·최종 표시', async ({ page }) => {

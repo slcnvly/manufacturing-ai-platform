@@ -17,7 +17,7 @@
 import os
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from simulator.flow_api import Api, Caller, FlowError, process_queued_jobs
@@ -119,16 +119,28 @@ def run(api: Caller, process: Any) -> list[str]:
     if any(site["name"] == SITE_NAME for site in sites["items"]):
         return [ALREADY_THERE]
     seed_masters(api)
+    return [draft_site(api, process, SITE_NAME, CUSTOMERS[0][0], FIRST_SEEN, site_cad.DEMO_MEMBERS)]
+
+
+def draft_site(
+    api: Caller,
+    process: Any,
+    site_name: str,
+    customer_code: str,
+    first_seen: date,
+    members: tuple[site_cad.SiteMember, ...],
+) -> str:
+    """현장 1곳: 도면 2장(부재표에 앞 4줄, 단품도에 나머지)을 올려 부재 목록 초안까지 만든다."""
     body = {
-        "customer_code": CUSTOMERS[0][0],
-        "name": SITE_NAME,
-        "first_seen_on": FIRST_SEEN.isoformat(),
+        "customer_code": customer_code,
+        "name": site_name,
+        "first_seen_on": first_seen.isoformat(),
     }
     _, site = api.call("POST", "/qte/sites", body)
-    members = site_cad.DEMO_MEMBERS
+    table_day, piece_day = first_seen - timedelta(days=6), first_seen - timedelta(days=4)
     drawings = (
-        (site_cad.TABLE_FILE_NAME, site_cad.table_dxf_bytes(members[:4]), "2026-04-01"),
-        (site_cad.PIECE_FILE_NAME, site_cad.piece_dxf_bytes(members[4:]), "2026-04-03"),
+        (site_cad.TABLE_FILE_NAME, site_cad.table_dxf_bytes(members[:4]), table_day.isoformat()),
+        (site_cad.PIECE_FILE_NAME, site_cad.piece_dxf_bytes(members[4:]), piece_day.isoformat()),
     )
     for name, content, day in drawings:
         api.call(
@@ -147,10 +159,10 @@ def run(api: Caller, process: Any) -> list[str]:
         process()
     if len(lists["items"]) != 1 or lists["items"][0]["line_count"] != len(members):
         raise FlowError("가상 현장 도면에서 부재 목록 초안이 기대한 줄 수로 만들어지지 않았습니다.")
-    return [
+    return (
         f"현장 {site['site_no']} · 도면 {len(drawings)}장 · "
         f"부재 목록 초안 {lists['items'][0]['line_count']}줄"
-    ]
+    )
 
 
 LARGE_SITE_NAME = "다솜 물류창고 신축 현장"
@@ -158,7 +170,7 @@ LARGE_ZONES = ("가동", "나동", "다동", "라동")
 LARGE_LINES = 100
 
 
-def run_large(api: Caller) -> list[str]:
+def run_large(api: Caller, first_seen: date = FIRST_SEEN) -> list[str]:
     """부재 100줄(구역 4곳)짜리 가상 현장: 긴 견적 화면을 확인하는 자료다(지은 값).
 
     협의 단가가 없는 두 번째 거래처의 현장이라 kg 단가가 일반 단가(추정)로 나온다.
@@ -170,7 +182,7 @@ def run_large(api: Caller) -> list[str]:
     body = {
         "customer_code": CUSTOMERS[1][0],
         "name": LARGE_SITE_NAME,
-        "first_seen_on": FIRST_SEEN.isoformat(),
+        "first_seen_on": first_seen.isoformat(),
     }
     _, site = api.call("POST", "/qte/sites", body)
     marks = ("G", "P", "B")
