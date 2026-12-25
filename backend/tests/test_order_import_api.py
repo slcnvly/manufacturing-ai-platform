@@ -482,7 +482,7 @@ def test_hub01_estimator_can_upload_and_confirm(
 ) -> None:
     """HUB-01: 수주 엑셀 올리기·확정은 관리자와 견적 담당이 한다(사용자 결정 2026-12-08)."""
     client = role_client(make_client, test_engine, "est1", "estimator")
-    assert client.get("/auth/me").json()["actions"] == ["order_import.write"]
+    assert client.get("/auth/me").json()["actions"] == ["drawing.approve", "order_import.write"]
     batch = upload_ok(client, case_normal())
     assert confirm(client, batch["id"]).status_code == 200
     assert count(test_engine, "sales_orders") > 0

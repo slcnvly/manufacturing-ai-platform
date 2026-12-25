@@ -21,7 +21,7 @@ from app.db import get_db
 from app.models import Claim, Inspection, MaterialLot, ProductionOrder
 from app.permissions import require_permission
 from app.quality_stats import claim_stat, inspection_stats
-from app.trace import completed_shipments, inspection_gaps, order_target_no
+from app.trace import completed_shipments, inspection_gaps, order_target_no, shipment_checks
 
 router = APIRouter(prefix="/dsh", tags=["dsh"])
 
@@ -67,7 +67,7 @@ class QualityStatus(BaseModel):
 def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatus:
     profile = profile_for(settings)
     names = {t.code: t.name for t in profile.inspection_types}
-    required = [t for t in profile.inspection_types if t.required_for_shipment]
+    required = shipment_checks(profile)
     many = profile.work_orders_per_order == "many"
     shipped = select(completed_shipments().c.production_order_id)
     inspected = select(Inspection.production_order_id).where(
