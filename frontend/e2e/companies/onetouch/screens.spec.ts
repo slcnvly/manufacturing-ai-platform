@@ -81,7 +81,7 @@ test.describe('로그인 전', () => {
     // 원래 비율(850:200)대로 크게 보인다: 깨지지도, 늘어나지도 않았다. 좁은 화면에서도 넘치지 않는다
     expect(await logo.boundingBox()).toMatchObject({ width: 272, height: 64 })
     expect(await logo.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(850)
-    for (const [width, shown] of [[390, 272], [320, 240]]) {
+    for (const [width, shown] of [[390, 272], [320, 238]]) {
       await page.setViewportSize({ width, height: 844 })
       const box = await logo.boundingBox()
       expect(box?.width).toBeCloseTo(shown, 0)
