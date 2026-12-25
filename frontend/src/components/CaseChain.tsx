@@ -9,6 +9,8 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
+import { useMe } from '../auth/context'
+import { type FirstStep, FirstStepAlert } from './FirstStepAlert'
 
 interface ChainOrder {
   id: number
@@ -46,6 +48,8 @@ interface Chain {
   next_step: string
   can_make_work_orders: boolean
   made_elsewhere: boolean
+  // 작업지시를 만들기 전에 먼저 끝내야 하는 일
+  first_step: FirstStep | null
 }
 interface Todo {
   estimate_id: number
@@ -55,6 +59,7 @@ interface Todo {
   customer_name: string | null
   source_label: string | null
   confirmed_at: string | null
+  first_step: FirstStep | null
 }
 interface Todos {
   work_orders_to_make: Todo[]
@@ -125,6 +130,7 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
 
 // 한 건의 서류. compact = 좁은 칸(견적 화면의 오른쪽 칸)에 넣을 때
 export function CaseChain({ estimateId, compact = false }: { estimateId: number; compact?: boolean }) {
+  const me = useMe()
   const chain = useQuery({ queryKey: chainKey(estimateId), queryFn: () => apiFetch<Chain>(`/flow/estimates/${estimateId}/chain`) })
   if (chain.isError) return <Alert type="error" showIcon title={errorMessage(chain.error)} />
   const c = chain.data
@@ -133,7 +139,7 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
   const shipped = c.shipments.filter((s) => s.shipped_at !== null).length
   const made = c.work_orders.length > 0 || c.made_elsewhere
   const current = e.status !== 'confirmed' ? 1 : !made ? 2 : c.shipments.length === 0 || shipped < c.shipments.length ? 3 : 4
-  const canMake = c.can_make_work_orders && e.status === 'confirmed' && e.is_final && !made
+  const canMake = c.can_make_work_orders && e.status === 'confirmed' && e.is_final && !made && !c.first_step
   const orderColumns: TableColumnsType<ChainOrder> = [
     // 긴 번호도 한 줄로(줄바꿈하지 않는다)
     { title: '작업지시', key: 'no', render: (_, r) => <span style={{ whiteSpace: 'nowrap' }}>{r.work_order_no ?? `${r.order_no}-${r.work_order_seq}`}</span> },
@@ -160,6 +166,7 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
         </Typography.Text>
         {canMake && <MakeWorkOrders chain={c} />}
       </Flex>
+      {c.first_step && <FirstStepAlert step={c.first_step} canGo={me.permissions.QTE === 'write'} />}
       {!compact && (
         <Typography.Text type="secondary">
           {e.title}
@@ -207,10 +214,11 @@ export function WorkTodoCard() {
     {
       title: '',
       key: 'go',
-      width: 150,
+      width: 190,
+      // 먼저 끝낼 일이 있으면 막힐 단추 대신 그 일을 보여 준다(누르면 안내와 가는 단추가 열린다)
       render: (_, r) => (
-        <Button size="small" type="primary" ghost onClick={() => setOpenId(r.estimate_id)}>
-          작업지시 만들기
+        <Button size="small" type={r.first_step ? 'default' : 'primary'} ghost={!r.first_step} onClick={() => setOpenId(r.estimate_id)}>
+          {r.first_step ? `먼저: ${r.first_step.action}` : '작업지시 만들기'}
         </Button>
       ),
     },

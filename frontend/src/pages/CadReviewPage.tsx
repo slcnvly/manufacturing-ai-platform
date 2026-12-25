@@ -24,11 +24,13 @@ import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { accountName } from '../api/account'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { AutodeskStatus, CadFeature, CadFeatureEdit, CadFileDetail, CadFileSummary, CadMethodChoice, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { PageTitle } from '../components/PageTitle'
 import { AutodeskCompareTab } from './AutodeskCompareTab'
+import { autodeskShown } from './autodeskLabels'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
 const STATUS: Record<string, { text: string; color: string }> = {
@@ -142,7 +144,7 @@ function EditHistory({ fileId, feature, onClose }: { fileId: number; feature: Ca
         locale={{ emptyText: '수정 이력이 없습니다.' }}
         columns={[
           { title: '시각', dataIndex: 'edited_at', render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss') },
-          { title: '수정자', dataIndex: 'edited_by_login_id' },
+          { title: '수정자', key: 'edited_by', render: (_, e) => accountName(e.edited_by_login_id ?? '-') },
           { title: '전', key: 'before', render: (_, e) => `${e.before.value ?? '(빈 값)'} · ${STATUS[e.before.status]?.text ?? e.before.status}` },
           { title: '후', key: 'after', render: (_, e) => `${e.after.value ?? '(빈 값)'} · ${STATUS[e.after.status]?.text ?? e.after.status}` },
           { title: '메모', dataIndex: 'comment' },
@@ -406,12 +408,12 @@ export function CadReviewPage() {
     },
     onError: (e) => message.error(errorMessage(e)),
   })
-  // 이 기능을 켜지 않은 회사에서는 탭을 두지 않는다
+  // 이 기능을 켜지 않았거나 키가 없는 곳에서는 탭을 두지 않는다
   const autodesk = useQuery({
     queryKey: ['qte', 'autodesk', 'status'],
     queryFn: () => apiFetch<AutodeskStatus>('/qte/autodesk/status'),
   })
-  const offersAutodesk = autodesk.data !== undefined && autodesk.data.reason !== 'not_offered'
+  const offersAutodesk = autodesk.data !== undefined && autodeskShown(autodesk.data.reason)
   const f = detail.data
   const preview = f?.job.status === 'succeeded' ? <Preview file={f} /> : <Empty description="처리가 끝나면 보입니다." />
 

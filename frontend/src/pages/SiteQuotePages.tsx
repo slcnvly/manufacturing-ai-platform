@@ -70,6 +70,9 @@ const LINE_KIND: Record<SiteQuoteLine['kind'], string> = {
   deduction: '차감',
 }
 
+// 부재 목록의 "출처 · 근거" 칸 너비(픽셀). 좁은 화면에서도 읽히게 줄어들지 않는다
+const BASIS_WIDTH = 280
+
 function num(value: string | null | undefined): string {
   if (value === null || value === undefined) return '-'
   const parsed = Number(value)
@@ -542,7 +545,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '구역',
       key: 'zone',
-      width: 110,
+      width: 84,
       render: (_, r) =>
         editable ? (
           <Input size="small" value={r.zone} maxLength={50} onChange={(e) => set(r.key, { zone: e.target.value })} />
@@ -553,7 +556,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '이름(기호)',
       key: 'name',
-      width: 130,
+      width: 116,
       render: (_, r) =>
         editable ? (
           <Input size="small" value={r.name} maxLength={100} onChange={(e) => set(r.key, { name: e.target.value })} />
@@ -564,12 +567,12 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '도면 규격',
       key: 'spec',
-      width: 220,
+      width: 186,
       render: (_, r) =>
         editable ? (
           <Select
             size="small"
-            style={{ width: 200 }}
+            style={{ width: 170 }}
             showSearch
             value={r.spec_code || undefined}
             options={specOptions}
@@ -616,7 +619,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '길이(mm)',
       key: 'length',
-      width: 110,
+      width: 100,
       render: (_, r) =>
         editable ? (
           <InputNumber size="small" min={1} max={100000} value={r.length_mm} onChange={(v) => set(r.key, { length_mm: v })} />
@@ -636,16 +639,22 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
         ),
     },
     {
+      // 두 줄까지 짧게 보여 주고, "더 보기"를 누르면 그 줄만 다 펼친다
       title: '출처 · 근거',
       key: 'basis',
+      width: BASIS_WIDTH,
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
         if (!source) return '사람'
         return (
-          <Typography.Text type="secondary">
-            {ORIGIN[source.origin]}
-            {source.basis ? ` · ${source.basis}` : ''}
-          </Typography.Text>
+          <Typography.Paragraph
+            type="secondary"
+            data-testid="member-basis"
+            style={{ margin: 0, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}
+            ellipsis={{ rows: 2, expandable: 'collapsible', symbol: (expanded) => (expanded ? '접기' : '더 보기') }}
+          >
+            {`${ORIGIN[source.origin]}${source.basis ? ` · ${source.basis}` : ''}`}
+          </Typography.Paragraph>
         )
       },
     },
@@ -685,6 +694,15 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
       }
     >
       <Flex vertical gap={8}>
+        {editable && (
+          <Alert
+            type="warning"
+            showIcon
+            data-testid="member-confirm-first"
+            title="부재 목록을 먼저 확정해 주세요"
+            description="확정해야 이 현장의 견적을 작업지시로 이을 수 있습니다. 줄을 확인한 뒤 표 아래의 확정을 누르세요."
+          />
+        )}
         {list.notes.map((note) => (
           <Alert key={note} type="info" showIcon title={note} />
         ))}
@@ -694,7 +712,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           columns={columns}
           dataSource={rows}
           pagination={false}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 1206 + (editable ? 142 : 0) }}
           rowSelection={editable ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) } : undefined}
         />
         {editable && (

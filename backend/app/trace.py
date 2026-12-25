@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Subquery, func, select
+from sqlalchemy import Subquery, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.company import CompanyProfile, InspectionType
@@ -22,6 +22,7 @@ from app.models import (
     InspectionRequirement,
     MaterialLot,
     MaterialUsage,
+    ProcessResult,
     ProductionOrder,
     QuoteDocument,
     Shipment,
@@ -34,6 +35,23 @@ TIME_ZONE = "Asia/Seoul"
 def local_date(column: Any) -> Any:
     """시각 열(또는 now())을 업무 시간대의 날짜로."""
     return func.date(func.timezone(TIME_ZONE, column))
+
+
+def order_finished(final_process: str | None) -> Any:
+    """제작 건이 끝났는가(ProductionOrder에 거는 조건). 모든 화면이 이 조건 하나를 쓴다.
+
+    끝남 = 마지막 공정의 종료 시각이 있거나, 출하가 있고 모두 나간 것. 마지막 공정의 시각을 적지
+    않고 나간 건이 있어서, 공정만 보면 이미 나간 건이 "납기 지남"으로 세어진다.
+    공정이 없는 회사(final_process가 빈 값)는 출하만 본다.
+    """
+    return or_(
+        exists().where(
+            ProcessResult.production_order_id == ProductionOrder.id,
+            ProcessResult.process_code == (final_process or ""),
+            ProcessResult.ended_at.is_not(None),
+        ),
+        ProductionOrder.id.in_(select(completed_shipments().c.production_order_id)),
+    )
 
 
 def shipment_checks(profile: CompanyProfile) -> list[InspectionType]:

@@ -1,5 +1,5 @@
 // QTE-02 현장의 부재 목록을 지금 방식과 Autodesk로 읽어 견준다. 정답은 최종 견적서의 부재 줄이다.
-// 이 기능을 쓰지 않는 회사에서는 아무것도 보이지 않고, 연결되지 않았으면 "아직 연결되지 않음"이 보인다.
+// 이 기능을 쓰지 않는 회사와 키가 없는 서버에서는 아무것도 보이지 않는다(autodeskShown).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, Card, Checkbox, Collapse, Flex, Table, Tag, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
@@ -13,7 +13,7 @@ import type {
   SiteAutodeskSummary,
   SiteCompareState,
 } from '../api/types'
-import { AUTODESK_KEY, RUN_STATUS, minutes, percent, runReason } from './autodeskLabels'
+import { AUTODESK_KEY, RUN_STATUS, autodeskShown, minutes, percent, runReason } from './autodeskLabels'
 import { JOB_STATUS } from './CadAnalysisPage'
 
 const STATE: Record<SiteCompareState, string> = {
@@ -258,7 +258,7 @@ export function SiteAutodeskPanel({ siteId, canWrite }: { siteId: number | null;
     queryFn: () => apiFetch<AutodeskStatus>('/qte/autodesk/status'),
   })
   if (status.isError) return <Alert type="error" showIcon title={errorMessage(status.error)} />
-  if (!status.data || status.data.reason === 'not_offered') return null
+  if (!status.data || !autodeskShown(status.data.reason)) return null
   // 부재 목록을 검토하는 화면이라 접어 두고, 펼칠 때 불러온다
   const body = (
     <Flex vertical gap={16}>
