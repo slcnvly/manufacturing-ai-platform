@@ -337,7 +337,9 @@ def availability(settings: Settings) -> str | None:
         return "no_key"
     if settings.data_kind not in settings.aps_allowed_environment_set:
         return "environment"
-    if not drawing_spec(settings).features:
+    spec = drawing_spec(settings)
+    # 읽는 항목이 없어도 규칙 모듈이 부재 줄을 뽑는 회사가 있다
+    if not spec.features and not spec.rules_module:
         return "no_definition"
     return None
 
@@ -412,21 +414,35 @@ def _wait(
         sleep(POLL_SECONDS)
 
 
-def _read_result(settings: Settings, dxf: Path, work: Path, file_name: str) -> dict[str, Any]:
+@dataclass(frozen=True)
+class ReadValues:
+    features: dict[str, Any]
+    # 부재 줄을 뽑지 않는 회사는 둘 다 None
+    member_lines: list[Any] | None
+    member_rule_version: str | None
+
+
+def _read_result(settings: Settings, dxf: Path, work: Path, file_name: str) -> ReadValues:
+    """Autodesk가 바꾼 DXF에 지금 방식과 같은 추출 프로그램·같은 회사 규칙을 적용한다."""
     out_dir = work / "out"
     out_dir.mkdir()
     step = extract(settings, dxf, out_dir, file_name)
     error = _extract_error(settings, step, "dwg")
     if error is not None:
         raise ApsError(f"extract_{error.code}"[:64])
-    features = json.loads((out_dir / "result.json").read_text("utf-8")).get("features", {})
-    return {
-        definition.name: {
-            "value_text": (features.get(definition.name) or {}).get("value_text"),
-            "value_number": (features.get(definition.name) or {}).get("value_number"),
-        }
-        for definition in drawing_spec(settings).features
-    }
+    result = json.loads((out_dir / "result.json").read_text("utf-8"))
+    features = result.get("features", {})
+    return ReadValues(
+        features={
+            definition.name: {
+                "value_text": (features.get(definition.name) or {}).get("value_text"),
+                "value_number": (features.get(definition.name) or {}).get("value_number"),
+            }
+            for definition in drawing_spec(settings).features
+        },
+        member_lines=result.get("member_lines"),
+        member_rule_version=result.get("member_rule_version"),
+    )
 
 
 def execute(
@@ -447,7 +463,7 @@ def execute(
     started = time.monotonic()
     source_key, result_key = object_keys(settings, run.id)
     status, reason = "ok", None
-    values: dict[str, Any] | None = None
+    values: ReadValues | None = None
     # 작업을 걸기 전에 실패하면 처리 시간을 쓰지 않은 것이다
     submitted = False
     try:
@@ -475,7 +491,11 @@ def execute(
         status, reason = "error", f"internal_{type(exc).__name__}"[:64]
     if not submitted:
         run.processing_seconds = Decimal(0)
-    run.status, run.reason, run.features = status, reason, values
+    run.status, run.reason = status, reason
+    if values is not None:
+        run.features = values.features
+        run.member_lines = values.member_lines
+        run.member_rule_version = values.member_rule_version
     run.duration_ms = int((time.monotonic() - started) * 1000)
     run.finished_at = datetime.now(UTC)
     db.commit()

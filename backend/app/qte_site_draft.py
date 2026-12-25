@@ -74,16 +74,19 @@ def _spec_id(
     return row.id
 
 
-def _merge(
-    drawings: list[tuple[SiteDrawing, CadFile, CadExtraction]],
+def merge_lines(
+    drawings: list[tuple[SiteDrawing, CadFile, list[Any] | None]],
 ) -> tuple[dict[tuple[Any, ...], dict[str, Any]], int]:
-    """(종류, 높이, 폭, 두께, 길이) → 줄. 종류를 알 수 없는 줄 수를 함께 돌려준다."""
+    """(종류, 높이, 폭, 두께, 길이) → 줄. 종류를 알 수 없는 줄 수를 함께 돌려준다.
+
+    인식 방식 비교(app.qte_site_autodesk_api)도 두 방식의 줄을 이 함수로 똑같이 합친다.
+    """
     merged: dict[tuple[Any, ...], dict[str, Any]] = {}
     unknown = 0
     ordered = sorted(drawings, key=lambda d: (d[0].file_date or date.min, d[0].id))
-    for _, cad_file, extraction in ordered:
+    for _, cad_file, lines in ordered:
         per: dict[tuple[Any, ...], dict[str, Any]] = {}
-        for raw in extraction.member_lines or []:
+        for raw in lines or []:
             if raw["shape"] not in SHAPE_PREFIX:
                 unknown += 1
                 continue
@@ -125,7 +128,7 @@ def rebuild_draft(db: Session, settings: Settings, site: Site, actor: int) -> Me
     drawings = [(d, f, e) for d, f, e in rows]
     originals = [d for d in drawings if d[0].kind == "original"]
     inputs = originals or drawings
-    merged, unknown = _merge(inputs)
+    merged, unknown = merge_lines([(d, f, e.member_lines) for d, f, e in inputs])
     if not merged:
         return None
     notes: list[str] = []
