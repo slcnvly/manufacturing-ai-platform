@@ -259,8 +259,8 @@ class Settings(BaseSettings):
     ext_status_retry_seconds: int = Field(default=30, gt=0)
     # 한 바퀴에서 이어 받는 횟수의 상한(받은 수가 상한과 같을 때 이어 받는다)
     ext_status_catchup_rounds: int = Field(default=20, gt=0)
-    # 원본 스냅샷 보관 기간(일). 지난 것은 지운다(상태가 바뀐 스냅샷은 남긴다)
-    ext_status_retention_days: int = Field(default=30, gt=0)
+    # 원본·측정값 보관 기간(일). 지난 것은 분 단위로 요약한 뒤 지운다(상태가 바뀐 줄은 남긴다)
+    ext_status_retention_days: int = Field(default=14, gt=0)
     # 원본이 "수집지연"이라고 한 스냅샷을 수신 없음으로 볼지(true면 상태 행을 만들지 않는다)
     ext_status_stale_as_gap: bool = True
     # 이 실행 환경의 이름. 회사 프로필의 ext_status_collector_place와 같아야 수집기가 돈다
