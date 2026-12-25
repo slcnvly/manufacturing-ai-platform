@@ -23,7 +23,14 @@ from app.models import (
     ProductionOrder,
     Shipment,
 )
-from simulator.eto import EtoData, clear_generated, generate, load
+from simulator.eto import (
+    OPEN_DUE_MARGIN_DAYS,
+    SEED,
+    EtoData,
+    clear_generated,
+    generate,
+    load,
+)
 
 ANCHOR = date(2026, 11, 2)
 
@@ -44,14 +51,13 @@ def make_data(count: int = 80, seed: int | None = None, company: str | None = No
     company = company or scenario_company()
     profile = load_profile(company)
     scenario = importlib.import_module(f"app.companies.{company}.eto_scenario").SCENARIO
-    kwargs = {} if seed is None else {"seed": seed}
     return generate(
         scenario,
         outsourced=frozenset(p.code for p in profile.standard_processes if p.outsourced),
         claim_types=tuple(profile.claim_types),
         anchor=ANCHOR,
         count=count,
-        **kwargs,
+        seed=SEED if seed is None else seed,
     )
 
 
@@ -231,6 +237,9 @@ def test_prc01_generator_makes_a_few_open_orders_late_on_the_anchor_day() -> Non
     assert base.lots == pulled.lots and base.plans == pulled.plans
     # 0이면 아무것도 당기지 않는다(기본값)
     assert base == make_data()
+    # 고르지 않은 진행 중 수주는 다음 날이나 그다음 날 보여 줘도 납기가 지나지 않는다
+    rest = [o for o in pulled.orders if o.shipped_at is None and o.due_date >= ANCHOR]
+    assert rest and min((o.due_date - ANCHOR).days for o in rest) >= OPEN_DUE_MARGIN_DAYS
     # 실패 경로: 진행 중인 건보다 많이 달라고 해도 진행 중인 건만 당기고 멈추지 않는다
     everything = _generate_with(10_000)
     open_orders = {o.order_no for o in everything.orders if o.processes and o.shipped_at is None}

@@ -58,7 +58,8 @@ def run(api: Caller, values: Values, today: date, count: int = DEFAULT_COUNT) ->
     made = 0
     for source_type in kit["source_types"]:
         _, sources = api.call("GET", f"/qte/estimate-sources?source_type={source_type}")
-        items = sources["items"]
+        # 먼저 끝낼 일이 남은 자료로는 확정 견적을 만들지 않는다(작업지시로 이어지지 않는다)
+        items = [i for i in sources["items"] if not i.get("first_step")] or sources["items"]
         if not items:
             continue
         for index in range(count):

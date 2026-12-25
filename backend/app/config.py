@@ -184,7 +184,7 @@ class Settings(BaseSettings):
     cad_vision_price_cached_input_per_mtok: Decimal | None = None
     cad_vision_price_output_per_mtok: Decimal | None = None
     # ---- Autodesk 도면 읽기 비교 (QTE-01, QTE-02). app/cad_autodesk.py. 기본은 꺼짐.
-    # 꺼져 있거나 키가 없으면 비교 화면이 "아직 연결되지 않음"으로 보인다.
+    # 꺼져 있거나 키가 없으면 비교 화면이 보이지 않는다.
     aps_enabled: bool = False
     aps_client_id: str = ""
     aps_client_secret: SecretStr = SecretStr("")
