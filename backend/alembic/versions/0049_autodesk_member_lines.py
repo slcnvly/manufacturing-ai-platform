@@ -4,8 +4,8 @@
 - sites.drawing_lacks_values: 도면에 길이나 수량이 적혀 있지 않은 현장(비교에서 따로 묶는다).
 있던 줄은 NULL / false가 된다.
 
-Revision ID: 0047
-Revises: 0046
+Revision ID: 0049
+Revises: 0048
 Create Date: 2026-12-25
 
 """
@@ -17,8 +17,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "0047"
-down_revision: str | None = "0046"
+revision: str = "0049"
+down_revision: str | None = "0048"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
