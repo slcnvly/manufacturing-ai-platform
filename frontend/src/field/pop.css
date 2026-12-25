@@ -51,7 +51,8 @@
 .pop-title-row > :first-child { flex: 1; min-width: 0; }
 .pop h1 { margin: 0; font-size: 32px; line-height: 1.3; font-weight: 700; color: var(--pop-title); }
 .pop-sub { margin: 4px 0 0; color: var(--pop-text); font-size: 20px; }
-.pop-body { flex: 1; display: grid; gap: 20px; align-content: stretch; min-height: 0; }
+/* 내용보다 작게 줄이지 않는다(줄이면 아래 안내줄이 카드의 단추를 덮는다). 모자라면 화면이 아래로 길어진다 */
+.pop-body { flex: 1 0 auto; display: grid; gap: 20px; align-content: stretch; }
 .pop-foot { display: grid; gap: 18px; }
 .pop-row { display: flex; gap: 18px; flex-wrap: wrap; }
 
