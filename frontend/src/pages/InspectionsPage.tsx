@@ -112,7 +112,11 @@ export function InspectionsPage() {
     { title: '품목', dataIndex: 'target_description' },
     { title: '결과', render: (_, r) => <ResultTag result={r.result} /> },
     { title: '검사자', render: (_, r) => r.inspector ?? '-' },
-    { title: '내용', render: (_, r) => r.details ?? '-' },
+    // 현장에서 넣은 측정값과 측정기도 함께 보인다
+    {
+      title: '내용',
+      render: (_, r) => [...r.measurements, r.instrument ? `측정기 ${r.instrument}` : '', r.details ?? ''].filter(Boolean).join(' · ') || '-',
+    },
   ]
 
   return (

@@ -13,8 +13,11 @@
 from decimal import Decimal
 
 from app.companies.kyungdong.drawing import DRAWING
+from app.companies.kyungdong.request_form import WORK_TYPES
 from app.company import (
     CompanyProfile,
+    FieldCheckItem,
+    FieldScreens,
     InspectionType,
     LeadTimeKpi,
     QuoteOverheadDefaults,
@@ -55,12 +58,55 @@ FORM_PROCESS_MAP: dict[str, str | None] = {
 # 현업 확인 전 임시 연결 [가정]
 ASSUMED_PROCESS_CODES = frozenset({"P30"})
 
+# 현장 화면의 작업 종류에서 빼는 것: 공장 안에서 하는 일이 아니다
+NOT_SHOP_WORK = frozenset({"W-DESIGN", "W-INSTALL"})
+
 # 검사 종류 [가정]: 공정도의 입고검사(002)·수압 Test(008)·출하검사(009).
 # 수압·출하검사에 합격해야 출하한다.
 INSPECTION_TYPES = (
     InspectionType("incoming", "입고검사", "material_lot"),
-    InspectionType("hydro", "수압 Test", "production_order", required_for_shipment=True),
+    # 수압·기밀·진공은 제품마다 적용 여부가 다르다. 건마다 현장 검사 화면에서 근거와 함께 정한다
+    # (사용자 지시 2026-12-25). 정하지 않은 건은 지금까지처럼 수압만 요구한다.
+    InspectionType(
+        "hydro", "수압 Test", "production_order", required_for_shipment=True, applies_by_order=True
+    ),
+    InspectionType("airtight", "기밀 Test", "production_order", applies_by_order=True),
+    InspectionType("vacuum", "진공 Test", "production_order", applies_by_order=True),
     InspectionType("outgoing", "출하검사", "production_order", required_for_shipment=True),
+)
+
+# 현장 화면(/pop, 2026-12-25). 확인 항목·중지 사유·완료 범위는 모두 [가정]이고 현업이 정한다
+# (docs/kyungdong/field-screens.md의 질문). 작업 종류는 자료 요청 표의 작업 종류와 같은 코드다.
+FIELD_SCREENS = FieldScreens(
+    checks=(
+        FieldCheckItem(
+            "standard",
+            "작업표준 확인",
+            "start",
+            processes=("001", "002", "004", "005", "007", "008", "010"),
+        ),
+        FieldCheckItem(
+            "wps", "WPS · 용접 자격 확인", "start", allow_not_applicable=True, processes=("005",)
+        ),
+        FieldCheckItem("report", "검사 성적서 확인", "ship", processes=("009",)),
+        FieldCheckItem("packing", "포장 · 구성품 확인", "ship", processes=("009",)),
+    ),
+    pause_reasons=(
+        ("material", "자재 대기"),
+        ("equipment", "설비 · 공구 문제"),
+        ("drawing", "도면 · 지시 확인"),
+        ("inspection", "검사 대기"),
+        ("rest", "휴식"),
+        ("other", "기타"),
+    ),
+    default_process="005",
+    material_processes=("004", "005"),
+    inspection_process="009",
+    uses_parts=True,
+    work_types=tuple((code, name) for code, name in WORK_TYPES if code not in NOT_SHOP_WORK),
+    completed_scopes=("부위 일부", "부위 전체"),
+    size_feature="capacity_l",
+    size_unit="L",
 )
 
 # 리드타임 KPI(사업계획서 11~12쪽): 정의·기준값·목표값. 시간 단위.
@@ -146,6 +192,7 @@ PROFILE = CompanyProfile(
     assumed_process_codes=ASSUMED_PROCESS_CODES,
     legacy_real_environment="reference",
     inspection_types=INSPECTION_TYPES,
+    field_screens=FIELD_SCREENS,
     lead_time_kpis=LEAD_TIME_KPIS,
     packing_process_code="010",
     # 화면의 열 이름과 꼬리표는 "포장", "포장 완료/포장 전"(공정 이름 "포장 및 출하"를 줄인 말)

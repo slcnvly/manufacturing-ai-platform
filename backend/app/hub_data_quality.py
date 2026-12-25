@@ -38,7 +38,7 @@ from app.models import (
     SalesOrder,
     Shipment,
 )
-from app.trace import completed_shipments, inspection_gaps
+from app.trace import completed_shipments, inspection_gaps, shipment_checks
 
 PERCENT = Decimal("0.1")
 # 한 번에 보는 만드는 일의 수(가장 최근 것부터) [가정: 화면 응답 시간을 지키려는 상한]
@@ -114,7 +114,7 @@ def consistency(db: Session, profile: CompanyProfile) -> QualityValue:
         return QualityValue(basis=basis, note="만드는 일이 없습니다.")
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
     final = final_process_code(profile)
-    required = [t for t in profile.inspection_types if t.required_for_shipment]
+    required = shipment_checks(profile)
     processes: dict[int, list[ProcessResult]] = {}
     for row in db.scalars(select(ProcessResult).where(ProcessResult.production_order_id.in_(ids))):
         processes.setdefault(row.production_order_id, []).append(row)
