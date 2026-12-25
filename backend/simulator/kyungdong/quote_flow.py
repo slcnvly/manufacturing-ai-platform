@@ -239,12 +239,9 @@ def ensure_options(api: Caller) -> dict[str, int]:
 
 def process_queued_jobs(engine: Engine) -> None:
     """대기 중인 도면 처리 작업을 이 프로세스에서 바로 처리한다(worker가 먼저 집으면 그쪽이)."""
-    from app.cad_processing import process_job
-    from app.cad_worker import claim_next_job
-    from app.config import get_settings
+    from simulator import flow_api
 
-    while (job_id := claim_next_job(engine, "quote-flow")) is not None:
-        process_job(engine, get_settings(), job_id)
+    flow_api.process_queued_jobs(engine)
 
 
 def spec_for(rng: random.Random, drawing_no: str) -> VesselSpec:
