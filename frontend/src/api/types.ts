@@ -533,6 +533,54 @@ export interface CadFeature {
   edit_count: number
 }
 
+// Autodesk 비교(QTE-02). 처리 시간은 초(글자로 온 Decimal)
+export interface AutodeskStatus {
+  connected: boolean
+  reason: string | null
+  used_seconds: string
+  stop_seconds: string
+  free_seconds: string
+}
+
+export interface AutodeskRow {
+  name: string
+  label: string
+  unit: string | null
+  current_value: string | null
+  autodesk_value: string | null
+  match: 'agree' | 'differ' | 'current_only' | 'autodesk_only' | 'none' | null
+}
+
+export interface AutodeskCompare {
+  file_id: number
+  readable: boolean
+  run: {
+    id: number
+    status: 'queued' | 'running' | 'ok' | 'error' | 'skipped'
+    reason: string | null
+    processing_seconds: string | null
+    uploads_deleted: boolean
+    created_at: string
+    finished_at: string | null
+  } | null
+  rows: AutodeskRow[]
+}
+
+export interface AutodeskSummaryRow {
+  name: string
+  label: string
+  current_found: number
+  autodesk_found: number
+  both_found: number
+  agree: number
+}
+
+export interface AutodeskSummary {
+  files: number
+  succeeded: number
+  rows: AutodeskSummaryRow[]
+}
+
 export interface CadFileDetail extends CadFileSummary {
   file_sha256: string
   job: {

@@ -183,6 +183,19 @@ class Settings(BaseSettings):
     cad_vision_price_input_per_mtok: Decimal | None = None
     cad_vision_price_cached_input_per_mtok: Decimal | None = None
     cad_vision_price_output_per_mtok: Decimal | None = None
+    # ---- Autodesk 도면 읽기 비교 (QTE-01, QTE-02). app/cad_autodesk.py. 기본은 꺼짐.
+    # 꺼져 있거나 키가 없으면 비교 화면이 "아직 연결되지 않음"으로 보인다.
+    aps_enabled: bool = False
+    aps_client_id: str = ""
+    aps_client_secret: SecretStr = SecretStr("")
+    # 도면을 보내는 데이터 환경(쉼표 구분). 실제 도면을 보내려면 real을 더한다(승인 범위 확인).
+    aps_allowed_data_environments: str = "synthetic"
+    # 도면 하나의 처리 시간 상한(초). AutoCAD 엔진이 받는 최댓값은 3600
+    aps_timeout_seconds: int = Field(default=300, gt=0, le=3600)
+    # 월 무료 처리 시간(공식 요금표 2025-12 확인: AutoCAD 5시간)과 스스로 멈추는 비율(%)
+    aps_free_hours_per_month: Decimal = Field(default=Decimal(5), gt=0)
+    aps_stop_percent: int = Field(default=80, gt=0, le=100)
+    aps_result_max_bytes: int = Field(default=400 * 1024 * 1024, gt=0)
     # 그림 그리기(자식 프로세스) 제한
     cad_render_timeout_seconds: int = Field(default=120, gt=0)
     cad_render_max_memory_mb: int = Field(default=1536, gt=0)
@@ -292,6 +305,12 @@ class Settings(BaseSettings):
     def cad_vision_allowed_environment_set(self) -> frozenset[str]:
         return frozenset(
             e.strip() for e in self.cad_vision_allowed_data_environments.split(",") if e.strip()
+        )
+
+    @property
+    def aps_allowed_environment_set(self) -> frozenset[str]:
+        return frozenset(
+            e.strip() for e in self.aps_allowed_data_environments.split(",") if e.strip()
         )
 
     @property
