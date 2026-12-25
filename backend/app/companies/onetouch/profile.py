@@ -14,6 +14,8 @@ from app.company import (
     DataQualityTarget,
     EquipmentSpec,
     ExtStatusLine,
+    FieldCheckItem,
+    FieldScreens,
     InspectionType,
     LeadTimeKpi,
     StandardProcess,
@@ -43,6 +45,30 @@ INSPECTION_TYPES = (
     InspectionType("incoming", "입고검사", "material_lot"),
     InspectionType("vision", "비전 검사", "production_order", required_for_shipment=True),
     InspectionType("weight", "중량 검사", "production_order", required_for_shipment=True),
+)
+
+# 현장 화면(/pop, 2026-12-25). 확인 항목·중지 사유는 모두 [가정]이고 현업이 정한다
+# (docs/onetouch/field-screens.md의 질문).
+FIELD_SCREENS = FieldScreens(
+    checks=(
+        FieldCheckItem("standard", "작업표준 · 준비 확인", "start"),
+        FieldCheckItem("coil_match", "투입 코일과 지시값 대조", "start", processes=("P10",)),
+        FieldCheckItem("marking", "마킹 확인", "close", processes=(FINAL_PROCESS_CODE,)),
+    ),
+    pause_reasons=(
+        ("coil", "코일 교체 · 대기"),
+        ("equipment", "설비 이상"),
+        ("setup", "금형 · 조건 조정"),
+        ("quality", "품질 확인"),
+        ("rest", "휴식"),
+        ("other", "기타"),
+    ),
+    # 시안의 첫 화면이 절단이다. 첫 공정(코일 투입)은 "공정 변경"으로 고른다
+    default_process=FINAL_PROCESS_CODE,
+    material_processes=("P10",),
+    uses_quantity=True,
+    # 절단을 마감하면 양품 수량으로 제품 LOT(출하 전)이 생긴다 [가정]
+    lot_process=FINAL_PROCESS_CODE,
 )
 
 # 리드타임 KPI: 계획서 9쪽 측정방법 표의 "수주출하 리드타임"(수주일 ~ 출하일 소요일수)만
@@ -236,6 +262,7 @@ PROFILE = CompanyProfile(
     # 도면에서 읽는 항목(31쪽 객체 정보). 항목·규칙은 [가정]
     drawing=DRAWING,
     inspection_types=INSPECTION_TYPES,
+    field_screens=FIELD_SCREENS,
     lead_time_kpis=LEAD_TIME_KPIS,
     product_families=PRODUCT_FAMILIES,
     equipment=EQUIPMENT,
