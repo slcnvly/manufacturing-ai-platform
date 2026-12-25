@@ -206,6 +206,7 @@ def clear(engine: Engine) -> None:
 def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list[str]:
     """오늘 날짜 기준으로 채운다. now는 업무 시간대의 지금."""
     profile = profile_for(settings)
+    final = final_process_code(profile)
     today = now.date()
     lines: list[str] = []
     try:
@@ -218,6 +219,7 @@ def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list
         claim_types=tuple(profile.claim_types),
         anchor=today,
         until=eto.last_cutoff(now),
+        final_process=final,
     )
     with Session(engine) as db, db.begin():
         eto.load(db, data, settings.data_kind)
@@ -227,8 +229,7 @@ def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list
     if module is not None:
         lines += module.fill(api, engine, settings, now)
     if profile.field_screens is not None:
-        final = final_process_code(profile) or ""
-        lines += field_today.run(api, engine, now, final)
+        lines += field_today.run(api, engine, now, final or "")
     return lines
 
 
