@@ -4,11 +4,14 @@
 # - 쓰다 만 파일이 남지 않게 .partial로 쓴 뒤 이름을 바꾼다. 표가 하나도 없으면 실패로 본다.
 # - BACKUP_KEEP_DAYS일이 지난 백업 파일만 지운다(DB 자료는 건드리지 않는다).
 # - BACKUP_EXTRA_DATABASES에 적힌 DB(설비 상태 전용 DB)도 있으면 같이 백업한다.
+#   그 DB의 백업은 3일(BACKUP_EXTRA_KEEP_DAYS)이 지나면 지운다. 다른 DB의 보관 일수와 따로다.
 # - 비밀번호는 출력하지 않는다.
 set -eu
 
 interval="${BACKUP_INTERVAL_SECONDS:-86400}"
-keep_days="${BACKUP_KEEP_DAYS:-14}"
+main_keep_days="${BACKUP_KEEP_DAYS:-14}"
+extra_keep_days="${BACKUP_EXTRA_KEEP_DAYS:-3}"
+keep_days="$main_keep_days"
 umask 077
 
 backup_once() {
@@ -42,7 +45,9 @@ backup_all() {
     found="$(PGDATABASE="$main_db" psql -At -c "SELECT 1 FROM pg_database WHERE datname = '${extra}'" || true)"
     if [ "$found" = "1" ]; then
       PGDATABASE="$extra"
+      keep_days="$extra_keep_days"
       backup_once
+      keep_days="$main_keep_days"
       PGDATABASE="$main_db"
     fi
   done

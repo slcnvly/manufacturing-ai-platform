@@ -45,6 +45,8 @@ export interface Me {
   merged_features: Partial<Record<string, string>>
   // 맨 위에 요약을 보여 주는 목록 화면의 이름(회사 프로필). 없으면 요약이 없다
   list_summaries: string[]
+  // 현장 화면(/pop)을 쓰는 회사인가(회사 프로필)
+  field_screens: boolean
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
@@ -1163,6 +1165,7 @@ export interface MaterialLot {
   // 단가 열람 권한이 없으면 항상 null
   unit_price: string | null
   mill_cert_no: string | null
+  heat_no: string | null
   remarks: string | null
   latest_inspection: 'pass' | 'fail' | null
   used_order_count: number
@@ -1906,6 +1909,9 @@ export interface InspectionRecord {
   inspected_at: string
   inspector: string | null
   details: string | null
+  // 측정기와 측정값("항목 값 단위"). 현장 화면에서 넣는다
+  instrument: string | null
+  measurements: string[]
   data_source: DataKind
   created_at: string
 }

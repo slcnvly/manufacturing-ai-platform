@@ -42,7 +42,7 @@ from app.models import (
     Shipment,
 )
 from app.permissions import ROLES, require_permission, role_names
-from app.trace import inspection_gaps, local_date
+from app.trace import inspection_gaps, local_date, shipment_checks
 
 router = APIRouter(tags=["notifications"])
 
@@ -240,7 +240,7 @@ def _claim_created(db: Session, settings: Settings) -> list[Draft]:
 def _shipment_blocked(db: Session, settings: Settings) -> list[Draft]:
     from app import business_settings
 
-    required = [t for t in profile_for(settings).inspection_types if t.required_for_shipment]
+    required = shipment_checks(profile_for(settings))
     if not required:
         return []
     soon = business_settings.int_value(db, settings, "delivery_soon_days")

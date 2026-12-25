@@ -53,7 +53,7 @@ from app.models import (
 from app.permissions import can_view_prices
 from app.shp_claims import claim_analysis, claim_rows
 from app.shp_lot_trace import SeveralWorkOrders, build_lot_trace
-from app.trace import TIME_ZONE, inspection_gaps, lot_history
+from app.trace import TIME_ZONE, inspection_gaps, lot_history, shipment_checks
 
 ROW_LIMIT = 30
 SHARE_STEP = Decimal("0.1")
@@ -651,7 +651,7 @@ def delivery_risk_payload(
     status = shipping_status(db, settings, soon_days=soon_days, limit=10_000)
     names = {p.code: p.name for p in profile.standard_processes}
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
-    required = [t for t in profile.inspection_types if t.required_for_shipment]
+    required = shipment_checks(profile)
     final = final_process_code(profile)
     final_stage = final_stage_label(profile)
     many_work_orders = profile.work_orders_per_order == "many"
