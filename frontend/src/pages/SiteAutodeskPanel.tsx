@@ -25,7 +25,6 @@ const STATE: Record<SiteCompareState, string> = {
   not_read: 'Autodesk로 읽지 않은 도면이 있음',
   rule_version: '부재 규칙 버전이 다름(도면을 다시 읽어야 함)',
 }
-const SHAPE: Record<string, string> = { square_tube: '각관', c_channel: 'C형강' }
 
 const shown = (value: string) => Number(value).toLocaleString('ko-KR')
 
@@ -232,7 +231,7 @@ function SiteCompare({ siteId, canWrite, status }: { siteId: number; canWrite: b
             <Alert type="info" showIcon title={`아직 견줄 수 없습니다: ${STATE[data.state]}`} />
           )}
           <Table<MemberCompareRow>
-            rowKey={(r) => [r.shape, r.height, r.width, r.thickness, r.length_mm, r.quote ? 'quote' : 'extra'].join('/')}
+            rowKey={(r) => [r.spec, r.length_mm, r.quote ? 'quote' : 'extra'].join('/')}
             size="small"
             aria-label="부재 목록 비교"
             scroll={{ x: 820 }}
@@ -240,11 +239,7 @@ function SiteCompare({ siteId, canWrite, status }: { siteId: number; canWrite: b
             dataSource={data.rows}
             locale={{ emptyText: '견줄 부재 줄이 없습니다.' }}
             columns={[
-              {
-                title: '규격',
-                key: 'spec',
-                render: (_, r) => `${SHAPE[r.shape] ?? r.shape} ${shown(r.height)}×${shown(r.width)}×${shown(r.thickness)}`,
-              },
+              { title: '규격', dataIndex: 'spec' },
               { title: '길이(mm)', dataIndex: 'length_mm', align: 'right', render: shown },
               { title: '견적서(이름 · 수량)', key: 'quote', render: (_, r) => side(r.quote) },
               { title: '지금 방식(이름 · 수량)', key: 'current', render: (_, r) => side(r.current) },
