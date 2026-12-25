@@ -78,9 +78,17 @@ test.describe('로그인 전', () => {
     // 로고 안에 회사 이름이 있으므로 글자를 따로 적지 않는다
     await expect(brand).toHaveText('')
     await expect(page.getByText('제조 업무 시스템')).toHaveCount(0)
-    // 원본 크기(170×38) 그대로 보인다: 깨지지도, 늘어나거나 줄어들지도 않았다
-    expect(await logo.boundingBox()).toMatchObject({ width: 170, height: 38 })
-    expect(await logo.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(170)
+    // 원래 비율(850:200)대로 크게 보인다: 깨지지도, 늘어나지도 않았다. 좁은 화면에서도 넘치지 않는다
+    expect(await logo.boundingBox()).toMatchObject({ width: 272, height: 64 })
+    expect(await logo.evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth)).toBe(850)
+    for (const [width, shown] of [[390, 272], [320, 240]]) {
+      await page.setViewportSize({ width, height: 844 })
+      const box = await logo.boundingBox()
+      expect(box?.width).toBeCloseTo(shown, 0)
+      expect(box!.width / box!.height).toBeCloseTo(4.25, 1)
+      expect(await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBe(0)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
     // 계정·비밀번호를 보여 주는 빠른 로그인은 없다: 입력 칸은 비어 있고 단추는 로그인 하나뿐이다
     await expect(page.getByLabel('아이디')).toHaveValue('')
     await expect(page.getByLabel('비밀번호')).toHaveValue('')
@@ -560,11 +568,11 @@ test.describe('관리자 — 첫 화면', () => {
     const brand = page.getByRole('banner').getByTestId('company-brand')
     const logo = brand.getByRole('img', { name: '원터치', exact: true })
     await expect(brand).toHaveText('')
-    expect(await logo.boundingBox()).toMatchObject({ width: 170, height: 38 })
+    expect(await logo.boundingBox()).toMatchObject({ width: 161.5, height: 38 })
     // 휴대폰 폭에서도 로고가 그대로이고 화면이 옆으로 넘치지 않는다
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByRole('button', { name: '메뉴 열기' })).toBeVisible()
-    expect(await logo.boundingBox()).toMatchObject({ width: 170, height: 38 })
+    expect(await logo.boundingBox()).toMatchObject({ width: 161.5, height: 38 })
     expect(await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBe(0)
     await page.setViewportSize({ width: 1440, height: 900 })
     const board = page.getByLabel('지금 처리할 것', { exact: true })
