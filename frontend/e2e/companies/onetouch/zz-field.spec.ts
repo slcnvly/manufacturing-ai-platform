@@ -54,6 +54,14 @@ async function checkScreen(page: Page, shot: string): Promise<void> {
   await expect(page.getByTestId('company-logo')).toBeVisible()
   await expectNoSyntheticWords(page)
   await page.screenshot({ path: join(OUT, `${shot}.png`) })
+  // 세로 태블릿과 휴대폰 폭에서도 옆으로 넘치거나 단추의 글자가 잘리지 않는다
+  for (const width of [820, 390]) {
+    await page.setViewportSize({ width, height: 1000 })
+    expect(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true)
+    const cut = await page.locator('.pop button:visible').evaluateAll((items) => items.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent))
+    expect(cut).toEqual([])
+  }
+  await page.setViewportSize({ width: 1280, height: 800 })
 }
 
 // 라인 상태 응답 흉내: 이 작업지시를 하고 있는 라인 하나
