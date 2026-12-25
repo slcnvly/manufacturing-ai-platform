@@ -6,8 +6,7 @@ import dayjs from 'dayjs'
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { AutodeskCompare, AutodeskRow, AutodeskStatus, AutodeskSummary, AutodeskSummaryRow } from '../api/types'
-
-const KEY = ['qte', 'autodesk'] as const
+import { AUTODESK_KEY as KEY, RUN_STATUS, minutes, percent, runReason } from './autodeskLabels'
 
 const MATCH: Record<string, { text: string; color: string }> = {
   agree: { text: '같음', color: 'green' },
@@ -15,29 +14,6 @@ const MATCH: Record<string, { text: string; color: string }> = {
   current_only: { text: '지금 방식만 찾음', color: 'orange' },
   autodesk_only: { text: 'Autodesk만 찾음', color: 'blue' },
   none: { text: '둘 다 없음', color: 'default' },
-}
-const RUN_STATUS: Record<string, { text: string; color: string }> = {
-  queued: { text: '기다리는 중', color: 'default' },
-  running: { text: '읽는 중', color: 'processing' },
-  ok: { text: '읽음', color: 'green' },
-  error: { text: '실패', color: 'red' },
-  skipped: { text: '읽지 않음', color: 'orange' },
-}
-const REASON: Record<string, string> = {
-  quota: '이번 달에 쓸 수 있는 무료 처리 시간을 다 썼습니다',
-  auth: '키가 맞지 않습니다',
-  rate_limited: 'Autodesk가 요청이 많다며 거절했습니다',
-  timeout: '정해진 시간 안에 끝나지 않았습니다',
-  stale: '처리 도중에 멈췄습니다',
-  connect: 'Autodesk 서버에 닿지 않았습니다',
-}
-
-function minutes(seconds: string): string {
-  return `${Math.round(Number(seconds) / 60)}분`
-}
-
-function percent(part: number, whole: number): string {
-  return whole === 0 ? '-' : `${part} / ${whole} (${Math.round((part / whole) * 100)}%)`
 }
 
 function Summary() {
@@ -141,7 +117,7 @@ export function AutodeskCompareTab({ fileId, canWrite, preview }: { fileId: numb
           {run && (
             <Flex gap={8} wrap align="center" style={{ marginBottom: 8 }}>
               <Tag color={RUN_STATUS[run.status].color}>{RUN_STATUS[run.status].text}</Tag>
-              {run.reason && <span>{REASON[run.reason] ?? `읽지 못했습니다(${run.reason})`}</span>}
+              {run.reason && <span>{runReason(run.reason)}</span>}
               {run.finished_at && <Typography.Text type="secondary">{dayjs(run.finished_at).format('YYYY-MM-DD HH:mm')}</Typography.Text>}
               {(run.status === 'ok' || run.status === 'error') && (
                 <Typography.Text type={run.uploads_deleted ? 'secondary' : 'danger'}>

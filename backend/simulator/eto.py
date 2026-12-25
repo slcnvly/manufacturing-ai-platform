@@ -85,27 +85,80 @@ class Scenario:
 
 LATE_FIRST_DAYS = 2
 LATE_STEP_DAYS = 3
+# "납기 지남"으로 고르지 않은 진행 중 수주의 납기는 적어도 기준일에서 이만큼 뒤로 둔다.
+# 전날 밤에 넣은 자료를 다음 날이나 그다음 날 보여 줘도 납기 지난 건이 늘지 않게 한다.
+OPEN_DUE_MARGIN_DAYS = 3
 
 
-def _pull_due_dates(orders: "list[GenOrder]", anchor: date, count: int) -> None:
-    """진행 중인(시작했고 아직 출하 전인) 수주 가운데 납기가 이른 count건을 "납기 지남"으로 만든다.
+def _pull_due_dates(
+    orders: "list[GenOrder]", anchor: date, count: int, final_process: str | None
+) -> None:
+    """진행 중인(시작했고 아직 출하 전인) 수주 가운데 count건만 "납기 지남"으로 만든다.
 
+    진행 중인 작업지시가 적은 수주, 그 안에서 납기가 이른 수주부터 고른다(수주 1건 = 작업지시 1건인
+    회사에서는 납기 순서 그대로다). 고르지 않은 진행 중 수주의 납기가 이미 지났거나 며칠 안이면
+    기준일 뒤로 미룬다.
     난수를 쓰지 않는다(다른 값의 난수 순서가 달라지지 않는다). 같은 수주의 작업지시는 납기가 같다.
     """
     if count <= 0:
         return
     open_nos: dict[str, date] = {}
+    open_works: dict[str, int] = {}
+    partly_open: set[str] = set()
     for order in orders:
-        started = bool(order.processes)
-        if started and order.shipped_at is None and order.due_date is not None:
+        # 화면이 끝난 건으로 보는 것(app.trace.order_finished)은 진행 중이 아니다
+        if order.shipped_at is not None or any(
+            p.process_code == final_process and p.ended_at for p in order.processes
+        ):
+            continue
+        partly_open.add(order.order_no)
+        if order.processes:
             open_nos.setdefault(order.order_no, order.due_date)
+            open_works[order.order_no] = open_works.get(order.order_no, 0) + 1
     shipped_nos = {o.order_no for o in orders if o.shipped_at is not None}
-    picked = sorted((due, no) for no, due in open_nos.items() if no not in shipped_nos)[:count]
-    for index, (_, order_no) in enumerate(picked):
-        due = anchor - timedelta(days=LATE_FIRST_DAYS + LATE_STEP_DAYS * index)
-        for order in orders:
-            if order.order_no == order_no:
-                order.due_date = due
+    picked = sorted(
+        (open_works[no], due, no) for no, due in open_nos.items() if no not in shipped_nos
+    )[:count]
+    dues = {
+        order_no: anchor - timedelta(days=LATE_FIRST_DAYS + LATE_STEP_DAYS * index)
+        for index, (_, _, order_no) in enumerate(picked)
+    }
+    earliest = anchor + timedelta(days=OPEN_DUE_MARGIN_DAYS)
+    pushed = sorted(
+        {o.order_no for o in orders if o.order_no in partly_open and o.due_date < earliest}
+        - set(dues)
+    )
+    for index, order_no in enumerate(pushed):
+        dues[order_no] = earliest + timedelta(days=index % LATE_STEP_DAYS)
+    for order in orders:
+        order.due_date = dues.get(order.order_no, order.due_date)
+
+
+# 나눠 내는 출하의 남은 몫 가운데 예정일이 지난 것을 다시 잡을 때, 하루에 몇 건씩 두는가
+PENDING_PER_DAY = 3
+
+
+def _plan_pending_shipments(orders: "list[GenOrder]", anchor: date, count: int) -> None:
+    """남은 몫(둘째 이후 LOT)의 출하 예정이 지난 것은 count건만 둔다.
+
+    나머지는 오늘부터 차례로 잡는다.
+
+    첫 몫이 이미 나간 건이라 "납기 지남"에는 세지 않지만, 첫 화면의 "오늘 나갈 것"에 지난 예정으로
+    쌓인다. 납기는 바꾸지 않고 그 출하의 예정일만 정한다.
+    """
+    if count <= 0:
+        return
+    late = [
+        (order.due_date, more.shipment_no, more)
+        for order in orders
+        for more in order.more_shipments
+        if more.shipped_at is None and order.shipped_at is not None and order.due_date < anchor
+    ]
+    for index, (_, _, more) in enumerate(sorted(late, key=lambda row: row[:2])):
+        if index < count:
+            more.planned_on = anchor - timedelta(days=index + 1)
+        else:
+            more.planned_on = anchor + timedelta(days=(index - count) // PENDING_PER_DAY)
 
 
 @dataclass
@@ -159,6 +212,8 @@ class GenShipment:
     product_lot_no: str
     shipped_at: datetime | None
     quantity: Decimal | None
+    # 출하 예정일. 비어 있으면 그 작업지시의 납기
+    planned_on: date | None = None
 
 
 @dataclass
@@ -244,6 +299,15 @@ def generate_plans(scenario: Scenario, *, anchor: date, seed: int = SEED) -> lis
     return plans
 
 
+CUTOFF_TIME = time(9)  # UTC(업무 시간대로는 저녁 6시)
+
+
+def last_cutoff(now: datetime) -> datetime:
+    """이미 지난 가장 가까운 CUTOFF_TIME. 낮에 넣어도 앞날의 시각이 적힌 실적이 생기지 않게 한다."""
+    cutoff = datetime.combine(now.astimezone(UTC).date(), CUTOFF_TIME, tzinfo=UTC)
+    return cutoff if cutoff <= now else cutoff - timedelta(days=1)
+
+
 def _span(rng: random.Random, days: Decimal, low: float, high: float) -> timedelta:
     return timedelta(minutes=int(float(days) * 24 * 60 * rng.uniform(low, high)))
 
@@ -256,10 +320,16 @@ def generate(
     anchor: date,
     seed: int = SEED,
     count: int = DEFAULT_COUNT,
+    until: datetime | None = None,
+    final_process: str | None = None,
 ) -> EtoData:
-    """같은 (scenario, anchor, seed, count)이면 같은 결과."""
+    """같은 (scenario, anchor, seed, count, until)이면 같은 결과.
+
+    until까지 일어난 일만 만든다. 주지 않으면 기준일의 CUTOFF_TIME까지다.
+    final_process는 회사 프로필의 마지막 공정이다(이것이 끝난 건은 "납기 지남"으로 고르지 않는다).
+    """
     rng = random.Random(seed)  # noqa: S311 (가상 데이터, 보안 용도 아님)
-    now = datetime.combine(anchor, time(9), tzinfo=UTC)
+    now = until or datetime.combine(anchor, CUTOFF_TIME, tzinfo=UTC)
     year = anchor.strftime("%y")
     partners = (
         [(f"{KEY_PREFIX}C-{n:02d}", name, "고객사") for n, name in enumerate(CUSTOMER_NAMES, 1)]
@@ -428,7 +498,8 @@ def generate(
             order.work_order_confirmed_at = None  # 작업지시 확정 시각 누락
         if number % 31 == 9:
             order.order_confirmed_at = None  # 수주 확정 시각 누락
-    _pull_due_dates(orders, anchor, scenario.late_open_orders)
+    _pull_due_dates(orders, anchor, scenario.late_open_orders, final_process)
+    _plan_pending_shipments(orders, anchor, scenario.late_open_orders)
     return EtoData(
         partners=partners,
         lots=lots,
@@ -603,7 +674,7 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                         product_lot_no=more.product_lot_no,
                         production_order_id=row_order.id,
                         quantity=more.quantity,
-                        planned_ship_date=order.due_date,
+                        planned_ship_date=more.planned_on or order.due_date,
                         shipped_at=more.shipped_at,
                     )
                 )
@@ -676,7 +747,7 @@ def clear_generated(db: Session) -> dict[str, int]:
 
 
 def main() -> int:
-    from app.company import profile_for
+    from app.company import final_process_code, profile_for
     from app.config import get_settings
     from app.data_environment import DataEnvironmentMismatch, check_or_claim
     from app.db import get_engine
@@ -711,6 +782,7 @@ def main() -> int:
         claim_types=tuple(profile.claim_types),
         anchor=business_today(),
         count=args.count,
+        final_process=final_process_code(profile),
     )
     with Session(engine) as db, db.begin():
         if args.replace:

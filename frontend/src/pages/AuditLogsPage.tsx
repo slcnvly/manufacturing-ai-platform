@@ -4,6 +4,7 @@ import { Alert, DatePicker, Descriptions, Select, Space, Table, Typography } fro
 import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type { AuditLog, AuditLogPage, UserRow } from '../api/types'
 import { PageTitle } from '../components/PageTitle'
@@ -55,7 +56,7 @@ export function AuditLogsPage() {
     {
       title: '사용자',
       dataIndex: 'actor_login_id',
-      render: (value: string | null) => value ?? <Typography.Text type="secondary">(없음)</Typography.Text>,
+      render: (value: string | null) => (value ? accountName(value) : <Typography.Text type="secondary">(없음)</Typography.Text>),
     },
     { title: '동작', dataIndex: 'action', render: (value: string) => auditActionLabel(value) },
     {
@@ -77,7 +78,7 @@ export function AuditLogsPage() {
           style={{ width: 200 }}
           value={filters.actorUserId}
           onChange={(actorUserId?: number) => updateFilters({ actorUserId })}
-          options={(users.data ?? []).map((u) => ({ value: u.id, label: `${u.display_name} (${u.login_id})` }))}
+          options={(users.data ?? []).map((u) => ({ value: u.id, label: `${u.display_name} (${accountName(u.login_id)})` }))}
           showSearch={{ optionFilterProp: 'label' }}
         />
         <Select

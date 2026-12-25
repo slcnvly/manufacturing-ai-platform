@@ -86,7 +86,18 @@ def test_prc01_orders_summary_counts_due_and_stage(
     make_order(test_engine, "VSO-T-0002", due_date=today + timedelta(days=2))
     make_order(test_engine, "VSO-T-0003", due_date=today + timedelta(days=200))
     done = make_order(test_engine, "VSO-T-0004", due_date=today - timedelta(days=50))
+    # 마지막 공정의 시각을 적지 않고 나간 건: 첫 화면처럼 끝난 건이다("납기 지남"으로 세지 않는다)
+    gone = make_order(test_engine, "VSO-T-0005", due_date=today - timedelta(days=60))
     with Session(test_engine) as db, db.begin():
+        db.add(ProcessResult(production_order_id=gone, process_code="001", started_at=NOW))
+        db.add(
+            Shipment(
+                shipment_no="SH-T-5",
+                product_lot_no="PL-T-5",
+                production_order_id=gone,
+                shipped_at=NOW,
+            )
+        )
         db.add(ProcessResult(production_order_id=late, process_code="001", started_at=NOW))
         db.add(
             ProcessResult(
@@ -102,8 +113,14 @@ def test_prc01_orders_summary_counts_due_and_stage(
             "due_soon": 1,
             "not_started": 2,
             "in_progress": 1,
-            "completed": 1,
+            "completed": 2,
         }
+        home = {s["key"]: s for s in client.get("/flow/home").json()["sections"]}
+        assert home["overdue"]["total"] == 1 and home["overdue"]["note"]
+        status = client.get("/dsh/production").json()
+        assert (status["overdue_open_count"], status["completed_count"]) == (1, 2)
+        shipped = client.get("/prc/orders", params={"q": "0005"}).json()["items"]
+        assert [row["state"] for row in shipped] == ["completed"]
         tones = {tile["key"]: tile["tone"] for tile in body["tiles"]}
         assert tones["overdue"] == "danger" and tones["due_soon"] == "warn"
         assert [tile["label"] for tile in body["tiles"]][1] == f"납기 {body['soon_days']}일 이내"

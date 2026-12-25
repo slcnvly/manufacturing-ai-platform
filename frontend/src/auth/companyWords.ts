@@ -94,8 +94,17 @@ export function shipmentLineColumns(): [string, string][] {
 }
 
 // 목록의 행을 구분하는 키. 수주 1건에 만드는 일이 여러 건일 수 있어 작업지시번호를 붙인다.
+// 작업지시번호를 아직 받지 않은 줄이 한 수주에 여럿일 수 있어, 번호가 없으면 줄마다 다른 순번을 붙인다.
+const unnumbered = new WeakMap<object, number>()
+let unnumberedCount = 0
 export function orderRowKey(row: { order_no: string; work_order_no?: string | null }): string {
-  return `${row.order_no}|${row.work_order_no ?? ''}`
+  if (row.work_order_no) return `${row.order_no}|${row.work_order_no}`
+  let at = unnumbered.get(row)
+  if (at === undefined) {
+    at = ++unnumberedCount
+    unnumbered.set(row, at)
+  }
+  return `${row.order_no}|#${at}`
 }
 
 // 이 회사가 쓰는 양식 가져오기(HUB-01 탭)

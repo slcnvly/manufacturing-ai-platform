@@ -14,14 +14,14 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.estimate import kit_for, money_text, shown_missing
+from app.estimate import kit_for, money_text, open_estimated_count, shown_missing
 from app.flow_api import _made
 from app.models import (
     Customer,
@@ -40,7 +40,7 @@ from app.models import (
     SiteQuote,
 )
 from app.permissions import can_view_prices, has_action, has_permission, require_permission
-from app.trace import local_date
+from app.trace import local_date, order_finished
 
 router = APIRouter(prefix="/flow", tags=["flow"])
 
@@ -49,14 +49,17 @@ Db = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 ROWS = 8
+# 공정실적관리의 "납기 지남"은 작업지시마다 세고, 여기서는 수주번호(현장)마다 한 건으로 센다
+OVERDUE_NOTE = "한 번호에 작업지시가 여럿이어도 한 건으로 셉니다. 작업지시가 없는 수주도 셉니다."
 BOARD_LIMIT = 300
 # 역할 → 첫 화면에 보이는 묶음(순서대로). 권한이 없는 묶음은 그래도 빠진다.
 HOME: dict[str, tuple[str, ...]] = {
-    "estimator": ("estimate_open", "new_sources", "estimate_done"),
+    "estimator": ("members_open", "estimate_open", "new_sources", "estimate_done"),
     "production": ("work_todo", "overdue", "due_soon", "in_progress"),
     "logistics": ("arriving_today", "received_today", "ship_today"),
     "viewer": ("overdue", "due_soon", "in_progress", "ship_today"),
     "admin": (
+        "members_open",
         "estimate_open",
         "work_todo",
         "overdue",
@@ -101,6 +104,8 @@ class HomeSection(BaseModel):
     # 묶음 전체를 여는 단추(예: 입고 등록)
     button_label: str = ""
     button_link: str = ""
+    # 무엇을 센 것인지(다른 화면의 숫자와 단위가 다를 때만)
+    note: str = ""
 
 
 class HomeOut(BaseModel):
@@ -126,41 +131,20 @@ def _q(text: str) -> str:
 def _open_orders(db: Session, settings: Settings) -> list[tuple[ProductionOrder, str, bool]]:
     """끝나지 않은 제작 건 → (건, 거래처 이름, 시작했는가).
 
-    끝남 = 마지막 공정을 마쳤거나, 출하가 있고 모두 나간 것.
+    끝남의 뜻은 공정실적관리 목록과 같다(app.trace.order_finished).
     """
     final = final_process_code(profile_for(settings))
+    started = or_(
+        exists().where(ProcessResult.production_order_id == ProductionOrder.id),
+        exists().where(Shipment.production_order_id == ProductionOrder.id),
+    )
     rows = db.execute(
-        select(ProductionOrder, Customer.customer_name)
+        select(ProductionOrder, Customer.customer_name, started)
         .join(Customer, Customer.id == ProductionOrder.customer_id)
-        .where(ProductionOrder.data_source == settings.data_kind)
+        .where(ProductionOrder.data_source == settings.data_kind, ~order_finished(final))
         .order_by(ProductionOrder.due_date.asc().nulls_last(), ProductionOrder.id.desc())
     ).all()
-    ids = [order.id for order, _ in rows]
-    if not ids:
-        return []
-    started: set[int] = set()
-    finished: set[int] = set()
-    for order_id, code, ended in db.execute(
-        select(
-            ProcessResult.production_order_id, ProcessResult.process_code, ProcessResult.ended_at
-        ).where(ProcessResult.production_order_id.in_(ids))
-    ):
-        started.add(order_id)
-        if code == final and ended is not None:
-            finished.add(order_id)
-    shipped: dict[int, list[bool]] = {}
-    for order_id, at in db.execute(
-        select(Shipment.production_order_id, Shipment.shipped_at).where(
-            Shipment.production_order_id.in_(ids)
-        )
-    ):
-        shipped.setdefault(order_id, []).append(at is not None)
-    out = []
-    for order, name in rows:
-        done = order.id in finished or (order.id in shipped and all(shipped[order.id]))
-        if not done:
-            out.append((order, name, order.id in started or order.id in shipped))
-    return out
+    return [(order, name, bool(begun)) for order, name, begun in rows]
 
 
 class WaitingOrder(BaseModel):
@@ -316,9 +300,25 @@ def _estimate_sections(
         return {}
     out: dict[str, HomeSection] = {}
     kind = settings.data_kind
+    if "members_open" in wanted and kit.site_source:
+        # 현장 단위 회사는 부재 목록 확정이 먼저다(처리할 것 표의 그 단계와 같은 건)
+        rows = [
+            HomeRow(
+                key=item.key,
+                label=f"{item.no} · {item.title}",
+                detail=item.customer_name,
+                link=item.link,
+                action=NEXT["members"],
+            )
+            for item in _sites_board(db, settings).items
+            if item.state == "members"
+        ]
+        out["members_open"] = _section(
+            "members_open", "먼저 확정할 부재 목록", "확정할 부재 목록이 없습니다.", rows
+        )
     if "estimate_open" in wanted:
-        drafts = db.scalars(
-            select(Estimate)
+        drafts = db.execute(
+            select(Estimate, open_estimated_count())
             .where(Estimate.status == "draft", Estimate.data_source == kind)
             .order_by(Estimate.updated_at.desc(), Estimate.id.desc())
             .limit(100)
@@ -327,11 +327,11 @@ def _estimate_sections(
             HomeRow(
                 key=str(e.id),
                 label=f"{e.estimate_no} (판 {e.revision}) · {e.title}",
-                detail=f"없음 {shown_missing(kit, e)} · 추정 {e.estimated_count}",
+                detail=f"없음 {shown_missing(kit.confirm_requires, e)} · 추정 {open_count}",
                 link=f"/qte-03?estimate={e.id}",
                 action="확인하기",
             )
-            for e in drafts
+            for e, open_count in drafts
         ]
         out["estimate_open"] = _section(
             "estimate_open", "확인 필요한 견적", "작성 중인 견적이 없습니다.", rows
@@ -353,7 +353,8 @@ def _estimate_sections(
             )
             for source_type in kit.source_types
             for option in kit.sources(db, settings, source_type)
-            if (source_type, option.source_id) not in used
+            # 먼저 끝낼 일이 있는 자료(부재 목록 확정 전)는 그 할 일 묶음에 있다
+            if (source_type, option.source_id) not in used and option.first_step is None
         ]
         out["new_sources"] = _section(
             "new_sources",
@@ -399,17 +400,27 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
             .order_by(Estimate.confirmed_at.desc(), Estimate.id.desc())
             .limit(100)
         )
-        rows = [
-            HomeRow(
-                key=str(e.id),
-                label=f"{e.estimate_no} (판 {e.revision}) · {e.title}",
-                detail=e.customer_name or "",
-                link=f"/prc-01?todo={e.id}",
-                action="작업지시 만들기",
+        rows = []
+        for e in finals:
+            if _made(db, kit, e):
+                continue
+            # 먼저 끝낼 일이 있으면 막힐 단추 대신 그 화면으로 보낸다(그 일을 할 수 있는 역할만)
+            before = kit.first_step(db, e) if kit.first_step else None
+            go = before is not None and has_permission(role, "QTE", "write")
+            names = [e.customer_name, before.message if before is not None else None]
+            rows.append(
+                HomeRow(
+                    key=str(e.id),
+                    label=f"{e.estimate_no} (판 {e.revision}) · {e.title}",
+                    detail=" · ".join(name for name in names if name),
+                    link=before.link if before and go else f"/prc-01?todo={e.id}",
+                    action=before.action
+                    if before and go
+                    else "보기"
+                    if before
+                    else "작업지시 만들기",
+                )
             )
-            for e in finals
-            if not _made(db, kit, e)
-        ]
         made["work_todo"] = _section(
             "work_todo", "만들 작업지시", "작업지시를 만들 견적이 없습니다.", rows
         )
@@ -425,6 +436,7 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
                 "납기가 지난 건이 없습니다.",
                 groups["overdue"],
                 tone="danger",
+                note=OVERDUE_NOTE,
             )
         if "due_soon" in wanted:
             made["due_soon"] = _section(
@@ -789,6 +801,11 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
             done = all(o.id in shipped and all(shipped[o.id]) for o in orders)
             state = "done" if done else "produce"
             target = f"/prc-01?q={_q(site.site_no)}"
+        elif estimate_id is not None and any(
+            m.id in estimates and m.status != "confirmed" for m in own
+        ):
+            # 견적을 먼저 확정했어도 그 부재 목록을 확정하기 전에는 작업지시를 만들 수 없다
+            state, target = "members", f"/qte-02?site={site.id}"
         elif estimate_id is not None or site.id in quoted:
             state, target = "work", "/prc-01"
         elif any(m.status == "confirmed" for m in own):

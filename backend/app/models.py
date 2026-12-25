@@ -969,6 +969,9 @@ class CadAutodeskRun(Base):
     reason: Mapped[str | None] = mapped_column(String(64))
     # {항목: {"value_text", "value_number"}}. 성공했을 때만 있다
     features: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # 부재 줄을 뽑는 회사만: 지금 방식(cad_extractions.member_lines)과 같은 모양, 같은 규칙
+    member_lines: Mapped[list[Any] | None] = mapped_column(JSONB)
+    member_rule_version: Mapped[str | None] = mapped_column(String(20))
     # Autodesk 처리 시간(초, 무료 한도를 쓰는 단위). 도는 동안과 시간을 모를 때는 상한값
     processing_seconds: Mapped[Decimal | None] = mapped_column(Numeric)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
@@ -2434,6 +2437,10 @@ class Site(Base):
     customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
     name: Mapped[str] = mapped_column(String(200))
     first_seen_on: Mapped[date] = mapped_column(Date)
+    # 도면에 길이나 수량이 적혀 있지 않다고 사람이 표시한 현장(인식 방식 비교에서 따로 묶는다)
+    drawing_lacks_values: Mapped[bool] = mapped_column(
+        Boolean, server_default="false", default=False
+    )
     data_source: Mapped[str] = mapped_column(String(16))
     created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
