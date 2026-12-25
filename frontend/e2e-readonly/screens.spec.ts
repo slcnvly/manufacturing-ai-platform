@@ -46,7 +46,11 @@ for (const feature of features) {
     await page.goto(feature.path)
     const content = page.locator('.ant-layout-content, main').first()
     await expect(content).toBeVisible()
-    await expect(page.getByText(environment.company_name).first()).toBeVisible()
+    // 로고 그림 안에 회사 이름이 든 회사는 글자 없이 로고만 보인다. 그때는 로고의 대체 글이 회사 이름이다.
+    const company = page
+      .getByText(environment.company_name)
+      .or(page.getByRole('img', { name: environment.company_name, exact: true }))
+    await expect(company.first()).toBeVisible()
     // 처음 조회가 끝날 때까지 기다린다(주기적으로 다시 조회하는 화면이 있어 잠깐만 기다린다)
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined)
     await expect(page.locator('.ant-spin-spinning:visible')).toHaveCount(0, { timeout: 30_000 })
