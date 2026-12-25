@@ -16,8 +16,9 @@ export function jobSub(job: JobDetail): string {
     .join(' · ')
 }
 
+// 부르는 쪽이 앞에 "지시"나 "절단 길이"를 붙인다
 export function lengthText(job: JobDetail): string {
-  return job.line ? numberText(job.line.length_mm, 'mm') : '지시 길이 없음'
+  return job.line ? numberText(job.line.length_mm, 'mm') : '없음'
 }
 
 // 양품 × 길이(mm) → m와, 확정된 단위중량이 있을 때만 kg. 계산은 정수(백만분의 일)로 하고 넘치는 자리는 버린다

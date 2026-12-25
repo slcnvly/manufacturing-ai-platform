@@ -98,7 +98,7 @@ export function WorkPage({ job, setup }: JobPageProps) {
         </Card>
         <div className="pop-body" style={{ gridTemplateColumns: '1fr 1.03fr' }}>
           <Card title="초품 길이 확인" testId="first-article">
-            <div className="pop-big">지시 {lengthText(job)}</div>
+            <div className="pop-big">지시 길이 {lengthText(job)}</div>
             <div className="pop-muted">{limits ? `허용공차 ${limits}` : '등록된 허용공차 없음 · 승인 도면에서 확인하세요'}</div>
             <div className={measured ? 'pop-big' : 'pop-warn pop-big'}>{measured ? `실측 ${numberText(measured.value, measured.unit)}` : '실측값 입력 대기'}</div>
             <BigButton wide className="pop-end" disabled={!setup.can_write || closed} onClick={() => setOpen('measure')}>
@@ -122,7 +122,7 @@ export function WorkPage({ job, setup }: JobPageProps) {
             ) : (
               <div className="pop-muted">설비 값이 없습니다. 센 수량을 입력하세요.</div>
             )}
-            <div className="pop-list pop-end">
+            <div className="pop-foot pop-end" style={{ gridTemplateColumns: counted ? '1fr 1fr' : '1fr' }}>
               {counted && (
                 <BigButton wide kind="plain" disabled={!setup.can_write || closed || equipment.loading} onClick={() => void fromEquipment()}>
                   설비 값 확인하고 입력
@@ -142,7 +142,7 @@ export function WorkPage({ job, setup }: JobPageProps) {
       </div>
       {open === 'pause' && <PauseDialog job={job} setup={setup} onClose={close} />}
       {open === 'issue' && <IssueDialog job={job} title="불량 · 이상 기록" onClose={close} />}
-      {open === 'measure' && <MeasureDialog job={job} title="초품 측정값 입력" item={FIRST_ITEM} unit="mm" hint={`지시 ${lengthText(job)}`} onClose={close} />}
+      {open === 'measure' && <MeasureDialog job={job} title="초품 측정값 입력" item={FIRST_ITEM} unit="mm" hint={`지시 길이 ${lengthText(job)}`} onClose={close} />}
       {open === 'quantity' && <QuantityDialog job={job} equipment={taken} unit={UNIT} onClose={close} />}
     </FieldScreen>
   )
