@@ -247,7 +247,7 @@
    `python -m app.cli import-status-bits --file <바꾼 CSV>`
 3. `python -m app.cli ext-status probe health --yes-connect` — 로그인 없이 서버가 답하는지만 본다(요청 1번).
 4. `python -m app.cli ext-status probe status --yes-connect` — 로그인 → 현재 상태 1번 → 로그아웃. 라인 수와 필드가 맞는지 본다.
-5. 둘 다 맞으면 `EXT_STATUS_ENABLED`를 켜고 수집기를 띄운다. 처음에는 보관된 10일 치를 나눠 받는다.
+5. 둘 다 맞으면 `EXT_STATUS_ENABLED`를 켜고 수집기를 띄운다. 처음에는 1일 치만 받는다(`EXT_STATUS_FIRST_WINDOW_MINUTES=1440`, decisions-for-pm.md 27절).
 6. 인증 문제로 멈추면 원인을 고친 뒤 `python -m app.cli ext-status resume`으로 푼다(스스로 다시 시도하지 않는다).
 
 `--yes-connect` 없이는 두 확인 명령이 접속하지 않는다.
@@ -267,7 +267,7 @@
 | `EXT_STATUS_FIRST_WINDOW_MINUTES` | 커서가 없는 라인이 처음 받을 범위(분) |
 | `EXT_STATUS_RETRY_SECONDS` | 연결 실패 뒤 쉬는 시간(초) |
 | `EXT_STATUS_CATCHUP_ROUNDS` | 한 바퀴에서 밀린 자료를 이어 받는 횟수 |
-| `EXT_STATUS_RETENTION_DAYS` | 원본 스냅샷 보관 일수 |
+| `EXT_STATUS_RETENTION_DAYS` | 원본 스냅샷 보관 일수(기본 14). 배포에서는 이 값을 `prod.env`에 적어도 지우는 일(주기 실행)에 전해지지 않아 기본값 14가 쓰인다 |
 | `EXT_STATUS_STALE_AS_GAP` | 수집지연 스냅샷을 "수신 없음"으로 볼지 |
 | `EXT_STATUS_TIME_ZONE` | 상태 서버의 현지 시간대(시각에 시간대 표시가 없다) |
 
