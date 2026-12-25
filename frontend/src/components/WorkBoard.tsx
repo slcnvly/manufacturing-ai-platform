@@ -130,6 +130,8 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
       columns={columns}
       dataSource={rows}
       pagination={{ pageSize: 10, hideOnSinglePage: true }}
+      // 좁은 화면에서는 화면 전체가 아니라 이 표만 옆으로 밀린다
+      scroll={{ x: 760 }}
       onRow={(row) => ({ onClick: () => setOpen(row), style: { cursor: 'pointer' } })}
     />
   )
