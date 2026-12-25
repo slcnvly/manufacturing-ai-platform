@@ -43,7 +43,12 @@ fi
 db="$(find_container db)"
 [ -n "$db" ] || { echo "DB 컨테이너가 없습니다. 실행하지 않습니다." >&2; exit 2; }
 
-reset_py() { docker exec -e E2E_PASSWORD -e FLOW_LOGIN_ID "$backend" python -m simulator.demo_reset "$@" --company "$company"; }
+# 도면 처리기가 떠 있으면 도면은 처리기가 읽는다(한글 글꼴이 처리기에만 있다)
+CAD_WORKER_RUNNING=0
+if [ -n "$(find_container cad-worker)" ]; then CAD_WORKER_RUNNING=1; fi
+export CAD_WORKER_RUNNING
+
+reset_py() { docker exec -e E2E_PASSWORD -e FLOW_LOGIN_ID -e CAD_WORKER_RUNNING "$backend" python -m simulator.demo_reset "$@" --company "$company"; }
 
 reset_py preview
 echo

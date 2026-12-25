@@ -129,7 +129,12 @@ def process_queued_jobs(engine: Engine, settings: Any = None) -> None:
     """대기 중인 도면 처리 작업을 이 프로세스에서 바로 처리한다(worker가 먼저 집으면 그쪽이).
 
     settings를 주지 않으면 이 실행 환경의 설정을 쓴다.
+    도면 처리기가 떠 있다고 알려 주면(CAD_WORKER_RUNNING=1, scripts/demo_reset.sh) 처리기에 맡긴다:
+    글꼴이 처리기에만 있어 여기서 처리하면 미리보기의 한글이 네모로 그려진다.
     """
+    if os.environ.get("CAD_WORKER_RUNNING") == "1":
+        return
+
     from app.cad_processing import process_job
     from app.cad_worker import claim_next_job
     from app.config import get_settings
