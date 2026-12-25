@@ -208,7 +208,11 @@ const PAGE_STYLE = `
 .estimate-cell { white-space: nowrap; }
 .estimate-cell .ant-tag { padding-inline: 3px; font-size: 11px; line-height: 16px; }
 .estimate-cell .ant-input-number, .estimate-cell .ant-input-number input, .estimate-cell .ant-input { padding-inline: 0 !important; }
+/* 꼬리표가 값 아래 줄에 있어도 한 줄이 48픽셀을 넘지 않게 위아래를 좁힌다(부재 100줄을 훑어볼 수 있게) */
+.estimate-cell .ant-input-number input, .estimate-cell textarea.ant-input { height: 20px; min-height: 20px; line-height: 20px; padding-block: 0 !important; }
+.estimate-stacked .ant-tag { line-height: 13px; }
 .estimate-table .ant-table-cell { padding-inline: 4px !important; }
+.estimate-table .ant-table-tbody .ant-table-cell { padding-block: 3px !important; }
 .estimate-wrap { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 /* 오른쪽 칸: 합계는 위에 고정하고, 확인 목록부터는 칸 안에서 따로 내려 본다(옆에 나란히 놓일 때만) */
 @media (min-width: 1200px) {
@@ -371,11 +375,11 @@ function ValueCell({ cell, column, locked, busy, onSave, onFocus }: CellProps) {
   return (
     <Flex
       id={`estimate-cell-${cell.id}`}
-      className="estimate-cell"
+      className={stacked ? 'estimate-cell estimate-stacked' : 'estimate-cell'}
       vertical={stacked}
       align={stacked ? (numeric ? 'flex-end' : 'flex-start') : 'center'}
-      gap={stacked ? 2 : 4}
-      style={{ background: calm ? 'transparent' : STATE_STYLE[cell.state].background, padding: '2px 4px', borderRadius: 4, textAlign: numeric ? 'right' : 'left' }}
+      gap={stacked ? 0 : 4}
+      style={{ background: calm ? 'transparent' : STATE_STYLE[cell.state].background, padding: stacked ? '1px 4px' : '2px 4px', borderRadius: 4, textAlign: numeric ? 'right' : 'left' }}
       onClick={() => onFocus(cell)}
       data-state={cell.state}
       data-origin={cell.origin}
