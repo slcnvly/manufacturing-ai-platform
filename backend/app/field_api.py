@@ -1743,9 +1743,11 @@ def close_job(
         else None
     )
     if job.process_code == screens.lot_process and job.good_qty:
+        # 등록된 적재 위치가 하나도 없으면 고를 것이 없다: 위치 없이 마감한다
         if body.location_id is None:
-            raise _invalid(LOCATION_REQUIRED)
-        if db.get(Location, body.location_id) is None:
+            if db.scalar(select(Location.id).limit(1)) is not None:
+                raise _invalid(LOCATION_REQUIRED)
+        elif db.get(Location, body.location_id) is None:
             raise _invalid(UNKNOWN_LOCATION)
         if profile.lots_per_work_order != "many" and db.scalar(
             select(Shipment.id).where(Shipment.production_order_id == order.id).limit(1)
