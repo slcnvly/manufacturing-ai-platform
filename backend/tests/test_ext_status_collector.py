@@ -564,7 +564,7 @@ def test_password_never_appears_in_repr(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_settings_defaults_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-IOT: 설정 기본값(꺼짐, 5초, 5000건, 처음 1일, 보관 30일)과 받는 수 상한의 범위."""
+    """REQ-IOT: 설정 기본값(꺼짐, 5초, 5000건, 처음 1일, 보관 14일)과 받는 수 상한의 범위."""
     for name in (
         "EXT_STATUS_ENABLED",
         "EXT_STATUS_POLL_SECONDS",
@@ -583,7 +583,7 @@ def test_settings_defaults_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (settings.ext_status_poll_seconds, settings.ext_status_history_max) == (5, 5000)
     assert settings.ext_status_first_window_minutes == 1440
     assert (settings.ext_status_retry_seconds, settings.ext_status_catchup_rounds) == (30, 20)
-    assert settings.ext_status_retention_days == 30 and settings.ext_status_stale_as_gap is True
+    assert settings.ext_status_retention_days == 14 and settings.ext_status_stale_as_gap is True
     assert settings.ext_status_time_zone == "Asia/Seoul"
     monkeypatch.setenv("EXT_STATUS_HISTORY_MAX", "5001")
     with pytest.raises(ValueError, match="ext_status_history_max"):

@@ -1520,6 +1520,38 @@ class ExtStatusSnapshot(Base):
     data_source: Mapped[str] = mapped_column(String(16))
 
 
+class ExtStatusMinute(Base):
+    """설비 상태의 분 단위 요약: 라인 하나의 1분 = 행 하나. 계속 남긴다.
+
+    보관 기간이 지난 원본을 지우기 전에 만든다(app/iot/ext_status/retention.py).
+    first/last_snapshot_id = 요약에 들어간 스냅샷 번호의 범위.
+    state_counts = {받은 상태 글자: 스냅샷 수}(수집지연은 빼고 stale_count로 센다).
+    signals = {신호 이름: {min, max, sum, count}}(평균은 sum ÷ count. 반올림해 두지 않는다).
+    """
+
+    __tablename__ = "ext_status_minutes"
+    __table_args__ = (
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        UniqueConstraint("line_code", "minute_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    line_code: Mapped[str] = mapped_column(String(64))
+    minute_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    last_snapshot_id: Mapped[int] = mapped_column(BigInteger)
+    sample_count: Mapped[int] = mapped_column(Integer)
+    stale_count: Mapped[int] = mapped_column(Integer)
+    state_counts: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    produced_min: Mapped[int | None] = mapped_column(Integer)
+    produced_max: Mapped[int | None] = mapped_column(Integer)
+    signals: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # 그 1분의 마지막 작업지시 번호·코일 코드
+    job_no: Mapped[str | None] = mapped_column(String(64))
+    coil_code: Mapped[str | None] = mapped_column(String(64))
+    data_source: Mapped[str] = mapped_column(String(16))
+
+
 class ExtStatusCursor(Base):
     """라인마다 어디까지 받았는가와 수집기의 상태. 라인 하나에 행 하나.
 
