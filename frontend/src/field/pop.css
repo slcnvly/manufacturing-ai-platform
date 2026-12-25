@@ -24,27 +24,28 @@
   gap: 16px;
   min-height: 72px;
   padding: 8px 32px;
-  border-radius: 0 0 20px 20px;
-  background: var(--pop-main);
-  color: #fff;
+  /* 사무실 화면과 같은 밝은 띠: 로고를 원래 색·크기 그대로, 바탕 칸 없이 놓는다. 아래 선은 회사 색이다
+     (테두리가 아니라 그림자로 그려 로고가 반 픽셀 어긋나지 않게 한다) */
+  background: #fff;
+  box-shadow: 0 3px 0 var(--pop-main);
+  color: var(--pop-title);
 }
-.pop-header-name { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pop-logo { display: inline-flex; padding: 5px 10px; border-radius: 6px; background: #fff; }
-.pop-logo img { display: block; height: 30px; max-width: 170px; object-fit: contain; }
+.pop-header-name { flex: 1; min-width: 0; padding-left: 16px; border-left: 1px solid var(--pop-border); font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pop-header button {
   min-height: 56px;
   padding: 0 18px;
   border: 0;
   border-radius: 12px;
   background: transparent;
-  color: #fff;
+  color: inherit;
   font: inherit;
   cursor: pointer;
 }
-.pop-header button:hover { background: rgba(255, 255, 255, 0.12); }
+.pop-header button:hover { background: var(--pop-panel); }
 .pop-link::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 50%; background: currentColor; }
 .pop-link { min-width: 150px; }
-.pop-link.is-off { color: #ffd9a0; }
+.pop-link:not(.is-off)::before { background: #2e9e5b; }
+.pop-link.is-off { color: var(--pop-warn); }
 .pop-main { flex: 1; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1680px; margin: 0 auto; padding: 18px 32px 20px; box-sizing: border-box; }
 .pop-title-row { display: flex; align-items: flex-start; gap: 20px; }
 .pop-title-row > :first-child { flex: 1; min-width: 0; }
