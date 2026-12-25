@@ -339,6 +339,7 @@ scripts/dev.sh e2e -g "출하관리"    # 이름에 그 글자가 든 화면만
 - **테스트 전용 스택**(compose profile `e2e`: `db-e2e` + `backend-e2e` + `frontend-e2e`)을 실행할 때마다 새로 띄운다. DB(`app_<회사>_e2e`)는 메모리에만 있어 매번 비어 있고, 생성기(수주~클레임 80건, 도면·견적 흐름 6건, 품목·거래처)로 새로 채운다. 끝나면 스택을 내린다. 개발용 가상 DB에는 테스트 자료가 들어가지 않는다. Agent 평가(`scripts/dev.sh agent-eval`)도 같은 스택에서 돈다.
 - 회사는 지금 떠 있는 개발 환경의 회사를 따른다(가상 환경이어야 한다). 실패 원인을 볼 때는 `KEEP_TEST_STACK=1 scripts/dev.sh e2e …`로 스택을 남겨 둔다.
 - 테스트 계정 5개(`e2e_admin`, `e2e_est`, `e2e_prod`, `e2e_logi`, `e2e_view`)는 테스트용 DB에 CLI(`ensure-test-user`)로 만든다. 비밀번호는 실행마다 무작위로 만들어 환경변수로만 넘긴다(파일·로그에 남기지 않는다).
+- 시연 전에 자료를 그날 날짜 기준으로 다시 넣을 때: `scripts/demo_reset.sh <회사>`(개발 컴퓨터와 시연 서버에서 같다). 회사 이름을 한 번 더 입력받고, `~/backups/<회사>/`에 백업한 뒤 업무 자료를 비우고 다시 채운다. 로그인 계정·감사 기록·기준정보·설비 자료는 그대로 두고, 실제 자료 환경에서는 거부한다. 도중에 실패하면 그 백업으로 되돌린다.
 - 개발용 가상 DB를 처음 상태로 되돌릴 때: `scripts/dev.sh reset-synthetic <회사>`(백업 → 새로 만들기 → 생성기로 채우기. 사용자 계정도 사라지므로 끝난 뒤 `scripts/dev.sh admin`으로 관리자를 만든다).
 - Playwright 버전은 `frontend/package.json`의 `@playwright/test`와 `docker-compose.yml`의 `e2e` 이미지 태그가 같아야 한다(지금 1.65.1). 이미지는 약 3.7GB다.
 - CI에는 아직 넣지 않았다.

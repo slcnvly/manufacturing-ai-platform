@@ -45,11 +45,14 @@ def order_finished(final_process: str | None) -> Any:
     공정이 없는 회사(final_process가 빈 값)는 출하만 본다.
     """
     return or_(
-        exists().where(
+        # 바깥 조회가 공정 실적을 함께 읽어도 안쪽은 따로 찾는다(바깥의 제작 건에만 이어진다)
+        exists()
+        .where(
             ProcessResult.production_order_id == ProductionOrder.id,
             ProcessResult.process_code == (final_process or ""),
             ProcessResult.ended_at.is_not(None),
-        ),
+        )
+        .correlate(ProductionOrder),
         ProductionOrder.id.in_(select(completed_shipments().c.production_order_id)),
     )
 
