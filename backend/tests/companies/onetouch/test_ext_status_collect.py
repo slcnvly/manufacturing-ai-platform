@@ -33,15 +33,18 @@ from app.iot.ext_status.collector import (
     CollectorState,
     serve,
 )
-from simulator.onetouch.status_server import MISSING, StatusServer
+from simulator.onetouch.status_server import LINES as SIM_LINES
+from simulator.onetouch.status_server import MISSING, Account, StatusServer
 from tests.companies.onetouch.ext_status_sim import (
     DEVICE_ID,
     LINE_1,
     LINE_2,
     LINE_3,
     LINE_4,
+    LINE_EMPTY,
     LOGIN_ID,
     T0,
+    TIME_ZONE,
     Clock,
     CountingTransport,
     load_bits,
@@ -92,16 +95,16 @@ def test_five_second_snapshots_arrive_incrementally_without_gap_or_duplicate(
     source = new_source(server)
     state = CollectorState()
     first = run(test_engine, source, clock, state=state)
-    # 처음에는 첫 수집 범위(1분)만큼: 5초 간격 13개 × 라인 4개
+    # 처음에는 첫 수집 범위(1분)만큼: 5초 간격 13개 × 값이 오는 라인 4개(한 라인은 비어 있다)
     assert (first.outcome, first.snapshots, first.states, first.stale) == ("ok", 52, 52, 0)
-    assert [q.get("시작") for q in server.history_queries] == ["2026-12-20T08:59:00"] * 4
+    assert [q.get("시작") for q in server.history_queries] == ["2026-12-20T08:59:00"] * 5
     assert all("이후" not in q for q in server.history_queries)
     for step in (1, 2, 3):
         clock.at(step)
         again = run(test_engine, source, clock, state=state)
         assert (again.outcome, again.snapshots, again.states) == ("ok", 4, 4)
     # 그 뒤로는 마지막 스냅샷ID 다음부터만 묻는다
-    later = server.history_queries[4:]
+    later = [q for q in server.history_queries[5:] if q["라인"] != LINE_EMPTY]
     assert all("시작" not in q for q in later)
     assert later[-4]["이후"] == str(sid(server, LINE_1, 2))
     # 새 스냅샷이 없으면 아무것도 늘지 않는다
@@ -231,7 +234,7 @@ def test_login_elsewhere_keeps_returning_401_then_collector_halts(test_engine: E
     # 사람이 풀면(ext-status resume) 다시 돈다
     transport.steal_after_login = False
     with Session(test_engine) as db:
-        assert collector.resume(db) == 4
+        assert collector.resume(db) == len(LINES) + 1
         db.commit()
     result = run(test_engine, source, clock, state=state)
     assert result.outcome == "ok" and _ids(test_engine) == _span(server, LINE_1, -11, 1)
@@ -408,6 +411,60 @@ def test_unknown_line_is_skipped_and_other_lines_are_collected(test_engine: Engi
     assert skipped["last_error_code"] == "line_rejected" and skipped["last_snapshot_id"] is None
     assert skipped["halted"] is False and cursor(test_engine, LINE_1)["last_error_code"] is None
     assert count(test_engine, STATES) == 52
+
+
+def test_lines_without_collected_time_or_bit_names_do_not_stop_the_round(
+    test_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    """REQ-IOT, DSH-03 실패 경로: 수집시각이 null인 두 라인이 있어도 멈추지 않는다.
+
+    조관2호는 비트표에도 없다. 다른 라인의 비트표를 대신 쓰지 않는다.
+    C형강3호는 이력이 있던 라인이 지금 상태에서만 수집시각이 빈 경우다.
+    """
+    clock = Clock()
+    clock.at(70)
+    server = new_server(clock)
+    now_tick = server.tick_at(server.now())
+    while not server._collected(server.line(LINE_4), now_tick):
+        now_tick -= 1
+    server.mark(LINE_4, [now_tick], top={"수집시각": None, "스냅샷ID": None})
+    load_bits(test_engine)
+    source = new_source(server)
+    state = CollectorState()
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            result = run(test_engine, source, clock, state=state)
+            assert (result.outcome, result.line_errors) == ("ok", {})
+    for line_code in (LINE_EMPTY, LINE_4):
+        row = cursor(test_engine, line_code)
+        assert row["current_collected_at"] is None and row["current_checked_at"] is not None
+        assert row["current_stale"] is True and row["last_error_code"] is None
+        assert row["halted"] is False
+    assert cursor(test_engine, LINE_EMPTY)["line_name"] == "조관 2호기"
+    assert _ids(test_engine, LINE_EMPTY) == [] and _states(test_engine, "PUNCH-05") == []
+    # 다른 라인은 그대로 받는다
+    assert cursor(test_engine, LINE_1)["current_stale"] is False and _ids(test_engine)
+    bits = rows(test_engine, "SELECT DISTINCT line_code FROM equipment_status_bits")
+    assert LINE_EMPTY not in {r["line_code"] for r in bits}
+
+
+def test_line_without_bit_names_gets_values_but_no_alarms(test_engine: Engine) -> None:
+    """REQ-IOT 실패 경로: 비트표에 없는 라인에 값이 오기 시작하면 상태만 쌓고 알람은 없다."""
+    clock = Clock()
+    clock.at(190)
+    lines = tuple(dataclasses.replace(line, received=True) for line in SIM_LINES)
+    server = StatusServer(
+        clock=clock, accounts={LOGIN_ID: Account(TEST_SECRET)}, time_zone=TIME_ZONE, lines=lines
+    )
+    load_bits(test_engine)
+    settings = sim_settings(ext_status_first_window_minutes=20)
+    result = run(test_engine, new_source(server), clock, settings)
+    assert (result.outcome, result.line_errors) == ("ok", {})
+    states = {r["state"] for r in _states(test_engine, "PUNCH-05")}
+    # 이 구간에 알람 상태가 있었지만(라인 상태 글자) 비트의 뜻을 모르므로 알람 이력은 만들지 않는다
+    assert {"RUN", "ALARM"} <= states
+    alarmed = {r["line_code"] for r in rows(test_engine, f"SELECT line_code FROM {ALARMS}")}
+    assert alarmed and LINE_EMPTY not in alarmed
 
 
 def test_broken_envelope_is_unavailable_and_nothing_is_lost(test_engine: Engine) -> None:

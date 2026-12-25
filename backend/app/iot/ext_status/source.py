@@ -64,6 +64,23 @@ class Snapshot:
     line_name: str | None = None
 
 
+@dataclass(frozen=True)
+class CurrentLine:
+    """지금 상태 조회에서 라인 하나가 준 값. 화면의 상태 꼬리표에만 쓰고 이력으로 쌓지 않는다.
+
+    collected_at이 None = 원본이 이 라인의 값을 받은 적이 없다(수집 시각이 비어 있다). 오류가
+    아니다: 수집기는 이 라인을 "수신 없음"으로 적고 다른 라인을 계속 본다.
+    """
+
+    line_code: str
+    line_state: str
+    stale: bool
+    collected_at: datetime | None
+    # 원본의 줄 수(사람이 한 번 확인할 때만 보여 준다)
+    item_count: int = 0
+    line_name: str | None = None
+
+
 class StatusSource(Protocol):
     # True = 흉내 서버(가상 데이터 환경에서만 수집), False = 실제 서버(실제 데이터 환경에서만)
     is_simulated: bool
@@ -76,8 +93,8 @@ class StatusSource(Protocol):
         """로그인 없이 되는 확인."""
         ...
 
-    def current(self) -> list[Snapshot]:
-        """라인 전부의 지금 상태."""
+    def current(self) -> list[CurrentLine]:
+        """라인 전부의 지금 상태. 수집 시각이 빈 라인도 빼지 않고 준다."""
         ...
 
     def history(

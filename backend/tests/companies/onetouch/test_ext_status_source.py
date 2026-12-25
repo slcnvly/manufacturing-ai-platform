@@ -26,6 +26,7 @@ from app.companies.onetouch.ext_status import (
     LineStatusSource,
     parse_base_url,
     parse_json,
+    to_current,
     to_snapshot,
 )
 from app.config import Settings
@@ -65,6 +66,7 @@ from tests.companies.onetouch.ext_status_sim import (
     FAKE_PORT,
     LINE_1,
     LINE_2,
+    LINE_EMPTY,
     LOGIN_ID,
     T0,
     TIME_ZONE,
@@ -201,6 +203,30 @@ def test_sim_response_uses_guide_field_names_and_source_reads_them() -> None:
     assert set(DISPLAY_FIELDS) == {"file_name", "length_mm", "quantity", "speed"}
 
 
+def test_current_keeps_lines_without_collected_time() -> None:
+    """REQ-IOT 실패 경로: 수집시각이 null인 라인도 라인코드만 있으면 빠지지 않는다."""
+    server = new_server(Clock())
+    raw = _raw(server)
+    fresh = to_current(raw, TIME_ZONE)
+    assert fresh is not None and fresh.stale is False and fresh.collected_at == T0
+    # 수집지연이 거짓이라고 와도 시각이 없으면 지금 값으로 보지 않는다. 받은 상태 글자는 남긴다
+    for blank in (None, "", "모름"):
+        line = to_current({**raw, "수집시각": blank, "스냅샷ID": None}, TIME_ZONE)
+        assert line is not None and (line.collected_at, line.stale) == (None, True)
+        assert line.line_state == raw["라인상태코드"]
+    empty = to_current({"라인코드": LINE_EMPTY, "수집시각": None, "항목": None}, TIME_ZONE)
+    assert empty is not None and (empty.line_state, empty.item_count) == ("", 0)
+    assert to_current({**raw, "라인코드": None}, TIME_ZONE) is None
+    assert to_current("줄이 아님", TIME_ZONE) is None
+    # 이력에는 시각·번호가 없는 스냅샷을 넣지 않는다
+    assert to_snapshot({**raw, "수집시각": None}, TIME_ZONE) is None
+    source = new_source(server)
+    source.login()
+    found = {line.line_code: line for line in source.current()}
+    assert found[LINE_EMPTY].collected_at is None and found[LINE_EMPTY].stale is True
+    assert source.history(LINE_EMPTY, after=None, start=T0, limit=10) == []
+
+
 def test_snapshot_conversion_values_and_kst_to_utc() -> None:
     """REQ-IOT, PRC-02: 스냅샷 → Snapshot. 시각은 현지 시각 → UTC, 숫자는 Decimal(float 없음)."""
     clock = Clock()
@@ -208,7 +234,10 @@ def test_snapshot_conversion_values_and_kst_to_utc() -> None:
     server = new_server(clock)
     source = new_source(server)
     source.login()
-    snap = next(s for s in source.current() if s.line_code == LINE_1)
+    now = next(s for s in source.current() if s.line_code == LINE_1)
+    assert (now.line_state, now.stale, now.line_name) == ("RUN", False, "조관 1호기")
+    assert now.collected_at == clock.now and now.item_count == 1
+    [snap] = source.history(LINE_1, after=sid(server, LINE_1, 69), start=None, limit=10)
     assert snap.snapshot_id == sid(server, LINE_1, 70)
     assert snap.collected_at == clock.now and snap.collected_at.tzinfo is UTC
     assert (snap.line_state, snap.stale, snap.elapsed_seconds) == ("RUN", False, 0)

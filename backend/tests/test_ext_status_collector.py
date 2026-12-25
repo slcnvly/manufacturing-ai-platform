@@ -16,17 +16,20 @@ from app.config import Settings
 from app.iot.ext_status import collector
 from app.iot.ext_status.collector import (
     COLLECTOR_LOCK_KEY,
+    EMPTY_LINE_OVERLAP,
     EXIT_HALTED,
     EXIT_OK,
     EXIT_REFUSED,
     HALT_REASONS,
     TELEMETRY_NAMESPACE,
     CollectorState,
+    run_once,
     serve,
 )
 from app.iot.ext_status.source import (
     AuthExpired,
     AuthRejected,
+    CurrentLine,
     LineRejected,
     SourceConfigError,
     SourceUnavailable,
@@ -42,6 +45,7 @@ from tests.ext_status_helpers import (
     count,
     cursor,
     ext_settings,
+    profile,
     put,
     rows,
     run,
@@ -145,8 +149,39 @@ def test_first_window_only_once(test_engine: Engine) -> None:
     run(test_engine, settings)
     l1, l2 = FAKE.history_calls
     assert (l1["after"], l1["start"]) == (2, None)
-    # 아직 받은 것이 없는 라인은 다음 바퀴에도 첫 수집 범위로 묻는다
-    assert l2["after"] is None and l2["start"] == NOW - timedelta(minutes=60)
+    # 한 번 물어 비어 있던 라인은 첫 수집 범위 전체가 아니라 그때보다 조금 앞부터만 묻는다
+    asked_at = cursor(test_engine, "L2")["last_success_at"]
+    assert l2["after"] is None
+    assert NOW - timedelta(minutes=60) < l2["start"] <= asked_at - EMPTY_LINE_OVERLAP
+
+
+def test_empty_line_is_asked_again_from_last_try_and_starts_when_data_comes(
+    test_engine: Engine,
+) -> None:
+    """REQ-IOT: 값이 오지 않는 라인은 긴 기간을 되풀이해 묻지 않고, 값이 오기 시작하면 받는다."""
+    settings = ext_settings(ext_status_first_window_minutes=14400)
+    now = datetime.now(UTC)
+    first_window = now - timedelta(days=10)
+
+    def round_at(at: datetime) -> None:
+        run_once(test_engine, FAKE, settings, profile(), at, CollectorState())
+
+    round_at(now)
+    assert [c["start"] for c in FAKE.history_calls] == [first_window, first_window]
+    FAKE.history_calls.clear()
+    round_at(now)
+    assert all(c["start"] > now - timedelta(hours=2) for c in FAKE.history_calls)
+    # 오래 쉬었다 켜도 첫 수집 범위보다 더 과거는 묻지 않는다
+    with test_engine.begin() as connection:
+        connection.execute(
+            text("UPDATE ext_status_cursors SET last_success_at = now() - interval '40 days'")
+        )
+    FAKE.history_calls.clear()
+    round_at(now)
+    assert [c["start"] for c in FAKE.history_calls] == [first_window, first_window]
+    put(snap("L2", 7, at=now - timedelta(seconds=5)))
+    round_at(now)
+    assert cursor(test_engine, "L2")["last_snapshot_id"] == 7
 
 
 def test_auth_expired_once_relogins_once(test_engine: Engine) -> None:
@@ -254,7 +289,7 @@ def test_stale_snapshot_is_raw_only(test_engine: Engine) -> None:
     ]
     assert [r["seq"] for r in rows(test_engine, f"SELECT seq FROM {STATES}")] == [2]
 
-    put(snap("L2", 1, stale=True))
+    put(snap("L2", 1, stale=True, at=datetime.now(UTC)))
     run(test_engine, ext_settings(ext_status_stale_as_gap=False))
     assert count(test_engine, STATES) == 2
 
@@ -367,6 +402,35 @@ def test_current_state_is_kept_even_without_history(test_engine: Engine) -> None
     assert row["last_snapshot_id"] is None and row["last_success_at"] is not None
     assert cursor(test_engine, "L2")["current_checked_at"] is None
     assert count(test_engine, "ext_status_cursors") == 2
+
+
+def test_current_line_without_collected_time_does_not_stop_the_round(test_engine: Engine) -> None:
+    """REQ-IOT 실패 경로: 수집 시각이 빈 라인은 "수신 없음"으로 적고, 다른 라인은 그대로 받는다."""
+    put(snap("L1", 1, state="RUN"))
+    FAKE.current_snapshots = [
+        CurrentLine("L2", "RUN", stale=False, collected_at=None, line_name="값 없는 라인"),
+        snap("L1", 1, state="RUN"),
+    ]
+    result = run(test_engine)
+    assert (result.outcome, result.line_errors, result.snapshots) == ("ok", {}, 1)
+    empty = cursor(test_engine, "L2")
+    assert empty["current_collected_at"] is None and empty["current_checked_at"] is not None
+    # 언제 값인지 모르므로 지금 값으로 보지 않는다(받은 상태 글자는 남긴다)
+    assert (empty["current_state"], empty["current_stale"]) == ("RUN", True)
+    assert empty["last_error_code"] is None and empty["halted"] is False
+    assert cursor(test_engine, "L1")["current_stale"] is False
+
+
+def test_line_without_bit_names_makes_no_alarm(test_engine: Engine) -> None:
+    """REQ-IOT 실패 경로: 비트표가 없는 라인은 상태만 받는다. 다른 라인의 비트표를 쓰지 않는다."""
+    _bit(test_engine, bit=5, is_alarm=True, day="2026-01-01")
+    put(snap("L1", 1, words={"W1": "0020"}), snap("L2", 1, words={"W1": "0020"}))
+    result = run(test_engine)
+    assert (result.outcome, result.line_errors, result.states) == ("ok", {}, 2)
+    assert rows(test_engine, "SELECT line_code FROM ext_status_alarm_events") == [
+        {"line_code": "L1"}
+    ]
+    assert cursor(test_engine, "L2")["current_state"] == "RUN"
 
 
 def test_times_are_stored_as_utc(test_engine: Engine) -> None:
