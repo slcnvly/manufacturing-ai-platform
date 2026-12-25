@@ -2,7 +2,8 @@
 import { Modal } from 'antd'
 import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { useAuth, useMe } from '../auth/context'
-import { companyBrand, companyScreens } from '../companies'
+import { companyScreens } from '../companies'
+import { CompanyBrand } from '../layout/CompanyBrand'
 import { useLink, useSaver, type Saver } from './api'
 import { clock } from './format'
 import './pop.css'
@@ -41,7 +42,7 @@ export function Card({ tint = false, title, children, testId }: { tint?: boolean
 }
 
 interface ScreenProps {
-  // 위쪽 띠의 화면 이름(회사 이름 뒤)
+  // 위쪽 띠의 화면 이름(회사 로고 뒤)
   name: string
   title: ReactNode
   sub?: ReactNode
@@ -60,19 +61,12 @@ export function FieldScreen(props: ScreenProps) {
   const me = useMe()
   const { logout } = useAuth()
   const link = useLink()
-  const logo = companyBrand(me.company_code)?.logo
   const colors = useColors()
   return (
     <div className="pop" style={colors} data-testid="pop">
       <header className="pop-header">
-        {logo && (
-          <span className="pop-logo">
-            <img src={logo} alt={`${me.company_name} 로고`} data-testid="company-logo" />
-          </span>
-        )}
-        <div className="pop-header-name">
-          {me.company_name} | {props.name}
-        </div>
+        <CompanyBrand code={me.company_code} name={me.company_name} variant="header" />
+        <div className="pop-header-name">{props.name}</div>
         <button type="button" onClick={() => void logout()} aria-label={`작업자 ${me.display_name} 변경`}>
           {me.display_name} · 변경
         </button>
