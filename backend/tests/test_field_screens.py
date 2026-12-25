@@ -505,6 +505,32 @@ def test_shp01_quantity_and_lot_on_close(
     assert scalar(test_engine, "SELECT is_produced FROM work_order_lines") is True
 
 
+def test_shp01_close_without_registered_locations(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """적재 위치가 하나도 등록되지 않았으면 위치 없이 마감한다. 없는 위치는 거부한다 (SHP-01)."""
+    screens = replace(
+        SCREENS, uses_quantity=True, uses_parts=False, lot_process="007", material_processes=()
+    )
+    use_profile(monkeypatch, field_screens=screens, lots_per_work_order="many")
+    admin = admin_client(make_client, test_engine)
+    order_id = make_order(test_engine, work_order_no="WO-1")
+    with override_settings(company="testplant"):
+        job_id = ok(open_job(admin, order_id, "007"))["id"]
+        approve(admin, order_id)
+        ok(check(admin, job_id, "standard"))
+        ok(check(admin, job_id, "license"))
+        ok(act(admin, job_id, "start"))
+        body = quantity("10", "10", "0", "0")
+        ok(admin.put(f"/field/jobs/{job_id}/quantity", json=body, headers=CSRF))
+        ok(act(admin, job_id, "stop"))
+        ok(check(admin, job_id, "marking"))
+        wrong = act(admin, job_id, "close", {"process_done": True, "location_id": 9999})
+        assert wrong.status_code == 422
+        closed = ok(act(admin, job_id, "close", {"process_done": True}))
+        assert closed["lot"]["location_name"] is None and Decimal(closed["lot"]["quantity"]) == 10
+
+
 def test_shp03_only_applicable_inspections_block_shipping(
     make_client: MakeClient, test_engine: Engine, plant: None
 ) -> None:
