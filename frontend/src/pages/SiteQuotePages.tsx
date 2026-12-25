@@ -70,8 +70,9 @@ const LINE_KIND: Record<SiteQuoteLine['kind'], string> = {
   deduction: '차감',
 }
 
-// 부재 목록의 "출처 · 근거" 칸 너비(픽셀). 좁은 화면에서도 읽히게 줄어들지 않는다
-const BASIS_WIDTH = 280
+// 부재 목록의 "출처 · 근거" 칸의 가장 좁은 너비(픽셀). 표 전체는 1440 폭 화면에서 옆으로 밀지 않고 다 보인다
+const BASIS_WIDTH = 220
+const MEMBER_COLUMNS_WIDTH = 774
 
 function num(value: string | null | undefined): string {
   if (value === null || value === undefined) return '-'
@@ -534,7 +535,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '표시',
       key: 'tag',
-      width: 90,
+      width: 96,
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
         if (!source) return r.entered_by === 'paste' ? <Tag color="cyan">붙여넣기</Tag> : <Tag color="purple">넣은 줄</Tag>
@@ -545,7 +546,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '구역',
       key: 'zone',
-      width: 84,
+      width: 64,
       render: (_, r) =>
         editable ? (
           <Input size="small" value={r.zone} maxLength={50} onChange={(e) => set(r.key, { zone: e.target.value })} />
@@ -556,7 +557,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '이름(기호)',
       key: 'name',
-      width: 116,
+      width: 96,
       render: (_, r) =>
         editable ? (
           <Input size="small" value={r.name} maxLength={100} onChange={(e) => set(r.key, { name: e.target.value })} />
@@ -567,12 +568,13 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '도면 규격',
       key: 'spec',
-      width: 186,
+      width: 152,
       render: (_, r) =>
         editable ? (
           <Select
             size="small"
-            style={{ width: 170 }}
+            style={{ width: 136 }}
+            popupMatchSelectWidth={false}
             showSearch
             value={r.spec_code || undefined}
             options={specOptions}
@@ -585,7 +587,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '견적 규격',
       key: 'quote_spec',
-      width: 240,
+      width: 210,
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
         // 기본값: 이 거래처의 대응표 값(대응표에 없으면 도면 규격). 도면 규격을 바꾼 줄은 저장해야 기본값이 다시 정해진다
@@ -604,7 +606,8 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           <Flex gap={4} align="center">
             <Select
               size="small"
-              style={{ width: 170 }}
+              style={{ width: 136 }}
+              popupMatchSelectWidth={false}
               showSearch
               aria-label="견적 규격"
               value={shown}
@@ -619,10 +622,10 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '길이(mm)',
       key: 'length',
-      width: 100,
+      width: 84,
       render: (_, r) =>
         editable ? (
-          <InputNumber size="small" min={1} max={100000} value={r.length_mm} onChange={(v) => set(r.key, { length_mm: v })} />
+          <InputNumber size="small" style={{ width: '100%' }} min={1} max={100000} value={r.length_mm} onChange={(v) => set(r.key, { length_mm: v })} />
         ) : (
           num(String(r.length_mm))
         ),
@@ -630,10 +633,10 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
     {
       title: '수량',
       key: 'quantity',
-      width: 100,
+      width: 72,
       render: (_, r) =>
         editable ? (
-          <InputNumber size="small" min={1} value={r.quantity} onChange={(v) => set(r.key, { quantity: v })} />
+          <InputNumber size="small" style={{ width: '100%' }} min={1} value={r.quantity} onChange={(v) => set(r.key, { quantity: v })} />
         ) : (
           num(String(r.quantity))
         ),
@@ -642,7 +645,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
       // 두 줄까지 짧게 보여 주고, "더 보기"를 누르면 그 줄만 다 펼친다
       title: '출처 · 근거',
       key: 'basis',
-      width: BASIS_WIDTH,
+      // 폭을 정하지 않는다: 남는 자리를 이 칸이 모두 쓴다(가장 좁은 폭은 아래 scroll.x가 지킨다)
       render: (_, r) => {
         const source = r.from_line_no === null ? undefined : byNo.get(r.from_line_no)
         if (!source) return '사람'
@@ -663,7 +666,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           {
             title: '',
             key: 'remove',
-            width: 110,
+            width: 100,
             render: (_: unknown, r: EditLine) => (
               <Flex>
                 <Button size="small" type="link" onClick={() => duplicate([r.key])}>
@@ -712,7 +715,8 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
           columns={columns}
           dataSource={rows}
           pagination={false}
-          scroll={{ x: 1206 + (editable ? 142 : 0) }}
+          tableLayout="fixed"
+          scroll={{ x: MEMBER_COLUMNS_WIDTH + BASIS_WIDTH + (editable ? 132 : 0) }}
           rowSelection={editable ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)) } : undefined}
         />
         {editable && (
