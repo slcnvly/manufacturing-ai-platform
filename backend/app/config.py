@@ -253,8 +253,8 @@ class Settings(BaseSettings):
     ext_status_poll_seconds: int = 5
     # 이력을 한 번에 받는 수의 상한
     ext_status_history_max: int = Field(default=5000, ge=1, le=5000)
-    # 처음 켤 때(라인에 받은 것이 없을 때) 한 번만 이만큼 과거부터 받는다(분). 기본 10일
-    ext_status_first_window_minutes: int = Field(default=14400, gt=0)
+    # 처음 켤 때(라인에 받은 것이 없을 때) 한 번만 이만큼 과거부터 받는다(분). 기본 1일
+    ext_status_first_window_minutes: int = Field(default=1440, gt=0)
     # 연결 실패 뒤 다시 시도할 때까지 쉬는 시간(초)
     ext_status_retry_seconds: int = Field(default=30, gt=0)
     # 한 바퀴에서 이어 받는 횟수의 상한(받은 수가 상한과 같을 때 이어 받는다)
