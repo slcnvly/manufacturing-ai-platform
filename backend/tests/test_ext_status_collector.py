@@ -506,7 +506,8 @@ def test_real_source_is_refused_in_synthetic_environment(test_engine: Engine) ->
 
 def test_second_collector_is_refused_by_advisory_lock(test_engine: Engine) -> None:
     """REQ-IOT: 같은 DB에서 수집기가 두 개 돌지 않는다(잠금을 못 잡으면 접속 없이 끝)."""
-    put(snap("L1", 1))
+    # serve는 실제 시계로 돈다: 첫 수집 범위 안에 들도록 방금 값으로 둔다
+    put(snap("L1", 1, at=datetime.now(UTC)))
     with test_engine.connect() as holder:
         holder.execute(text("SELECT pg_advisory_lock(:key)"), {"key": COLLECTOR_LOCK_KEY})
         holder.commit()
@@ -563,7 +564,7 @@ def test_password_never_appears_in_repr(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_settings_defaults_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-IOT: 설정 기본값(꺼짐, 5초, 5000건, 10일, 30일)과 받는 수 상한의 범위."""
+    """REQ-IOT: 설정 기본값(꺼짐, 5초, 5000건, 처음 1일, 보관 30일)과 받는 수 상한의 범위."""
     for name in (
         "EXT_STATUS_ENABLED",
         "EXT_STATUS_POLL_SECONDS",
@@ -580,7 +581,7 @@ def test_settings_defaults_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
     assert settings.ext_status_enabled is False and settings.ext_status_place == ""
     assert (settings.ext_status_poll_seconds, settings.ext_status_history_max) == (5, 5000)
-    assert settings.ext_status_first_window_minutes == 14400
+    assert settings.ext_status_first_window_minutes == 1440
     assert (settings.ext_status_retry_seconds, settings.ext_status_catchup_rounds) == (30, 20)
     assert settings.ext_status_retention_days == 30 and settings.ext_status_stale_as_gap is True
     assert settings.ext_status_time_zone == "Asia/Seoul"
