@@ -28,6 +28,8 @@ export interface ImportFormScreen {
 // 회사 이름은 여기 두지 않는다(서버의 회사 프로필 값을 쓴다).
 export interface CompanyBrand {
   logo?: string
+  // 로고 그림 안에 회사 이름이 들어 있는가. 그러면 이름 글자를 따로 적지 않는다
+  logoIncludesName?: boolean
 }
 
 // 현장 화면(/pop)의 회사 부분: 색, 부르는 말, 작업 한 건의 화면 셋(시작 전 확인, 작업 기록, 마감·검사).

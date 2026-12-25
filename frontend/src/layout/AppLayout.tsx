@@ -66,14 +66,26 @@ export function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <DataEnvironmentBanner kind={me.data_kind} company={me.company_name} />
+      {/* 밝은 머리띠: 회사 로고를 원래 색 그대로, 바탕 칸 없이 놓는다. 아래 선은 그림자로 그린다
+          (테두리로 그리면 안쪽 높이가 홀수가 되어 로고가 반 픽셀 어긋나 흐려진다).
+          왼쪽 여백은 메뉴 글자가 시작하는 자리(28px)와 맞춘다. */}
       <Header
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          paddingInline: narrow ? 12 : 28,
+          background: '#fff',
+          boxShadow: '0 1px 0 #f0f0f0',
+          position: 'relative',
+          zIndex: 1,
+        }}
       >
-        <Flex align="center" gap={8}>
+        <Flex align="center" gap={8} flex="none">
           {narrow && (
             <Button
               type="text"
-              style={{ color: '#fff' }}
               icon={<MenuOutlined />}
               aria-label={collapsed ? '메뉴 열기' : '메뉴 닫기'}
               aria-expanded={!collapsed}
@@ -94,8 +106,12 @@ export function AppLayout() {
           </div>
         </Flex>
         <Dropdown menu={{ items: userMenu, onClick: onUserMenu }}>
-          <Button type="text" style={{ color: '#fff' }} icon={<UserOutlined />}>
-            {me.display_name} ({me.role_name}) <DownOutlined />
+          {/* 좁은 화면에서는 이름을 줄여 보인다(머리띠가 옆으로 넘치지 않게) */}
+          <Button type="text" style={{ minWidth: 0 }} icon={<UserOutlined />}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {me.display_name} ({me.role_name})
+            </span>
+            <DownOutlined />
           </Button>
         </Dropdown>
       </Header>

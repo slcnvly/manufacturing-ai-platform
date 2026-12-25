@@ -49,8 +49,18 @@ export function LoginPage() {
   }
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '15vh' }}>
-      <Card style={{ width: 360 }}>
+    <div
+      style={{
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'flex-start',
+        boxSizing: 'border-box',
+        minHeight: '100vh',
+        padding: '15vh 16px 24px',
+        background: '#f5f5f5',
+      }}
+    >
+      <Card style={{ width: '100%', maxWidth: 360, boxShadow: '0 4px 24px rgba(0, 0, 0, 0.06)' }}>
         <CompanyBrand name={environment.data?.company_name ?? ''} variant="login" />
         <div style={{ textAlign: 'center', marginBottom: 16 }} data-testid="login-environment">
           {environment.data ? (
