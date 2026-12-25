@@ -30,7 +30,7 @@ from app.list_summary import focus_conditions
 from app.models import Claim, Customer, ProductionOrder, Shipment, ShipmentLine
 from app.numbering import next_day_number
 from app.permissions import require_action, require_permission
-from app.trace import inspection_gaps, local_date
+from app.trace import inspection_gaps, local_date, shipment_checks
 
 router = APIRouter(prefix="/shp", tags=["shp"])
 
@@ -227,7 +227,7 @@ def _check_can_ship(
 ) -> None:
     if shipped_at > datetime.now(UTC):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, FUTURE_DETAIL)
-    gaps = inspection_gaps(db, order_id, _required(profile))
+    gaps = inspection_gaps(db, order_id, shipment_checks(profile))
     if gaps:
         raise HTTPException(
             status.HTTP_409_CONFLICT, NOT_PASSED_PREFIX + ", ".join(t.name for t in gaps)
@@ -321,7 +321,7 @@ def list_shippable_orders(
             ORDER_OPTION_LIMIT
         )
     ).all()
-    required = _required(profile_for(settings))
+    checks = shipment_checks(profile_for(settings))
     return [
         OrderOption(
             id=row.id,
@@ -330,7 +330,7 @@ def list_shippable_orders(
             product_name=row.product_name,
             customer_name=row.customer_name,
             due_date=row.due_date,
-            missing_inspections=[t.name for t in inspection_gaps(db, row.id, required)],
+            missing_inspections=[t.name for t in inspection_gaps(db, row.id, checks)],
         )
         for row in rows
     ]
@@ -358,6 +358,20 @@ def create_shipment(
             raise HTTPException(status.HTTP_409_CONFLICT, worded(settings, ALREADY_SHIPMENT_DETAIL))
     if body.shipped_at is not None:
         _check_can_ship(db, profile_for(settings), order.id, body.shipped_at)
+    shipment = add_shipment(db, settings, body, request, current)
+    db.commit()
+    return _one(db, shipment.id)
+
+
+def add_shipment(
+    db: Session,
+    settings: Settings,
+    body: ShipmentCreate,
+    request: Request,
+    current: CurrentUser,
+    location_id: int | None = None,
+) -> Shipment:
+    """번호를 붙여 출하 한 줄을 넣는다(커밋하지 않는다). 현장 화면의 마감도 이 함수로 만든다."""
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     shipment: Shipment | None = None
     for attempt in range(NUMBER_TRIES):
@@ -369,10 +383,11 @@ def create_shipment(
             or next_day_number(
                 db, Shipment.product_lot_no, settings.product_lot_prefix, today, attempt
             ),
-            production_order_id=order.id,
+            production_order_id=body.production_order_id,
             quantity=body.quantity,
             planned_ship_date=body.planned_ship_date,
             shipped_at=body.shipped_at,
+            location_id=location_id,
             remarks=body.remarks or None,
             created_by=current.user.id,
         )
@@ -400,8 +415,7 @@ def create_shipment(
         actor_user_id=current.user.id,
         after=_snapshot(shipment),
     )
-    db.commit()
-    return _one(db, shipment.id)
+    return shipment
 
 
 @router.patch("/shipments/{shipment_id}")
