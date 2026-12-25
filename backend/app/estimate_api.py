@@ -40,6 +40,7 @@ from app.estimate import (
     Computed,
     Counts,
     EstimateKit,
+    FirstStep,
     Section,
     ValueDraft,
     confirm_blockers,
@@ -208,10 +209,25 @@ class KitOut(BaseModel):
     min_basis_count: int
 
 
+class FirstStepOut(BaseModel):
+    """이 견적보다 먼저 끝내야 하는 일(예: 부재 목록 확정)과 그 화면으로 가는 단추."""
+
+    message: str
+    link: str
+    action: str
+
+
+def first_step_out(step: FirstStep | None) -> FirstStepOut | None:
+    if step is None:
+        return None
+    return FirstStepOut(message=step.message, link=step.link, action=step.action)
+
+
 class SourceOut(BaseModel):
     source_id: int
     label: str
     detail: str
+    first_step: FirstStepOut | None = None
 
 
 class CellOut(BaseModel):
@@ -313,7 +329,10 @@ class EstimateOut(BaseModel):
     status: str
     is_final: bool
     total_amount: Decimal
+    # 처음에 추정이었던 칸 수(확인한 것 포함)와 그 가운데 아직 확인하지 않은 칸 수.
+    # 화면의 "추정 n"은 뒤의 것이라 확인할 때마다 준다
     estimated_count: int
+    open_estimated_count: int
     missing_count: int
     open_count: int
     summary_text: str
@@ -331,6 +350,8 @@ class EstimateOut(BaseModel):
     head_missing: list[HeadMissingOut] | None = None
     # 미리보기로 보여 줄 도면 파일(source_id = 도면 파일 id)
     drawings: list[SourceOut] | None = None
+    # 작업지시로 이어지려면 먼저 끝내야 하는 일(없으면 null)
+    first_step: FirstStepOut | None = None
 
 
 class EditOut(BaseModel):
@@ -517,11 +538,11 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
     computed = _computed(kit, row, values) if detail or draft else None
     counts = (
         _counts(values)
-        if detail
+        if detail or draft
         else Counts(row.estimated_count, row.missing_count, row.missing_count, 0)
     )
     # "없음"은 목록·견적서 머리·첫 화면이 같은 숫자를 쓴다(값의 없음 + 비어 있는 필수 머리 칸)
-    missing_shown = shown_missing(kit, row)
+    missing_shown = shown_missing(kit.confirm_requires, row)
     out = EstimateOut(
         id=row.id,
         estimate_no=row.estimate_no,
@@ -538,9 +559,10 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         status=row.status,
         is_final=row.is_final,
         total_amount=won(computed.total) if draft and computed else row.total_amount,
-        estimated_count=row.estimated_count,
+        estimated_count=counts.estimated,
+        open_estimated_count=counts.open_estimated,
         missing_count=missing_shown,
-        open_count=counts.open_total if detail else row.estimated_count + row.missing_count,
+        open_count=counts.open_total,
         summary_text=summary_text(replace(counts, missing=missing_shown)),
         notes=list(row.notes),
         data_source=row.data_source,
@@ -563,6 +585,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         out.drawings = [
             SourceOut(source_id=f.source_id, label=f.label, detail=f.detail) for f in files
         ]
+        out.first_step = first_step_out(kit.first_step(db, row) if kit.first_step else None)
     return out
 
 
@@ -619,7 +642,15 @@ def list_sources(
         raise HTTPException(status_code=422, detail=UNKNOWN_SOURCE)
     options = kit.sources(db, settings, source_type) if kit.sources else []
     return {
-        "items": [SourceOut(source_id=o.source_id, label=o.label, detail=o.detail) for o in options]
+        "items": [
+            SourceOut(
+                source_id=o.source_id,
+                label=o.label,
+                detail=o.detail,
+                first_step=first_step_out(o.first_step),
+            )
+            for o in options
+        ]
     }
 
 
@@ -1394,7 +1425,7 @@ def download_document(
     row = _estimate(db, settings, estimate_id)
     values = _values(db, row.id)
     computed = _computed(kit, row, values)
-    counts = replace(_counts(values), missing=shown_missing(kit, row))
+    counts = replace(_counts(values), missing=shown_missing(kit.confirm_requires, row))
     book = Workbook()
     sheet = book.active
     assert sheet is not None
@@ -1486,7 +1517,7 @@ def download_document(
         if item.strong:
             sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
             amount.font = Font(bold=True)
-    if counts.estimated or counts.missing:
+    if counts.open_estimated or counts.missing:
         sheet.append([summary_text(counts)])
     sheet.column_dimensions["A"].width = 34
     for letter in "BCDEFGH":

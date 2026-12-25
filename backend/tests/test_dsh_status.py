@@ -25,8 +25,12 @@ def test_dsh01_production_status_matches_generated_data(
     client = admin_client(make_client, test_engine)
     profile = load_profile(scenario_company())
     final = final_process_code(profile)
+    # 마지막 공정을 마쳤거나 모두 나간 건(app.trace.order_finished)
     done = [
-        o for o in data.orders if any(p.process_code == final and p.ended_at for p in o.processes)
+        o
+        for o in data.orders
+        if any(p.process_code == final and p.ended_at for p in o.processes)
+        or o.shipped_at is not None
     ]
     idle = [o for o in data.orders if not o.processes]
     with override_settings(company=scenario_company()):

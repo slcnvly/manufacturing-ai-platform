@@ -39,6 +39,7 @@ import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
 import { CaseChain } from '../components/CaseChain'
+import { type FirstStep, FirstStepAlert } from '../components/FirstStepAlert'
 import { ListSummary } from '../components/ListSummary'
 
 type State = 'sure' | 'estimated' | 'missing'
@@ -77,6 +78,8 @@ interface SourceOption {
   source_id: number
   label: string
   detail: string
+  // 이 자료를 먼저 확정해야 하면 그 안내
+  first_step: FirstStep | null
 }
 interface Basis {
   method_label?: string
@@ -146,7 +149,9 @@ interface Estimate {
   status: 'draft' | 'confirmed'
   is_final: boolean
   total_amount: string
+  // 처음에 추정이었던 칸 수와, 그 가운데 아직 확인하지 않은 칸 수("추정 n"은 뒤의 것)
   estimated_count: number
+  open_estimated_count: number
   missing_count: number
   open_count: number
   summary_text: string
@@ -161,6 +166,8 @@ interface Estimate {
   // 확정하려면 적어야 하는데 비어 있는 머리 칸(받는 곳, 유효기간 등)
   head_missing: { key: string; label: string }[] | null
   drawings: SourceOption[] | null
+  // 작업지시로 이어지려면 먼저 끝내야 하는 일
+  first_step: FirstStep | null
 }
 interface EditRow {
   id: number
@@ -359,19 +366,21 @@ function ValueCell({ cell, column, locked, busy, onSave, onFocus }: CellProps) {
   }
   // 확정한 뒤에는 확인한 추정의 노란 바탕을 없앤다
   const calm = cell.origin === ZERO_OK || (locked && cell.state === 'estimated' && cell.accepted)
+  // 꼬리표(추정·확인 등)는 값 아래 줄에 둔다: 좁은 숫자 칸에서 옆에 두면 숫자를 가린다. 고르는 칸만 옆에 둔다
+  const stacked = column.kind !== 'choice'
   return (
     <Flex
       id={`estimate-cell-${cell.id}`}
       className="estimate-cell"
-      align="center"
-      justify={numeric ? 'flex-end' : 'flex-start'}
-      gap={4}
+      vertical={stacked}
+      align={stacked ? (numeric ? 'flex-end' : 'flex-start') : 'center'}
+      gap={stacked ? 2 : 4}
       style={{ background: calm ? 'transparent' : STATE_STYLE[cell.state].background, padding: '2px 4px', borderRadius: 4, textAlign: numeric ? 'right' : 'left' }}
       onClick={() => onFocus(cell)}
       data-state={cell.state}
       data-origin={cell.origin}
     >
-      <div style={{ flex: 1, minWidth: 0 }}>{body}</div>
+      <div style={stacked ? { width: '100%' } : { flex: 1, minWidth: 0 }}>{body}</div>
       <StateTag cell={cell} locked={locked} />
     </Flex>
   )
@@ -445,8 +454,10 @@ function NewEstimate({ kit, onCreated }: { kit: Kit; onCreated: (estimate: Estim
     },
     onError: (error) => message.error(errorMessage(error)),
   })
+  const picked = sources.data?.items.find((o) => o.source_id === sourceId)
   return (
     <Space wrap>
+      {picked?.first_step && <FirstStepAlert step={picked.first_step} />}
       {types.length > 1 && (
         <Select
           value={sourceType}
@@ -798,7 +809,7 @@ export function EstimatePage() {
       title: '확인 필요',
       key: 'open',
       width: 190,
-      render: (_, r) => (r.status === 'confirmed' ? doneText(r.estimated_count) : r.estimated_count + r.missing_count === 0 ? '-' : `없음 ${r.missing_count} · 추정 ${r.estimated_count}`),
+      render: (_, r) => (r.status === 'confirmed' ? doneText(r.estimated_count) : r.open_estimated_count + r.missing_count === 0 ? '-' : `없음 ${r.missing_count} · 추정 ${r.open_estimated_count}`),
     },
     { title: '합계(원)', key: 'total', align: 'right', width: 140, render: (_, r) => money(r.total_amount) },
   ]
@@ -964,6 +975,12 @@ export function EstimatePage() {
               </Button>
             </Space>
           </Flex>
+          {/* 먼저 끝낼 일(예: 부재 목록 확정). 확정한 뒤에는 오른쪽 "이어진 서류"에 같은 안내가 있다 */}
+          {e.first_step && !locked && (
+            <div className="estimate-no-print">
+              <FirstStepAlert step={e.first_step} />
+            </div>
+          )}
           {/* 상태 띠 한 줄: 남은 건수, 다음 확인, 한꺼번에 확인, 확정 */}
           <Card size="small" className="estimate-no-print" aria-label="견적 상태" styles={{ body: { padding: '6px 12px' } }}>
             <Flex justify="space-between" align="center" wrap gap={8}>
@@ -976,10 +993,16 @@ export function EstimatePage() {
                       {/* 없음 건수는 서버가 센 숫자 하나를 쓴다(값의 없음 + 비어 있는 필수 머리 칸). 목록·첫 화면과 같다 */}
                       <span style={{ color: e.missing_count > 0 ? STATE_STYLE.missing.color : undefined }}>없음 {e.missing_count}</span>
                       {' · '}
-                      <span style={{ color: e.estimated_count > 0 ? STATE_STYLE.estimated.color : undefined }}>추정 {e.estimated_count}</span>
+                      {/* 추정은 아직 확인하지 않은 칸만 센다. 처음에 추정이었던 칸 수는 옆에 작게 남긴다 */}
+                      <span style={{ color: e.open_estimated_count > 0 ? STATE_STYLE.estimated.color : undefined }}>추정 {e.open_estimated_count}</span>
                     </>
                   )}
                 </Typography.Text>
+                {!locked && e.estimated_count > e.open_estimated_count && (
+                  <Typography.Text type="secondary" data-testid="estimate-accepted-text">
+                    처음 추정 {e.estimated_count}칸 가운데 {e.estimated_count - e.open_estimated_count}칸 확인함
+                  </Typography.Text>
+                )}
                 {!locked && <Typography.Text type="secondary">확인할 묶음 {openGroups.length + headMissing.length}개</Typography.Text>}
                 {e.notes.length > 0 && (
                   <Popover title="자료를 읽을 때의 알림" content={<div style={{ maxWidth: 420 }}>{e.notes.map((n) => <div key={n}>{n}</div>)}</div>}>
