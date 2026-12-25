@@ -5,6 +5,7 @@
 맡는다(회사 프로필의 ext_status_module). 그 모듈이 없는 회사에는 이 기능이 없다.
 
 - source.py     회사 모듈이 따를 약속(정규화된 스냅샷, 오류 네 가지)과 모듈 로더
-- collector.py  수집기: 한 바퀴(run_once), 기동 조건 검사, 보관 기간 정리
+- collector.py  수집기: 한 바퀴(run_once), 기동 조건 검사
+- retention.py  보관 기간 정리: 분 단위로 요약한 뒤 원본을 지운다(주기 실행이 하루에 한 번)
 - __main__.py   실행: python -m app.iot.ext_status
 """
