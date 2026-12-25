@@ -10,7 +10,7 @@
   python -m app.cli import-status-bits --file <CSV>   (상태 워드 비트표 넣기, REQ-IOT)
   python -m app.cli ext-status probe health|status [--yes-connect]   (바깥 상태 서버 한 번 확인)
   python -m app.cli ext-status resume   (인증 문제로 멈춘 수집기를 다시 돌 수 있게 푼다)
-  python -m app.cli ext-status prune    (보관 기간이 지난 원본 스냅샷 지우기)
+  python -m app.cli ext-status prune    (보관 기간이 지난 원본을 요약하고 지우기, 전용 DB에서만)
   python -m app.cli ext-status prepare-db   (설비 상태 전용 DB 만들기·migration·표식 확인)
       비트표 넣기·resume·prune은 설비 상태 쪽 DB에서 한다(app/iot/ext_status/store.py).
   python -m app.cli autodesk setup      (Autodesk 저장소·작업 정의·월 상한 만들기, 한 번)
@@ -49,6 +49,7 @@ from app.data_environment import (
 )
 from app.db import get_engine
 from app.iot.ext_status import collector as ext_status
+from app.iot.ext_status import retention
 from app.iot.ext_status import store as ext_status_store
 from app.iot.ext_status.source import (
     AuthExpired,
@@ -439,20 +440,6 @@ def ext_status_resume(db: Session) -> int:
     return count
 
 
-def ext_status_prune(db: Session, settings: Settings) -> int:
-    """보관 기간이 지난 원본 스냅샷을 지운다(상태가 바뀐 스냅샷은 남긴다, 감사 로그)."""
-    count = ext_status.prune(db, settings)
-    record_audit(
-        db,
-        AuditContext.for_cli(),
-        action="cli.ext_status_pruned",
-        target_type="ext_status_snapshots",
-        after={"rows": count, "retention_days": settings.ext_status_retention_days},
-    )
-    db.commit()
-    return count
-
-
 def autodesk_setup(settings: Settings, client: cad_autodesk.ApsClient | None = None) -> int:
     """Autodesk 쪽 준비(저장소, 작업 정의, 월 처리 시간 상한). 건 상한(시간)을 돌려준다."""
     client = client or cad_autodesk.default_client(settings)
@@ -556,7 +543,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     ext_sub.add_parser("resume", help="인증 문제로 멈춘 수집기를 다시 돌 수 있게 푼다(감사 로그)")
     ext_sub.add_parser(
-        "prune", help="보관 기간이 지난 원본 스냅샷을 지운다(상태가 바뀐 것은 남긴다)"
+        "prune",
+        help="보관 기간이 지난 원본을 분 단위로 요약한 뒤 지운다(상태가 바뀐 것은 남긴다)",
     )
     ext_sub.add_parser(
         "prepare-db",
@@ -623,8 +611,16 @@ def main(
                     f"멈춘 상태를 풀었습니다(라인 {count}개). 수집기를 다시 띄워 주세요.", file=out
                 )
             elif args.command == "ext-status":
-                count = ext_status_prune(db, settings)
-                print(f"보관 기간이 지난 원본 {count}건을 지웠습니다.", file=out)
+                try:
+                    pruned = retention.prune(db, settings)
+                except retention.NotStatusDatabase as exc:
+                    raise CliError(str(exc)) from None
+                db.commit()
+                print(
+                    f"분 단위 요약 {pruned.minutes}건을 만들고, 보관 기간이 지난 원본 "
+                    f"{pruned.snapshots}건과 측정값 {pruned.telemetry}건을 지웠습니다.",
+                    file=out,
+                )
             elif args.command == "create-admin":
                 create_admin(
                     db,

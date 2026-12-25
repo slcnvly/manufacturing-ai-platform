@@ -192,36 +192,18 @@ def test_probe_failures_use_fixed_messages(test_engine: Engine) -> None:
     assert count(test_engine, "audit_logs") == 0
 
 
-def _old_snapshot(engine: Engine, snapshot_id: int, state: str, days_ago: int) -> None:
-    with engine.begin() as connection:
+def test_prune_refuses_without_status_database(test_engine: Engine) -> None:
+    """REQ-IOT 실패 경로: 전용 DB를 쓰지 않는 환경에서는 지우지 않는다(지금 DB의 자료)."""
+    with test_engine.begin() as connection:
         connection.execute(
             text(
                 "INSERT INTO ext_status_snapshots (line_code, snapshot_id, collected_at, stale,"
-                " line_state, words, items, data_source) VALUES ('L1', :id,"
-                " now() - make_interval(days => :days) + make_interval(secs => :id), false,"
-                " :state, '{}', '[]', 'synthetic')"
-            ),
-            {"id": snapshot_id, "state": state, "days": days_ago},
+                " line_state, words, items, data_source) SELECT 'L1', n,"
+                " now() - interval '40 days', false, 'RUN', '{}', '[]', 'synthetic'"
+                " FROM generate_series(1, 3) n"
+            )
         )
-
-
-def test_prune_keeps_state_changes_and_recent(test_engine: Engine) -> None:
-    """REQ-IOT: 보관 기간이 지난 원본을 지운다. 상태가 바뀐 스냅샷과 기간 안의 것은 남긴다."""
-    for snapshot_id, state in enumerate(["RUN", "RUN", "IDLE", "IDLE", "IDLE", "RUN"], start=1):
-        _old_snapshot(test_engine, snapshot_id, state, days_ago=40)
-    _old_snapshot(test_engine, 7, "RUN", days_ago=1)
-    _old_snapshot(test_engine, 8, "RUN", days_ago=1)
     code, output = _cli(test_engine, ["ext-status", "prune"])
-    assert code == 0 and "3건" in output
-    kept = rows(test_engine, "SELECT snapshot_id FROM ext_status_snapshots ORDER BY 1")
-    assert [r["snapshot_id"] for r in kept] == [1, 3, 6, 7, 8]
-    [audit] = rows(test_engine, "SELECT * FROM audit_logs")
-    assert audit["action"] == "cli.ext_status_pruned"
-    assert audit["after"] == {"rows": 3, "retention_days": 30}
-
-    # 다시 돌려도 더 지우지 않는다. 보관 기간을 늘리면 지우지 않는다.
-    assert "0건" in _cli(test_engine, ["ext-status", "prune"])[1]
-    _old_snapshot(test_engine, 9, "RUN", days_ago=40)
-    longer = ext_settings(ext_status_retention_days=60)
-    assert "0건" in _cli(test_engine, ["ext-status", "prune"], longer)[1]
-    assert count(test_engine, "ext_status_snapshots") == 6
+    assert code == 1 and "전용 DB가 아니어서" in output
+    assert count(test_engine, "ext_status_snapshots") == 3
+    assert count(test_engine, "audit_logs") == 0
