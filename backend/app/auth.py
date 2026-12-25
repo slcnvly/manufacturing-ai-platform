@@ -99,6 +99,8 @@ class MeResponse(BaseModel):
     merged_features: dict[str, str]
     # 맨 위에 요약을 보여 주는 목록 화면(app/list_summary.py SCREENS의 이름). 없으면 요약이 없다
     list_summaries: list[str]
+    # 현장 화면(/pop)을 쓰는 회사인가(회사 프로필의 field_screens)
+    field_screens: bool
 
 
 def _me(user: User, settings: Settings) -> MeResponse:
@@ -132,6 +134,7 @@ def _me(user: User, settings: Settings) -> MeResponse:
         feature_labels=dict(profile.feature_labels),
         merged_features=dict(profile.merged_features),
         list_summaries=sorted(profile.list_summaries),
+        field_screens=profile.field_screens is not None,
     )
 
 
