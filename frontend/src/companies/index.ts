@@ -27,6 +27,8 @@ export interface ImportFormScreen {
 // 회사 이름은 여기 두지 않는다(서버의 회사 프로필 값을 쓴다).
 export interface CompanyBrand {
   logo?: string
+  // 로고 그림 안에 회사 이름이 들어 있는가. 그러면 이름 글자를 따로 적지 않는다
+  logoIncludesName?: boolean
 }
 
 export interface CompanyScreens {
