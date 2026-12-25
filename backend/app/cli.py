@@ -13,6 +13,9 @@
   python -m app.cli ext-status prune    (보관 기간이 지난 원본 스냅샷 지우기)
   python -m app.cli ext-status prepare-db   (설비 상태 전용 DB 만들기·migration·표식 확인)
       비트표 넣기·resume·prune은 설비 상태 쪽 DB에서 한다(app/iot/ext_status/store.py).
+  python -m app.cli autodesk setup      (Autodesk 저장소·작업 정의·월 상한 만들기, 한 번)
+  python -m app.cli autodesk enqueue --file <목록>   (목록의 도면을 Autodesk로 읽는 대기열에 넣기)
+      목록은 한 줄에 도면 파일의 SHA-256 하나. cad-worker 컨테이너에서 돌린다(키가 거기에만 있다).
 
 비밀번호는 항상 대화형으로 두 번 입력받는다(명령행 인자·환경변수로 받지 않는다).
 기본 비밀번호나 하드코딩된 계정은 없다. CLI 작업도 감사 로그에 남긴다(actor 없음, cli. 접두사).
@@ -34,7 +37,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app import login_guard
+from app import cad_autodesk, login_guard
 from app.admin_users import LOGIN_ID_PATTERN
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.config import Settings, get_settings
@@ -56,7 +59,7 @@ from app.iot.ext_status.source import (
     SourceUnavailable,
     build_source,
 )
-from app.models import EquipmentStatusBit, User
+from app.models import CadAutodeskRun, CadFile, EquipmentStatusBit, User
 from app.permissions import ADMIN_ROLE, ROLES
 from app.security import PasswordPolicyError, hash_password, normalize_password
 from app.user_ops import revoke_sessions, set_password
@@ -450,6 +453,61 @@ def ext_status_prune(db: Session, settings: Settings) -> int:
     return count
 
 
+def autodesk_setup(settings: Settings, client: cad_autodesk.ApsClient | None = None) -> int:
+    """Autodesk 쪽 준비(저장소, 작업 정의, 월 처리 시간 상한). 건 상한(시간)을 돌려준다."""
+    client = client or cad_autodesk.default_client(settings)
+    if client is None:
+        reason = cad_autodesk.availability(settings)
+        raise CliError(f"Autodesk가 아직 연결되지 않았습니다(사유: {reason}).")
+    hours = int(cad_autodesk.stop_seconds(settings) // 3600)
+    if hours < 1:
+        raise CliError("멈춤 선이 1시간보다 작아 Autodesk 쪽 월 상한을 걸 수 없습니다.")
+    try:
+        client.setup(hours)
+    except cad_autodesk.ApsError as exc:
+        raise CliError(f"Autodesk 준비에 실패했습니다(사유: {exc.reason}).") from None
+    return hours
+
+
+def autodesk_enqueue(db: Session, path: str) -> tuple[int, int]:
+    """목록(SHA-256)의 도면을 대기열에 넣는다. (넣은 수, 건너뛴 수). 없는 도면이 있으면 멈춘다."""
+    try:
+        lines = Path(path).read_text("utf-8").split()
+    except OSError:
+        raise CliError("목록 파일을 읽을 수 없습니다.") from None
+    wanted = list(dict.fromkeys(lines))
+    found = {
+        row.file_sha256: row.id
+        for row in db.execute(
+            select(CadFile.file_sha256, CadFile.id).where(
+                CadFile.file_sha256.in_(wanted), CadFile.file_format == "dwg"
+            )
+        )
+    }
+    missing = len(wanted) - len(found)
+    if not wanted or missing:
+        raise CliError(f"목록 {len(wanted)}개 가운데 {missing}개가 올린 DWG에 없습니다.")
+    added = 0
+    for digest in wanted:
+        file_id = found[digest]
+        done = db.scalar(
+            select(CadAutodeskRun.id).where(
+                CadAutodeskRun.file_id == file_id, CadAutodeskRun.status == "ok"
+            )
+        )
+        if done is None and cad_autodesk.enqueue(db, file_id, None) is not None:
+            added += 1
+    record_audit(
+        db,
+        AuditContext.for_cli(),
+        action="cli.autodesk_enqueued",
+        target_type="cad_file",
+        after={"listed": len(wanted), "queued": added},
+    )
+    db.commit()
+    return added, len(wanted) - added
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -504,6 +562,11 @@ def _parser() -> argparse.ArgumentParser:
         "prepare-db",
         help="설비 상태 전용 DB를 쓸 수 있게 한다(없으면 생성, migration, 표식 확인)",
     )
+    autodesk = sub.add_parser("autodesk", help="Autodesk 도면 읽기 비교(준비·대기열)")
+    autodesk_sub = autodesk.add_subparsers(dest="autodesk_command", required=True)
+    autodesk_sub.add_parser("setup", help="Autodesk 저장소·작업 정의·월 상한을 만든다(한 번)")
+    queue = autodesk_sub.add_parser("enqueue", help="목록의 도면을 대기열에 넣는다(감사 로그)")
+    queue.add_argument("--file", required=True, help="한 줄에 도면 파일의 SHA-256 하나")
     return parser
 
 
@@ -543,8 +606,15 @@ def main(
                 engine = ext_status_store.status_engine(settings, engine)
             except ValueError as exc:
                 raise CliError(str(exc)) from None
+        if args.command == "autodesk" and args.autodesk_command == "setup":
+            hours = autodesk_setup(settings)
+            print(f"Autodesk 준비를 마쳤습니다. 월 처리 시간 상한 {hours}시간.", file=out)
+            return 0
         with Session(engine) as db:
-            if args.command == "import-status-bits":
+            if args.command == "autodesk":
+                added, skipped = autodesk_enqueue(db, args.file)
+                print(f"대기열에 {added}개를 넣었습니다(건너뜀 {skipped}개).", file=out)
+            elif args.command == "import-status-bits":
                 count = import_status_bits(db, args.file)
                 print(f"비트표 {count}줄을 넣었습니다.", file=out)
             elif args.command == "ext-status" and args.ext_command == "resume":

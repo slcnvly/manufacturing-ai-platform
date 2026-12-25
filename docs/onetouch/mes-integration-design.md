@@ -206,7 +206,7 @@
 | 설계(또는 안내서) | 구현 | 이유 |
 |---|---|---|
 | 5절·8절 "가상 비트표(이름이 '가상 …')" | 지어낸 비트표이고 이름에 "가상"을 쓰지 않는다 | 2026-12-23 PM 결정(화면에 보이는 이름에 쓰지 않는다). 알람 이름이 화면의 알람 이력에 나온다 |
-| 7절 `EXT_STATUS_FIRST_WINDOW_MINUTES` 기본 60 | 기본 14400(10일) | 결정 C(처음에는 보관된 10일 전부) |
+| 7절 `EXT_STATUS_FIRST_WINDOW_MINUTES` 기본 60 | 기본 1440(1일) | 결정 C는 보관된 10일 전부였으나 2026-12-25 사용자 지시로 1일만 받는다(decisions-for-pm.md 27절). 배포 compose의 기본값은 아직 10일이라 서버의 `prod.env`에 1440을 적는다 |
 | 7절 비밀번호는 파일로만 | 값(`EXT_STATUS_PASSWORD`) 또는 파일(`EXT_STATUS_PASSWORD_FILE`) 가운데 하나 | 공통 틀이 둘 다 받는다 |
 | 7절에 없던 설정 | `EXT_STATUS_PLACE`, `EXT_STATUS_CATCHUP_ROUNDS`, `EXT_STATUS_RETENTION_DAYS`, `EXT_STATUS_TIME_ZONE` | 한 곳에서만 돌기, 한 바퀴의 이어 받기 횟수, 결정 B의 30일, 서버 현지 시각 |
 | 5절 비트표 넣기 명령 하나 | 열 바꾸기 → 넣기 두 단계 | 받은 비트표의 열이 공통 명령의 열과 다르다 |

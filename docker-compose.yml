@@ -26,7 +26,7 @@ x-ext-status-env: &ext-status-env
   EXT_STATUS_DEVICE_ID: ${EXT_STATUS_DEVICE_ID:-}
   EXT_STATUS_POLL_SECONDS: ${EXT_STATUS_POLL_SECONDS:-5}
   EXT_STATUS_HISTORY_MAX: ${EXT_STATUS_HISTORY_MAX:-5000}
-  EXT_STATUS_FIRST_WINDOW_MINUTES: ${EXT_STATUS_FIRST_WINDOW_MINUTES:-14400}
+  EXT_STATUS_FIRST_WINDOW_MINUTES: ${EXT_STATUS_FIRST_WINDOW_MINUTES:-1440}
   EXT_STATUS_RETRY_SECONDS: ${EXT_STATUS_RETRY_SECONDS:-30}
   EXT_STATUS_CATCHUP_ROUNDS: ${EXT_STATUS_CATCHUP_ROUNDS:-20}
   EXT_STATUS_RETENTION_DAYS: ${EXT_STATUS_RETENTION_DAYS:-30}
@@ -120,6 +120,12 @@ services:
       IOT_GAP_SECONDS: ${IOT_GAP_SECONDS:-30}
       # 바깥 상태 서버에서 당겨 읽기(REQ-IOT): 값은 위의 x-ext-status-env
       <<: *ext-status-env
+      # Autodesk 도면 읽기 비교(QTE-01·02): backend는 연결 여부와 사용량만 보여 준다(부르는 것은 cad-worker).
+      # 비밀값은 넘기지 않고 "들어 있는지"만 알린다.
+      APS_ENABLED: ${APS_ENABLED:-false}
+      APS_CLIENT_ID: ${APS_CLIENT_ID:-}
+      APS_CLIENT_SECRET: ${APS_CLIENT_SECRET:+set}
+      APS_ALLOWED_DATA_ENVIRONMENTS: ${APS_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
       # 입고관리(INB-01): 서버가 부여하는 원자재 LOT 번호의 접두어. 선택 값
       MATERIAL_LOT_PREFIX: ${MATERIAL_LOT_PREFIX:-RM}
       # 출하관리(SHP-01): 서버가 부여하는 출하번호·제품 LOT 번호의 접두어. 선택 값
@@ -173,6 +179,11 @@ services:
       CAD_VISION_PRICE_INPUT_PER_MTOK: ${CAD_VISION_PRICE_INPUT_PER_MTOK:-0.10}
       CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK: ${CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK:-0.01}
       CAD_VISION_PRICE_OUTPUT_PER_MTOK: ${CAD_VISION_PRICE_OUTPUT_PER_MTOK:-0.50}
+      # Autodesk 도면 읽기 비교(QTE-01·02): 기본은 꺼짐. 월 무료 5시간의 80%에서 스스로 멈춘다.
+      APS_ENABLED: ${APS_ENABLED:-false}
+      APS_CLIENT_ID: ${APS_CLIENT_ID:-}
+      APS_CLIENT_SECRET: ${APS_CLIENT_SECRET:-}
+      APS_ALLOWED_DATA_ENVIRONMENTS: ${APS_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
     # 컨테이너 전체 메모리 상한(자식 프로세스 상한보다 크게)
     mem_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
     memswap_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
