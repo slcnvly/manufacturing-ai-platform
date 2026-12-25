@@ -5,12 +5,12 @@ app/iot/ext_status/source.py의 약속(build_source, DISPLAY_FIELDS)을 따른�
 원본 줄의 키(prog, len, qty, spd)는 지어낸 것이다(어느 회사의 필드 이름도 아니다).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from app.config import Settings
-from app.iot.ext_status.source import AuthExpired, Snapshot, StatusSource
+from app.iot.ext_status.source import AuthExpired, CurrentLine, Snapshot, StatusSource
 
 DISPLAY_FIELDS: Mapping[str, str] = {
     "file_name": "prog",
@@ -31,7 +31,7 @@ class FakeSource:
         # 라인 코드 → 스냅샷(번호 오름차순으로 넣는다)
         self.snapshots: dict[str, list[Snapshot]] = {}
         # 지금 상태(비워 두면 라인마다 가장 최근 스냅샷)
-        self.current_snapshots: list[Snapshot] | None = None
+        self.current_snapshots: Sequence[Snapshot | CurrentLine] | None = None
         # 호출 기록(이름만). 한 번도 접속하지 않았으면 빈 목록이다.
         self.calls: list[str] = []
         self.history_calls: list[dict[str, Any]] = []
@@ -69,13 +69,28 @@ class FakeSource:
         self._step("health")
         return True
 
-    def current(self) -> list[Snapshot]:
+    def current(self) -> list[CurrentLine]:
         self._step("current")
         if not self.logged_in:
             raise AuthExpired
-        if self.current_snapshots is not None:
-            return list(self.current_snapshots)
-        return [rows[-1] for rows in self.snapshots.values() if rows]
+        found: Sequence[Snapshot | CurrentLine] = (
+            [rows[-1] for rows in self.snapshots.values() if rows]
+            if self.current_snapshots is None
+            else self.current_snapshots
+        )
+        return [
+            snap
+            if isinstance(snap, CurrentLine)
+            else CurrentLine(
+                line_code=snap.line_code,
+                line_state=snap.line_state,
+                stale=snap.stale,
+                collected_at=snap.collected_at,
+                item_count=len(snap.items),
+                line_name=snap.line_name,
+            )
+            for snap in found
+        ]
 
     def history(
         self, line_code: str, *, after: int | None, start: datetime | None, limit: int
