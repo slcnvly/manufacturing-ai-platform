@@ -18,13 +18,14 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
+from app.estimate import kit_for, open_estimated_count, shown_missing
 from app.models import (
     Claim,
     Customer,
@@ -37,7 +38,7 @@ from app.models import (
     Shipment,
 )
 from app.permissions import require_permission
-from app.trace import local_date
+from app.trace import local_date, order_finished
 
 router = APIRouter(prefix="/flow", tags=["flow"])
 
@@ -62,12 +63,16 @@ class Days:
     soon_days: int
     final_process: str
     data_kind: str
+    # 견적을 확정하려면 비어 있으면 안 되는 머리 칸(회사 견적 도구). 견적 도구가 없으면 비어 있다
+    head_required: tuple[str, ...] = ()
 
 
 def days_for(db: Session, settings: Settings) -> Days:
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     week_start = today - timedelta(days=today.weekday())
+    kit = kit_for(settings)
     return Days(
+        head_required=kit.confirm_requires if kit is not None else (),
         today=today,
         week_start=week_start,
         week_end=week_start + timedelta(days=6),
@@ -94,11 +99,18 @@ def _has_result() -> Any:
 
 
 def _finished(days: Days) -> Any:
-    return exists().where(
-        ProcessResult.production_order_id == ProductionOrder.id,
-        ProcessResult.process_code == days.final_process,
-        ProcessResult.ended_at.is_not(None),
-    )
+    return order_finished(days.final_process)
+
+
+def _has_empty(days: Days) -> Any:
+    """ "없음"이 하나라도 있는 견적: 값의 없음, 또는 비어 있는 확정 필수 머리 칸.
+
+    화면의 "없음 n"(app.estimate.shown_missing)이 1 이상인 견적과 같다.
+    """
+    heads = [
+        func.coalesce(func.trim(getattr(Estimate, name)), "") == "" for name in days.head_required
+    ]
+    return or_(Estimate.missing_count > 0, *heads)
 
 
 def _latest_lot_inspection() -> Any:
@@ -125,7 +137,7 @@ _DRAFT = Estimate.status == "draft"
 FOCUSES: dict[str, dict[str, Focus]] = {
     "orders": {
         "overdue": Focus(
-            "납기 지남",
+            "납기 지남(작업지시 수)",
             lambda d: [~_finished(d), ProductionOrder.due_date < d.today],
             "danger",
         ),
@@ -138,7 +150,7 @@ FOCUSES: dict[str, dict[str, Focus]] = {
             ],
             "warn",
         ),
-        "not_started": Focus("시작 전", lambda d: [~_has_result()]),
+        "not_started": Focus("시작 전", lambda d: [~_has_result(), ~_finished(d)]),
         "in_progress": Focus("진행 중", lambda d: [_has_result(), ~_finished(d)]),
         "completed": Focus("완료", lambda d: [_finished(d)]),
     },
@@ -226,13 +238,13 @@ FOCUSES: dict[str, dict[str, Focus]] = {
     "estimates": {
         "draft": Focus("작성 중", lambda d: [_DRAFT]),
         "missing": Focus(
-            "빈 값이 있는 견적",
-            lambda d: [_DRAFT, Estimate.missing_count > 0],
+            "없음이 있는 견적",
+            lambda d: [_DRAFT, _has_empty(d)],
             "warn",
         ),
         "estimated": Focus(
             "추정값을 확인할 견적",
-            lambda d: [_DRAFT, Estimate.estimated_count > 0],
+            lambda d: [_DRAFT, open_estimated_count() > 0],
             "warn",
         ),
         "confirmed_week": Focus(
@@ -390,8 +402,8 @@ def _urgent_claims(db: Session, days: Days) -> list[UrgentRow]:
 
 
 def _urgent_estimates(db: Session, days: Days) -> list[UrgentRow]:
-    rows = db.scalars(
-        select(Estimate)
+    rows = db.execute(
+        select(Estimate, open_estimated_count())
         .where(_DRAFT, Estimate.data_source == days.data_kind)
         .order_by(Estimate.updated_at, Estimate.id)
         .limit(URGENT_ROWS)
@@ -401,13 +413,13 @@ def _urgent_estimates(db: Session, days: Days) -> list[UrgentRow]:
             id=row.id,
             title=f"{row.estimate_no} {row.title}",
             detail=(
-                f"{row.customer_name or '거래처 없음'} · 빈 값 {row.missing_count}개"
-                f" · 추정값 {row.estimated_count}개"
+                f"{row.customer_name or '거래처 없음'}"
+                f" · 없음 {shown_missing(days.head_required, row)} · 추정 {open_count}"
             ),
             late=False,
             q=row.estimate_no,
         )
-        for row in rows
+        for row, open_count in rows
     ]
 
 

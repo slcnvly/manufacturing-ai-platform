@@ -4,8 +4,9 @@
 - 제작 건 × 공정마다 실적 1줄(시작·종료 시각, 외주처, 비고). 같은 공정을 다시 저장하면 덮어쓴다.
 - 종료 시각만 넣을 수 없고, 종료는 시작보다 앞설 수 없고, 지금보다 뒤의 시각은 넣을 수 없다.
 - 소요 시간은 시작·종료가 모두 있을 때만 돌려준다(없으면 null, 0으로 치지 않는다).
-- 제작 건 상태: 실적이 없으면 "시작 전", 마지막 공정(회사 프로필의 포장 공정, 없으면 표준 공정의
-  마지막)의 종료 시각이 있으면 "완료", 그 밖은 "진행 중".
+- 제작 건 상태: 마지막 공정(회사 프로필의 포장 공정, 없으면 표준 공정의 마지막)의 종료 시각이
+  있거나 출하가 모두 나갔으면 "완료", 실적이 없으면 "시작 전", 그 밖은 "진행 중".
+  첫 화면의 "납기 지남"도 같은 기준을 쓴다(app.trace.order_finished).
 - 제작 건 자체(수주번호, 작업지시 확정 시각)는 이 화면에서 만들거나 고치지 않는다. 삭제 API는 없다.
 권한: PRC 읽기 / 쓰기. 금액은 다루지 않는다.
 """
@@ -27,6 +28,7 @@ from app.db import get_db
 from app.list_summary import focus_conditions
 from app.models import Customer, ProcessResult, ProductionOrder
 from app.permissions import require_permission
+from app.trace import order_finished
 
 router = APIRouter(prefix="/prc", tags=["prc"])
 
@@ -121,20 +123,23 @@ def _names(profile: CompanyProfile) -> dict[str, str]:
 
 
 def _progress(
-    order: ProductionOrder, customer_name: str, rows: list[ProcessResult], profile: CompanyProfile
+    order: ProductionOrder,
+    customer_name: str,
+    rows: list[ProcessResult],
+    profile: CompanyProfile,
+    finished: bool,
 ) -> OrderProgress:
     names = _names(profile)
-    final = final_process_code(profile)
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
     running = sorted(
         (r for r in rows if r.started_at is not None and r.ended_at is None),
         key=lambda r: position.get(r.process_code, len(position)),
     )
     state: State = "in_progress"
-    if not rows:
-        state = "not_started"
-    elif any(r.process_code == final and r.ended_at is not None for r in rows):
+    if finished:
         state = "completed"
+    elif not rows:
+        state = "not_started"
     return OrderProgress(
         id=order.id,
         order_no=order.order_no,
@@ -196,9 +201,12 @@ def order_processes(db: Session, order: ProductionOrder, settings: Settings) -> 
     customer_name = db.scalar(
         select(Customer.customer_name).where(Customer.id == order.customer_id)
     )
+    finished = db.scalar(
+        select(order_finished(final_process_code(profile))).where(ProductionOrder.id == order.id)
+    )
     return OrderProcesses(
         data_kind=settings.data_kind,
-        order=_progress(order, customer_name or "", rows, profile),
+        order=_progress(order, customer_name or "", rows, profile, bool(finished)),
         processes=[_process_out(code, profile, by_code.get(code), vendors) for code in codes],
     )
 
@@ -257,19 +265,15 @@ def list_orders(
             )
         )
     any_row = exists().where(ProcessResult.production_order_id == ProductionOrder.id)
-    finished = exists().where(
-        ProcessResult.production_order_id == ProductionOrder.id,
-        ProcessResult.process_code == final_process_code(profile),
-        ProcessResult.ended_at.is_not(None),
-    )
+    finished = order_finished(final_process_code(profile))
     if state == "not_started":
-        conditions.append(~any_row)
+        conditions.extend([~any_row, ~finished])
     elif state == "completed":
         conditions.append(finished)
     elif state == "in_progress":
         conditions.extend([any_row, ~finished])
     base = (
-        select(ProductionOrder, Customer.customer_name)
+        select(ProductionOrder, Customer.customer_name, finished.label("is_finished"))
         .join(Customer, Customer.id == ProductionOrder.customer_id)
         .where(*conditions)
     )
@@ -279,7 +283,7 @@ def list_orders(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
-    rows: dict[int, list[ProcessResult]] = {order.id: [] for order, _name in found}
+    rows: dict[int, list[ProcessResult]] = {order.id: [] for order, _name, _done in found}
     if rows:
         for row in db.scalars(
             select(ProcessResult).where(ProcessResult.production_order_id.in_(rows))
@@ -287,7 +291,10 @@ def list_orders(
             rows[row.production_order_id].append(row)
     return OrderProgressPage(
         data_kind=settings.data_kind,
-        items=[_progress(order, name, rows[order.id], profile) for order, name in found],
+        items=[
+            _progress(order, name, rows[order.id], profile, bool(done))
+            for order, name, done in found
+        ],
         total=total,
         page=page,
         page_size=page_size,

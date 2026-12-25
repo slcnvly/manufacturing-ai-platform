@@ -1,6 +1,13 @@
 // Autodesk 비교 화면 두 곳(도면 항목 / 현장 부재 목록)이 함께 쓰는 말과 표시.
 export const AUTODESK_KEY = ['qte', 'autodesk'] as const
 
+// 비교 화면을 보여 주는가(서버의 연결 상태 사유). 이 기능을 쓰지 않는 회사, 꺼 둔 서버, 키가 없는 서버에서는
+// 메뉴도 안내도 보이지 않는다. 키를 넣고 켜면 나타난다.
+const HIDDEN = new Set(['not_offered', 'disabled', 'no_key'])
+export function autodeskShown(reason: string | null): boolean {
+  return reason === null || !HIDDEN.has(reason)
+}
+
 export const RUN_STATUS: Record<string, { text: string; color: string }> = {
   queued: { text: '기다리는 중', color: 'default' },
   running: { text: '읽는 중', color: 'processing' },

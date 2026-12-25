@@ -7,6 +7,7 @@ import type { TableColumnsType, UploadFile } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type { CadFileDetail, CadFileSummary, CadJobStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
@@ -113,7 +114,7 @@ export function CadAnalysisPage() {
     { title: '도면번호(추출)', dataIndex: 'drawing_no', render: (v: string | null) => v ?? '-' },
     { title: '모델 코드', dataIndex: 'model_code', render: (v: string | null) => v ?? '-' },
     { title: '확정 Feature', dataIndex: 'confirmed_features' },
-    { title: '업로드', key: 'uploaded', render: (_, f) => `${f.uploaded_by_login_id ?? '-'} · ${dayjs(f.uploaded_at).format('MM-DD HH:mm')}` },
+    { title: '업로드', key: 'uploaded', render: (_, f) => `${accountName(f.uploaded_by_login_id ?? '-')} · ${dayjs(f.uploaded_at).format('MM-DD HH:mm')}` },
   ]
   return (
     <>

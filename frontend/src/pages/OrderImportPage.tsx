@@ -19,6 +19,7 @@ import {
 import type { TableColumnsType, UploadFile } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ImportBatch, ImportRow, ImportStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
@@ -244,16 +245,16 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
               children: `전체 ${b.total_rows} / 정상 ${b.valid_rows} / 오류 ${b.error_rows}`,
             },
             { key: 'sha', label: 'SHA-256', children: <Typography.Text code>{b.file_sha256.slice(0, 16)}…</Typography.Text> },
-            { key: 'uploaded', label: '업로드', children: `${b.uploaded_by_login_id ?? '-'} · ${formatTime(b.uploaded_at)}` },
+            { key: 'uploaded', label: '업로드', children: `${accountName(b.uploaded_by_login_id ?? '-')} · ${formatTime(b.uploaded_at)}` },
             {
               key: 'confirmed',
               label: '확정',
-              children: b.confirmed_at ? `${b.confirmed_by_login_id ?? '-'} · ${formatTime(b.confirmed_at)}` : '-',
+              children: b.confirmed_at ? `${accountName(b.confirmed_by_login_id ?? '-')} · ${formatTime(b.confirmed_at)}` : '-',
             },
             {
               key: 'cancelled',
               label: '취소',
-              children: b.cancelled_at ? `${b.cancelled_by_login_id ?? '-'} · ${formatTime(b.cancelled_at)}` : '-',
+              children: b.cancelled_at ? `${accountName(b.cancelled_by_login_id ?? '-')} · ${formatTime(b.cancelled_at)}` : '-',
             },
           ]}
         />
@@ -332,7 +333,7 @@ export function OrderImportPage() {
       dataIndex: 'error_rows',
       render: (value: number) => (value > 0 ? <Typography.Text type="danger">{value}</Typography.Text> : value),
     },
-    { title: '업로더', dataIndex: 'uploaded_by_login_id' },
+    { title: '업로더', dataIndex: 'uploaded_by_login_id', render: (id: string | null) => accountName(id ?? '-') },
     { title: '업로드 시각', dataIndex: 'uploaded_at', render: (value: string) => formatTime(value) },
   ]
 

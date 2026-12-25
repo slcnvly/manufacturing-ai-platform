@@ -13,8 +13,9 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
-from http.cookiejar import CookieJar
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from sqlalchemy import Engine
 
@@ -43,8 +44,14 @@ class Caller(Protocol):
 class Api:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
+        # 배포용 구성의 세션 쿠키는 HTTPS 전용이다. 같은 컨테이너 안의 주소(루프백)로 부를 때만
+        # http에서도 돌려보낸다(그 밖의 http 주소로는 보내지 않는다).
+        loopback = urlsplit(self.base_url).hostname in ("127.0.0.1", "localhost", "::1")
+        policy = DefaultCookiePolicy(
+            secure_protocols=("http", "https", "wss") if loopback else ("https", "wss")
+        )
         handlers: list[urllib.request.BaseHandler] = [
-            urllib.request.HTTPCookieProcessor(CookieJar())
+            urllib.request.HTTPCookieProcessor(CookieJar(policy))
         ]
         # 배포용 구성에서는 세션 쿠키가 HTTPS 전용이다. 자체 서명 인증서는 그 인증 기관 파일
         # (FLOW_CA_FILE)을 믿게 한다(검증을 끄지 않는다).
