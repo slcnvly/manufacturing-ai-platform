@@ -47,6 +47,7 @@ import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
 import { JOB_STATUS } from './CadAnalysisPage'
+import { SiteAutodeskPanel } from './SiteAutodeskPanel'
 import { SiteMastersPanel } from './SiteMastersPanel'
 
 const SITE_KEY = ['qte', 'sites'] as const
@@ -870,6 +871,7 @@ export function SiteMemberListPage() {
             canWrite={canWrite}
           />
         )}
+        <SiteAutodeskPanel siteId={site?.id ?? null} canWrite={canWrite} />
       </Flex>
     </>
   )

@@ -364,6 +364,28 @@ test.describe('관리자', () => {
     await expect(lines.locator('input')).toHaveCount(0)
   })
 
+  test('10b 도면 인식 비교 — 연결되기 전의 안내, 현장의 비교와 두 벌 요약, 길이·수량 없음 표시 (QTE-02)', async ({ page }) => {
+    await open(page, '/qte-02', '부재 목록', false)
+    await pickSite(page, SEED_SITE)
+    // 접혀 있다가 펼칠 때 보인다
+    await expect(page.getByTestId('autodesk-not-connected')).toHaveCount(0)
+    await page.getByText('도면 인식 비교 (지금 방식 · Autodesk)').click()
+    const panel = page.getByTestId('site-autodesk')
+    await expect(panel.getByTestId('autodesk-not-connected')).toContainText('아직 연결되지 않음')
+    await expect(panel.getByRole('button', { name: '이 현장을 Autodesk로 읽기' })).toHaveCount(0)
+    // 이 현장의 도면은 DXF라 견줄 수 없는 이유가 보인다
+    await expect(panel.getByText('아직 견줄 수 없습니다: DWG가 아닌 도면이 있음')).toBeVisible()
+    await expect(panel.getByTestId('site-autodesk-summary')).toContainText('전체 · 현장 0곳')
+    await expect(panel.getByTestId('site-autodesk-summary')).toContainText('도면에 길이·수량이 없는 현장을 뺀 결과 · 현장 0곳')
+    // 표시는 저장되고 다시 지울 수 있다(뒤의 테스트에 남기지 않는다)
+    const lacks = panel.getByRole('checkbox', { name: '도면에 길이나 수량이 적혀 있지 않은 현장' })
+    await lacks.click()
+    await expect(lacks).toBeChecked()
+    await lacks.click()
+    await expect(lacks).not.toBeChecked()
+    await expectNoSyntheticWords(page)
+  })
+
   test('11 현장 견적 — 단가 출처(협의·일반·직접 입력), 차감 줄, 판·최종 표시', async ({ page }) => {
     await open(page, '/qte-03?view=rule', '견적', false)
     await pickSite(page, SEED_SITE)

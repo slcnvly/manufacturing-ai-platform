@@ -63,6 +63,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cad_file.reprocess_requested': '도면 다시 처리',
   'cad_file.autodesk_requested': '도면 Autodesk로 읽기',
   'cli.autodesk_enqueued': 'CLI Autodesk 대기열 넣기',
+  'site.autodesk_requested': '현장 도면 Autodesk로 읽기',
+  'site.drawing_values_marked': '도면에 길이·수량 없음 표시',
   'qte_bom.generated': 'BOM 생성',
   'bom_template_line.formulas_updated': 'BOM 시스템용 산식 저장',
   'quote_document.created': '견적서 작성',
