@@ -36,7 +36,7 @@ from types import FrameType
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Engine, func, select, text, update
+from sqlalchemy import Engine, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -548,28 +548,6 @@ def resume(db: Session) -> int:
         .returning(ExtStatusCursor.id)
     ).all()
     return len(rows)
-
-
-def prune(db: Session, settings: Settings) -> int:
-    """보관 기간이 지난 원본 스냅샷을 지운다. 돌려주는 값: 지운 수. commit은 호출한 쪽이 한다.
-
-    상태가 바뀐 스냅샷(그 라인의 바로 앞 스냅샷과 상태가 다른 것, 라인의 첫 스냅샷)은 남긴다.
-    상태 행(equipment_telemetry)과 알람 구간은 건드리지 않는다.
-    """
-    deleted = db.execute(
-        text(
-            "DELETE FROM ext_status_snapshots WHERE id IN ("
-            " SELECT id FROM ("
-            "  SELECT id, collected_at, line_state,"
-            "   lag(line_state) OVER (PARTITION BY line_code ORDER BY snapshot_id) AS previous"
-            "  FROM ext_status_snapshots) s"
-            " WHERE s.collected_at < now() - make_interval(days => :days)"
-            "  AND s.previous IS NOT NULL AND s.previous = s.line_state)"
-            " RETURNING id"
-        ),
-        {"days": settings.ext_status_retention_days},
-    ).all()
-    return len(deleted)
 
 
 def _log_round(result: RoundResult) -> None:
