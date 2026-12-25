@@ -1,0 +1,129 @@
+/* 현장 화면(/pop). 가로 태블릿 1280×800이 기준이고, 넓은 화면에서는 가운데로 넓어진다.
+   색은 회사 화면 설정(CompanyScreens.field.colors)이 변수로 준다. */
+.pop {
+  --pop-main: #24466a;
+  --pop-panel: #e3eaf3;
+  --pop-disabled: #dce3ea;
+  --pop-disabled-text: #657487;
+  --pop-title: #1d3045;
+  --pop-text: #637589;
+  --pop-border: #e4ecef;
+  --pop-warn: #80530b;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #fafcfb;
+  color: var(--pop-title);
+  font-size: 19px;
+  line-height: 1.4;
+}
+.pop-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 72px;
+  padding: 8px 32px;
+  border-radius: 0 0 20px 20px;
+  background: var(--pop-main);
+  color: #fff;
+}
+.pop-header-name { flex: 1; min-width: 0; font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pop-logo { display: inline-flex; padding: 5px 10px; border-radius: 6px; background: #fff; }
+.pop-logo img { display: block; height: 30px; max-width: 170px; object-fit: contain; }
+.pop-header button {
+  min-height: 56px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.pop-header button:hover { background: rgba(255, 255, 255, 0.12); }
+.pop-link::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 50%; background: currentColor; }
+.pop-link { min-width: 150px; }
+.pop-link.is-off { color: #ffd9a0; }
+.pop-main { flex: 1; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1680px; margin: 0 auto; padding: 18px 32px 20px; box-sizing: border-box; }
+.pop-title-row { display: flex; align-items: flex-start; gap: 20px; }
+.pop-title-row > :first-child { flex: 1; min-width: 0; }
+.pop h1 { margin: 0; font-size: 32px; line-height: 1.3; font-weight: 700; color: var(--pop-title); }
+.pop-sub { margin: 4px 0 0; color: var(--pop-text); font-size: 20px; }
+.pop-body { flex: 1; display: grid; gap: 20px; align-content: stretch; min-height: 0; }
+.pop-foot { display: grid; gap: 18px; }
+.pop-row { display: flex; gap: 18px; flex-wrap: wrap; }
+
+/* 단추: 높이 64px(56px 아래로 내려가지 않는다), 글은 왼쪽 */
+.pop-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--pop-panel);
+  color: var(--pop-title);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.pop-btn.is-main { background: var(--pop-main); color: #fff; }
+.pop-btn.is-plain { background: #fff; box-shadow: inset 0 0 0 1px var(--pop-border); }
+.pop-btn.is-wide { width: 100%; }
+.pop-btn.is-selected { box-shadow: inset 0 0 0 3px var(--pop-main); }
+.pop-btn:disabled { background: var(--pop-disabled); color: var(--pop-disabled-text); cursor: not-allowed; }
+.pop-btn:focus-visible, .pop-header button:focus-visible, .pop-input:focus-visible { outline: 3px solid #f0a020; outline-offset: 2px; }
+
+.pop-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 22px 26px; border: 1px solid var(--pop-border); border-radius: 16px; background: #fff; }
+.pop-card.is-tint { border-color: transparent; background: var(--pop-panel); }
+.pop-card h2 { margin: 0; font-size: 21px; font-weight: 700; color: var(--pop-title); }
+.pop-card .pop-end { margin-top: auto; }
+.pop-big { font-size: 30px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.pop-huge { font-size: 38px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.pop-muted { color: var(--pop-text); }
+.pop-warn { color: var(--pop-warn); font-weight: 600; }
+.pop-small { font-size: 17px; }
+
+.pop-notice { padding: 11px 24px; border-radius: 10px; background: #fff0d3; color: var(--pop-warn); }
+.pop-fail { display: flex; align-items: center; gap: 16px; padding: 10px 16px 10px 24px; border-radius: 10px; background: #fdeceb; color: #a3261d; font-weight: 600; }
+.pop-fail > :first-child { flex: 1; }
+
+.pop-list { display: flex; flex-direction: column; gap: 12px; }
+.pop-pick { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 72px; padding: 12px 22px; border: 1px solid var(--pop-border); border-radius: 12px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pop-pick > :first-child { flex: 1; min-width: 0; }
+.pop-pick.is-selected { box-shadow: inset 0 0 0 3px var(--pop-main); }
+.pop-pick b { font-size: 21px; }
+
+.pop-table { width: 100%; border-collapse: collapse; }
+.pop-table th { padding: 10px 14px; background: var(--pop-panel); text-align: left; font-weight: 700; }
+.pop-table td { padding: 12px 14px; border-bottom: 1px solid var(--pop-border); vertical-align: middle; }
+
+.pop-kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0; }
+.pop-kv dt { color: var(--pop-text); }
+.pop-kv dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* 창 안: 입력칸과 숫자판 */
+.pop-dialog { display: flex; flex-direction: column; gap: 16px; font-size: 19px; color: var(--pop-title); }
+.pop-dialog .pop-foot { margin-top: 4px; }
+.pop-field { display: flex; flex-direction: column; gap: 6px; }
+.pop-field > span { color: var(--pop-text); }
+.pop-input { width: 100%; min-height: 60px; padding: 8px 16px; box-sizing: border-box; border: 2px solid #c9d5db; border-radius: 10px; background: #fff; color: inherit; font: inherit; font-size: 22px; }
+textarea.pop-input { min-height: 96px; }
+.pop-input.is-active { border-color: var(--pop-main); }
+.pop-number { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 24px; align-items: start; }
+.pop-number-fields { display: grid; gap: 14px; }
+.pop-number .pop-input { font-size: 28px; font-weight: 700; text-align: right; }
+.pop-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.pop-pad button { min-height: 72px; border: 0; border-radius: 12px; background: var(--pop-panel); color: var(--pop-title); font: inherit; font-size: 28px; font-weight: 700; cursor: pointer; }
+.pop-pad button:disabled { color: var(--pop-disabled-text); cursor: not-allowed; }
+
+@media (max-width: 900px) {
+  .pop-main { padding: 14px 16px; }
+  .pop-body, .pop-foot { grid-template-columns: 1fr !important; }
+  .pop-number { grid-template-columns: 1fr; }
+  .pop-title-row { flex-direction: column; }
+}

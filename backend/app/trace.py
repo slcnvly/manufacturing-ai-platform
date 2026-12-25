@@ -12,13 +12,14 @@ from typing import Any
 from sqlalchemy import Subquery, func, select
 from sqlalchemy.orm import Session
 
-from app.company import InspectionType
+from app.company import CompanyProfile, InspectionType
 from app.models import (
     CadFeature,
     CadFile,
     Claim,
     Customer,
     Inspection,
+    InspectionRequirement,
     MaterialLot,
     MaterialUsage,
     ProductionOrder,
@@ -35,10 +36,41 @@ def local_date(column: Any) -> Any:
     return func.date(func.timezone(TIME_ZONE, column))
 
 
+def shipment_checks(profile: CompanyProfile) -> list[InspectionType]:
+    """출하 전에 볼 검사 종류: 늘 필요한 것과, 건마다 적용 여부를 정하는 것(inspection_gaps용)."""
+    return [t for t in profile.inspection_types if t.required_for_shipment or t.applies_by_order]
+
+
+def inspection_decisions(db: Session, order_id: int) -> dict[str, bool]:
+    """이 건에서 정한 검사 적용 여부(검사 종류 코드 → 적용하는가). 정하지 않은 종류는 없다."""
+    return {
+        kind: applicable
+        for kind, applicable in db.execute(
+            select(
+                InspectionRequirement.inspection_type, InspectionRequirement.is_applicable
+            ).where(InspectionRequirement.production_order_id == order_id)
+        )
+    }
+
+
 def inspection_gaps(
-    db: Session, order_id: int, required: Sequence[InspectionType]
+    db: Session, order_id: int, checks: Sequence[InspectionType]
 ) -> list[InspectionType]:
-    """출하에 필요한 검사 가운데 가장 최근 결과가 합격이 아닌 것(검사 기록이 없는 것 포함)."""
+    """출하에 필요한 검사 가운데 가장 최근 결과가 합격이 아닌 것(검사 기록이 없는 것 포함).
+
+    건마다 적용 여부를 정하는 종류(applies_by_order)는 정한 값을 따른다: 적용이면 필요하고,
+    해당 없음이면 묻지 않는다. 정하지 않았으면 회사 기본값(required_for_shipment)이다.
+    """
+    decided = inspection_decisions(db, order_id) if any(t.applies_by_order for t in checks) else {}
+    required = [
+        t
+        for t in checks
+        if (
+            decided.get(t.code, t.required_for_shipment)
+            if t.applies_by_order
+            else t.required_for_shipment
+        )
+    ]
     latest: dict[str, str] = {}
     for kind, result in db.execute(
         select(Inspection.inspection_type, Inspection.result)

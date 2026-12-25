@@ -4,6 +4,7 @@
 // 이 폴더에 없는 회사는 빈 값이다(끼울 화면 없음).
 import type { ComponentType, ReactNode } from 'react'
 import type { RuleQuote } from '../api/types'
+import type { FieldSetup, JobDetail } from '../field/types'
 
 // 견적 구조 원가(QTE-03)의 회사 화면
 export interface QuoteStructureScreens {
@@ -29,8 +30,30 @@ export interface CompanyBrand {
   logo?: string
 }
 
+// 현장 화면(/pop)의 회사 부분: 색, 부르는 말, 작업 한 건의 화면 셋(시작 전 확인, 작업 기록, 마감·검사).
+// 오늘 작업 화면과 창·숫자판·저장은 공통이다(src/field).
+export interface JobPageProps {
+  job: JobDetail
+  setup: FieldSetup
+}
+
+export interface CompanyFieldScreens {
+  colors: { main: string; panel: string; disabled: string; disabledText: string; title: string; text: string }
+  words: {
+    // 작업지시 번호를 부르는 말
+    jobNo: string
+    // 번호 찾기 단추(오늘 작업 화면의 위쪽과 아래쪽)
+    search: string
+    find: string
+  }
+  PrepPage: ComponentType<JobPageProps>
+  WorkPage: ComponentType<JobPageProps>
+  FinishPage: ComponentType<JobPageProps>
+}
+
 export interface CompanyScreens {
   brand?: CompanyBrand
+  field?: CompanyFieldScreens
   quoteStructure?: QuoteStructureScreens
   importForms?: ImportFormScreen[]
 }

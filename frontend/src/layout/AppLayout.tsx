@@ -36,6 +36,8 @@ export function AppLayout() {
   const items: MenuProps['items'] = [
     // 첫 화면(역할별 할 일)은 메뉴 맨 위에 둔다
     { key: '/', label: '첫 화면 · 할 일' },
+    // 현장 작업자용 전체 화면(쓰는 회사에서만)
+    ...(me.field_screens && me.permissions.PRC !== undefined ? [{ key: '/pop', label: '현장 화면' }] : []),
     ...visibleGroups.map((group) => ({
       key: group.code,
       label: group.name,

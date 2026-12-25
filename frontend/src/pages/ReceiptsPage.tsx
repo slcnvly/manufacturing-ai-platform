@@ -26,6 +26,7 @@ interface LotForm {
   weight_kg: string
   unit_price?: string
   mill_cert_no?: string
+  heat_no?: string
   remarks?: string
 }
 
@@ -34,7 +35,7 @@ function blankToNull(value: string | undefined): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-function payloadOf(values: LotForm, priceVisible: boolean, isNew: boolean) {
+function payloadOf(values: LotForm, priceVisible: boolean, heatVisible: boolean, isNew: boolean) {
   return {
     ...(isNew ? { lot_no: blankToNull(values.lot_no) } : {}),
     received_on: values.received_on.format('YYYY-MM-DD'),
@@ -44,6 +45,7 @@ function payloadOf(values: LotForm, priceVisible: boolean, isNew: boolean) {
     weight_kg: values.weight_kg,
     ...(priceVisible ? { unit_price: blankToNull(values.unit_price) } : {}),
     mill_cert_no: blankToNull(values.mill_cert_no),
+    ...(heatVisible ? { heat_no: blankToNull(values.heat_no) } : {}),
     remarks: blankToNull(values.remarks),
   }
 }
@@ -122,11 +124,11 @@ export function ReceiptsPage() {
       editing === 'new' || editing === null
         ? apiFetch<MaterialLot>('/inb/material-lots', {
             method: 'POST',
-            body: { ...payloadOf(values, priceVisible, true), ...(plan !== null ? { inbound_plan_id: plan.id } : {}) },
+            body: { ...payloadOf(values, priceVisible, me.field_screens, true), ...(plan !== null ? { inbound_plan_id: plan.id } : {}) },
           })
         : apiFetch<MaterialLot>(`/inb/material-lots/${editing.id}`, {
             method: 'PATCH',
-            body: payloadOf(values, priceVisible, false),
+            body: payloadOf(values, priceVisible, me.field_screens, false),
           }),
     onSuccess: (lot) => {
       message.success(`저장했습니다. 원자재 LOT ${lot.lot_no}`)
@@ -177,6 +179,7 @@ export function ReceiptsPage() {
           received_on: dayjs(editing.received_on),
           unit_price: editing.unit_price ?? undefined,
           mill_cert_no: editing.mill_cert_no ?? undefined,
+          heat_no: editing.heat_no ?? undefined,
           remarks: editing.remarks ?? undefined,
         }
       : plan !== null
@@ -394,6 +397,12 @@ export function ReceiptsPage() {
           <Form.Item label="재질 성적서 번호" name="mill_cert_no" rules={[{ max: 100 }]}>
             <Input />
           </Form.Item>
+          {/* 현장 화면에서 자재를 대조할 때 쓰는 번호. 현장 화면을 쓰는 회사에서만 적는다 */}
+          {me.field_screens && (
+            <Form.Item label="Heat No." name="heat_no" rules={[{ max: 100 }]}>
+              <Input />
+            </Form.Item>
+          )}
           <Form.Item label="비고" name="remarks" rules={[{ max: 500 }]}>
             <Input.TextArea rows={2} />
           </Form.Item>
