@@ -42,6 +42,8 @@ SCENARIO = Scenario(
     lots_max=3,
     quantity_range=(500, 5000, 100),
     partial_ship_share=0.15,
+    # 시연용(사용자 지시 2026-12-26): 넣는 날 기준으로 납기 지난 수주는 2건만 둔다.
+    late_open_orders=2,
     products=(
         ("VP-CH", "잔넬"),
         ("VP-TB", "T바"),

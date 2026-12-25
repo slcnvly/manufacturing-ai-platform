@@ -71,8 +71,37 @@ def test_flow_site_estimate_needs_confirmed_member_list(
     bolt = next(s for s in made["sections"] if s["key"] == "bolts")["lines"][0]["line_key"]
     done = _finish(client, made, {(bolt, "quantity"): "100", ("transport:1", "price"): "300000"})
     assert done.status_code == 200, done.text
-    blocked = _work(client, done.json()["id"])
+    estimate_id = done.json()["id"]
+    blocked = _work(client, estimate_id)
     assert blocked.status_code == 409 and "부재 목록" in blocked.json()["detail"]
+    # 막히기 전에 알린다: 자료 고르기, 견적, 할 일, 서류 묶음이 같은 안내와 주소를 준다
+    step = {
+        "message": "부재 목록을 먼저 확정해 주세요",
+        "link": f"/qte-02?site={site['id']}",
+        "action": "부재 목록 확정하기",
+    }
+    assert made["first_step"] == step
+
+    def source() -> Any:
+        params = {"source_type": "member_list"}
+        return client.get("/qte/estimate-sources", params=params).json()["items"][0]
+
+    assert source()["first_step"] == step
+    assert client.get("/flow/todos").json()["work_orders_to_make"][0]["first_step"] == step
+    chain = client.get(f"/flow/estimates/{estimate_id}/chain").json()
+    assert chain["first_step"] == step and chain["next_step"] == "부재 목록 확정하기"
+    # 첫 화면의 할 일도 같은 순서: 부재 목록 확정이 맨 앞이고, 작업지시 줄도 그 화면으로 간다
+    sections = client.get("/flow/home").json()["sections"]
+    filled = [s["key"] for s in sections if s["total"]]
+    assert filled[0] == "members_open"
+    todo = next(s for s in sections if s["key"] == "work_todo")["rows"][0]
+    assert todo["link"] == step["link"] and todo["action"] == step["action"]
+    # 확정하면 안내가 사라지고 작업지시를 만들 수 있다
+    confirm = client.post(f"/qte/member-lists/{draft['id']}/confirm", headers=CSRF)
+    assert confirm.status_code == 200, confirm.text
+    assert source()["first_step"] is None
+    assert client.get(f"/qte/estimates/{estimate_id}").json()["first_step"] is None
+    assert _work(client, estimate_id).status_code == 201
 
 
 def test_board_sites_move_through_steps(

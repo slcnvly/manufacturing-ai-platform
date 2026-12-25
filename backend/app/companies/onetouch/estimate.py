@@ -34,6 +34,7 @@ from app.estimate import (
     Column,
     Computed,
     EstimateKit,
+    FirstStep,
     Section,
     SourceOption,
     SummaryRow,
@@ -377,6 +378,13 @@ def new_line(section: str, number: int) -> list[ValueDraft]:
     return out
 
 
+def confirm_members(site_id: int) -> FirstStep:
+    """부재 목록이 확정되지 않은 현장에서 먼저 할 일(그 현장의 부재 목록 화면으로 간다)."""
+    return FirstStep(
+        "부재 목록을 먼저 확정해 주세요", f"/qte-02?site={site_id}", "부재 목록 확정하기"
+    )
+
+
 def sources(db: Session, settings: Settings, source_type: str) -> Sequence[SourceOption]:
     """현장마다 가장 최근의 부재 목록(확정한 것이 있으면 그것). 최근 것부터."""
     rows = db.execute(
@@ -386,14 +394,28 @@ def sources(db: Session, settings: Settings, source_type: str) -> Sequence[Sourc
         .order_by((MemberList.status == "confirmed").desc(), MemberList.id.desc())
         .limit(1000)
     ).all()
+    worked = set(
+        db.scalars(select(ProductionOrder.site_id).where(ProductionOrder.site_id.is_not(None)))
+    )
     seen: set[int] = set()
     out: list[SourceOption] = []
     for member_list, site_no, site_name in rows:
         if member_list.site_id in seen:
             continue
         seen.add(member_list.site_id)
-        state = "부재 목록 확정" if member_list.status == "confirmed" else "부재 목록 고치는 중"
-        out.append(SourceOption(member_list.id, f"{site_no} · {site_name}", state))
+        confirmed = member_list.status == "confirmed"
+        out.append(
+            SourceOption(
+                member_list.id,
+                f"{site_no} · {site_name}",
+                "부재 목록 확정" if confirmed else "부재 목록 고치는 중",
+                first_step=(
+                    None
+                    if confirmed or member_list.site_id in worked
+                    else confirm_members(member_list.site_id)
+                ),
+            )
+        )
     out.sort(key=lambda o: -o.source_id)
     return out[:100]
 
@@ -441,6 +463,14 @@ def work_made(db: Session, estimate: Any) -> bool:
     return bool(count)
 
 
+def first_step(db: Session, estimate: Any) -> FirstStep | None:
+    """작업지시를 만들려면 부재 목록부터 확정해야 한다. 이미 작업지시가 있으면 알리지 않는다."""
+    found = _site_of(db, estimate)
+    if found is None or found[0].status == "confirmed" or work_made(db, estimate):
+        return None
+    return confirm_members(found[1].id)
+
+
 def to_work(request: WorkRequest) -> Sequence[Any]:
     """확정한 견적의 부재 목록을 구역 × 견적 규격으로 묶어 작업지시 건을 만든다."""
     from app.site_order_api import build_site_orders
@@ -474,6 +504,7 @@ def to_work(request: WorkRequest) -> Sequence[Any]:
 KIT = EstimateKit(
     to_work=to_work,
     work_made=work_made,
+    first_step=first_step,
     site_source=SOURCE,
     source_types={SOURCE: "현장 부재 목록"},
     sections=SECTIONS,
