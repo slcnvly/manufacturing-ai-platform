@@ -46,7 +46,7 @@ from app.qte_autodesk_api import (
     _latest_runs,
 )
 from app.qte_site_api import _engine
-from app.qte_site_draft import merge_lines
+from app.qte_site_draft import merge_lines, spec_code
 from app.qte_site_drawing_api import AppSettings, Db, ReadUser, WriteUser, _site
 
 router = APIRouter(prefix="/qte", tags=["QTE-02"])
@@ -144,10 +144,8 @@ class SideFound(Side):
 
 
 class MemberRow(BaseModel):
-    shape: str
-    height: Decimal
-    width: Decimal
-    thickness: Decimal
+    # 규격 코드(부재 목록 초안이 만드는 코드와 같은 모양)
+    spec: str
     length_mm: Decimal
     quote: Side | None
     current: SideFound | None
@@ -353,10 +351,7 @@ def _rows(truth: Mapping[Key, Truth], current: Method, autodesk: Method) -> list
         )
     return [
         MemberRow(
-            shape=key[0],
-            height=key[1],
-            width=key[2],
-            thickness=key[3],
+            spec=spec_code(*key[:4]),
             length_mm=key[4],
             quote=None if right is None else Side(name=right.name, quantity=right.quantity),
             current=side(current, one, right),

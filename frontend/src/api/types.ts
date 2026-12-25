@@ -600,10 +600,7 @@ export interface MemberCompareSide {
 }
 
 export interface MemberCompareRow {
-  shape: string
-  height: string
-  width: string
-  thickness: string
+  spec: string
   length_mm: string
   quote: MemberCompareSide | null
   current: MemberCompareSide | null

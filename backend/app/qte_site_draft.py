@@ -34,7 +34,7 @@ SHAPE_PREFIX = {"square_tube": "SQ", "c_channel": "C"}
 MAX_DRAFT_LINES = 500
 
 
-def _spec_code(shape: str, height: Decimal, width: Decimal, thickness: Decimal) -> str:
+def spec_code(shape: str, height: Decimal, width: Decimal, thickness: Decimal) -> str:
     return f"{SHAPE_PREFIX[shape]}-{height.normalize():f}x{width.normalize():f}x{thickness:f}"
 
 
@@ -56,7 +56,7 @@ def _spec_id(
     )
     if found is not None:
         return found
-    code = _spec_code(shape, height, width, thickness)
+    code = spec_code(shape, height, width, thickness)
     if db.scalar(select(MemberSpec.id).where(MemberSpec.spec_code == code)) is not None:
         code = f"{code}-도면"
     row = MemberSpec(
