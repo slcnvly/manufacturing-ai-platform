@@ -448,7 +448,13 @@ test.describe('관리자', () => {
   test('13 품질 KPI 조회 — 계산식과 자료 없음 안내', async ({ page }) => {
     await open(page, '/kpi-02', '품질 KPI 조회')
     const table = page.locator('.ant-card').filter({ hasText: '품질 KPI' }).first()
-    await expect(table.locator('tr.ant-table-row')).toHaveCount(ctx.requiredInspections.length * 2 + 3)
+    // 검사 종류마다 불량률·첫 검사 합격률 두 줄, 그리고 클레임 발생률 한 줄
+    const kinds = ['입고검사', '수압 Test', '기밀 Test', '진공 Test', '출하검사']
+    await expect(table.locator('tr.ant-table-row')).toHaveCount(kinds.length * 2 + 1)
+    for (const kind of kinds) {
+      await expect(table).toContainText(`${kind} 불량률`)
+      await expect(table).toContainText(`${kind} 첫 검사 합격률`)
+    }
     await expect(table).toContainText('클레임 발생률')
     await expect(table).toContainText(/\d+ ÷ \d+/)
     await expect(page.getByText('공정별 불량 유형은 계산하지 않습니다')).toBeVisible()
