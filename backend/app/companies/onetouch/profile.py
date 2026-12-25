@@ -235,6 +235,9 @@ PROFILE = CompanyProfile(
     },
     # 도면에서 읽는 항목(31쪽 객체 정보). 항목·규칙은 [가정]
     drawing=DRAWING,
+    # 현장의 부재 목록을 Autodesk로도 읽어 견준다(QTE-02 "도면 인식 비교", 사용자 지시 2026-12-25).
+    # 키가 없으면 "아직 연결되지 않음"만 보인다. 실제 도면은 PM 확인 전에는 보내지 않는다
+    autodesk_compare=True,
     inspection_types=INSPECTION_TYPES,
     lead_time_kpis=LEAD_TIME_KPIS,
     product_families=PRODUCT_FAMILIES,
