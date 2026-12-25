@@ -50,7 +50,7 @@ def test_adm04_demo_recommends_control_and_transport(
         body = {"source_type": source_type, "source_id": sources["items"][0]["source_id"]}
         estimate = client.post("/qte/estimates", json=body, headers=CSRF).json()
         prices = {
-            (section["key"], line["key"]): cell
+            (section["key"], line["line_key"]): cell
             for section in estimate["sections"]
             if section["key"] in ("control", "transport")
             for line in section["lines"]
