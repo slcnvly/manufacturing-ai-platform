@@ -48,6 +48,7 @@ from app.iot.ext_status.source import (
     PASSWORD_CONFLICT,
     AuthExpired,
     AuthRejected,
+    CurrentLine,
     LineRejected,
     Snapshot,
     SourceConfigError,
@@ -75,6 +76,8 @@ MIN_POLL_SECONDS = 5
 # 받은 상태 → 상태 행의 상태. 여기 없는 값은 상태 행을 만들지 않고 건수만 센다.
 STATE_MAP = {"RUN": "RUN", "IDLE": "IDLE", "STOP": "STOP", "ALARM": "ALARM", "HOLD": "IDLE"}
 MAX_PRODUCED_COUNT = 2_000_000_000
+# 이력이 비어 있던 라인을 다시 물을 때 겹치는 시간 [가정: 두 서버의 시계 차이와 늦게 온 값을 넉넉히]
+EMPTY_LINE_OVERLAP = timedelta(hours=1)
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -435,15 +438,18 @@ def _collect_line(
     result: RoundResult,
 ) -> None:
     with Session(engine) as db:
-        after = db.scalar(
-            select(ExtStatusCursor.last_snapshot_id).where(
+        after, asked_at = db.execute(
+            select(ExtStatusCursor.last_snapshot_id, ExtStatusCursor.last_success_at).where(
                 ExtStatusCursor.line_code == line.line_code
             )
-        )
-    # 받은 것이 없던 라인만 첫 수집 범위만큼 과거부터 받는다
-    start = (
-        now - timedelta(minutes=settings.ext_status_first_window_minutes) if after is None else None
-    )
+        ).one()
+    # 받은 것이 없던 라인만 첫 수집 범위만큼 과거부터 받는다. 한 번 물어 비어 있던 라인은 그때보다
+    # 조금 앞부터만 다시 묻는다(값이 오지 않는 라인 때문에 바퀴마다 긴 기간을 묻지 않게)
+    start = None
+    if after is None:
+        start = now - timedelta(minutes=settings.ext_status_first_window_minutes)
+        if asked_at is not None:
+            start = max(start, asked_at - EMPTY_LINE_OVERLAP)
     limit = settings.ext_status_history_max
     for _ in range(settings.ext_status_catchup_rounds):
         batch = caller.call(
@@ -460,21 +466,22 @@ def _collect_line(
         _mark_success(db, line.line_code)
 
 
-def _update_current(engine: Engine, profile: CompanyProfile, snapshots: Sequence[Snapshot]) -> None:
+def _update_current(engine: Engine, profile: CompanyProfile, lines: Sequence[CurrentLine]) -> None:
     known = set(_line_codes(profile))
     with Session(engine) as db, db.begin():
-        for snap in snapshots:
+        for snap in lines:
             if snap.line_code not in known:
                 continue
             try:
-                collected_at = _utc(snap.collected_at)
+                collected_at = None if snap.collected_at is None else _utc(snap.collected_at)
             except ValueError:
                 # 시간대 없는 시각: 그 라인의 지금 상태를 갱신하지 않는다(오래되면 통신 끊김)
                 logger.warning("라인 %s 지금 상태 건너뜀(시각 형식).", snap.line_code)
                 continue
             values: dict[str, Any] = {
                 "current_state": snap.line_state[:16],
-                "current_stale": snap.stale,
+                # 수집 시각이 비어 있으면 언제 값인지 알 수 없다: 지금 값으로 보여 주지 않는다
+                "current_stale": snap.stale or collected_at is None,
                 "current_collected_at": collected_at,
                 "current_checked_at": func.now(),
             }
