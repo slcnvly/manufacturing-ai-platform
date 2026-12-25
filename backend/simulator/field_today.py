@@ -183,7 +183,8 @@ def run(api: Caller, engine: Engine, now: datetime, final_process: str) -> list[
                 for order_id in _running_orders(db, [process], final_process, 1, used):
                     place(process, order_id, "stop")
         states = DEFAULT_STATES[len(DEFAULT_STATES) - len(order_ids) :]
-        for order_id, state in zip(order_ids, states, strict=True):
+        # 납기가 가장 늦은 건을 완료로 둔다(납기 지난 건을 끝내 버리면 그 수가 줄어든다)
+        for order_id, state in zip(reversed(order_ids), states, strict=True):
             place(default, order_id, state)
     shown = [f"{STATE_NAMES[state]} {n}건" for state, n in counts.items() if n]
     return ["현장 화면: " + (", ".join(shown) or "진행 중인 작업지시가 없습니다")]
