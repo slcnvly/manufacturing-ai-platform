@@ -24,6 +24,7 @@ from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.estimate import EstimateKit, WorkError, WorkRequest, kit_for
+from app.estimate_api import FirstStepOut, first_step_out
 from app.models import Customer, Estimate, ProductionOrder, Shipment
 from app.numbering import next_day_number
 from app.permissions import has_permission, require_permission
@@ -86,6 +87,8 @@ class TodoEstimate(BaseModel):
     customer_name: str | None
     source_label: str | None
     confirmed_at: datetime | None
+    # 작업지시를 만들기 전에 먼저 끝내야 하는 일(없으면 null)
+    first_step: FirstStepOut | None = None
 
 
 class TodosOut(BaseModel):
@@ -116,6 +119,7 @@ def list_todos(current: User, db: Db, settings: AppSettings) -> TodosOut:
             customer_name=row.customer_name,
             source_label=row.source_label,
             confirmed_at=row.confirmed_at,
+            first_step=first_step_out(kit.first_step(db, row) if kit.first_step else None),
         )
         for row in rows
         if not _made(db, kit, row)
@@ -176,6 +180,8 @@ class ChainOut(BaseModel):
     can_make_work_orders: bool
     # 다른 길(다른 화면)로 이미 작업지시가 된 견적인가
     made_elsewhere: bool
+    # 작업지시를 만들기 전에 먼저 끝내야 하는 일(없으면 null)
+    first_step: FirstStepOut | None = None
 
 
 def _order_out(order: ProductionOrder) -> ChainOrder:
@@ -215,7 +221,10 @@ def _chain(db: Session, kit: EstimateKit, row: Estimate, current: CurrentUser) -
         )
     files = kit.drawings(db, row.source_type, row.source_id) if kit.drawings else []
     elsewhere = not orders and kit.work_made is not None and kit.work_made(db, row)
-    if row.status != "confirmed":
+    before = kit.first_step(db, row) if kit.first_step and not orders and not elsewhere else None
+    if before is not None:
+        step = before.action
+    elif row.status != "confirmed":
         step = "견적 확인·확정"
     elif not orders and not elsewhere:
         step = "작업지시 만들기" if row.is_final else "최종 판 확정"
@@ -253,6 +262,7 @@ def _chain(db: Session, kit: EstimateKit, row: Estimate, current: CurrentUser) -
         next_step=step,
         can_make_work_orders=has_permission(current.user.role, "PRC", "write"),
         made_elsewhere=elsewhere,
+        first_step=first_step_out(before),
     )
 
 

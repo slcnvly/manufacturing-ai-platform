@@ -149,7 +149,9 @@ def test_prc01_generated_orders_show_progress(make_client: MakeClient, test_engi
         "completed": sum(
             1
             for o in data.orders
+            # 마지막 공정을 마쳤거나 모두 나간 건(app.trace.order_finished)
             if any(p.process_code == final and p.ended_at for p in o.processes)
+            or o.shipped_at is not None
         ),
     }
     expected["in_progress"] = len(data.orders) - sum(expected.values())

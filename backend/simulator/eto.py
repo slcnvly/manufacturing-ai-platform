@@ -85,27 +85,48 @@ class Scenario:
 
 LATE_FIRST_DAYS = 2
 LATE_STEP_DAYS = 3
+# "납기 지남"으로 고르지 않은 진행 중 수주의 납기는 적어도 기준일에서 이만큼 뒤로 둔다.
+# 전날 밤에 넣은 자료를 다음 날이나 그다음 날 보여 줘도 납기 지난 건이 늘지 않게 한다.
+OPEN_DUE_MARGIN_DAYS = 3
 
 
 def _pull_due_dates(orders: "list[GenOrder]", anchor: date, count: int) -> None:
-    """진행 중인(시작했고 아직 출하 전인) 수주 가운데 납기가 이른 count건을 "납기 지남"으로 만든다.
+    """진행 중인(시작했고 아직 출하 전인) 수주 가운데 count건만 "납기 지남"으로 만든다.
 
+    진행 중인 작업지시가 적은 수주, 그 안에서 납기가 이른 수주부터 고른다(수주 1건 = 작업지시 1건인
+    회사에서는 납기 순서 그대로다). 고르지 않은 진행 중 수주의 납기가 이미 지났거나 며칠 안이면
+    기준일 뒤로 미룬다.
     난수를 쓰지 않는다(다른 값의 난수 순서가 달라지지 않는다). 같은 수주의 작업지시는 납기가 같다.
     """
     if count <= 0:
         return
     open_nos: dict[str, date] = {}
+    open_works: dict[str, int] = {}
+    partly_open: set[str] = set()
     for order in orders:
         started = bool(order.processes)
         if started and order.shipped_at is None and order.due_date is not None:
             open_nos.setdefault(order.order_no, order.due_date)
+            open_works[order.order_no] = open_works.get(order.order_no, 0) + 1
+        if order.shipped_at is None:
+            partly_open.add(order.order_no)
     shipped_nos = {o.order_no for o in orders if o.shipped_at is not None}
-    picked = sorted((due, no) for no, due in open_nos.items() if no not in shipped_nos)[:count]
-    for index, (_, order_no) in enumerate(picked):
-        due = anchor - timedelta(days=LATE_FIRST_DAYS + LATE_STEP_DAYS * index)
-        for order in orders:
-            if order.order_no == order_no:
-                order.due_date = due
+    picked = sorted(
+        (open_works[no], due, no) for no, due in open_nos.items() if no not in shipped_nos
+    )[:count]
+    dues = {
+        order_no: anchor - timedelta(days=LATE_FIRST_DAYS + LATE_STEP_DAYS * index)
+        for index, (_, _, order_no) in enumerate(picked)
+    }
+    earliest = anchor + timedelta(days=OPEN_DUE_MARGIN_DAYS)
+    pushed = sorted(
+        {o.order_no for o in orders if o.order_no in partly_open and o.due_date < earliest}
+        - set(dues)
+    )
+    for index, order_no in enumerate(pushed):
+        dues[order_no] = earliest + timedelta(days=index % LATE_STEP_DAYS)
+    for order in orders:
+        order.due_date = dues.get(order.order_no, order.due_date)
 
 
 @dataclass

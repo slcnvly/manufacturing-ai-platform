@@ -4,12 +4,18 @@
 - 현장 단위 회사의 방식(부재 목록 → 구역 × 규격 건)은 그 회사의 테스트 폴더에서 본다.
 """
 
+import importlib
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from app.company import profile_for
+from app.config import get_settings
+from app.estimate import FirstStep
 from tests.helpers import CSRF, audit_rows, execute
 from tests.order_helpers import admin_client, role_client
 from tests.test_estimate import _cell, _create, _edit
@@ -82,6 +88,37 @@ def test_flow_confirmed_estimate_becomes_todo_then_work_order(
     assert _work(production, done["id"]).status_code == 409
     assert _work(production, draft["id"]).status_code == 409
     assert _work(production, 999999).status_code == 404
+
+
+def test_flow_first_step_is_told_before_blocking(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-03·PRC-01: 먼저 끝낼 일이 있으면 견적·할 일·서류 묶음·첫 화면이 그 안내와 주소를 준다."""
+    client = admin_client(make_client, test_engine)
+    _customer(test_engine)
+    done = _confirmed(client, "1000", customer_name="가상 거래처")
+    # 정상 경로: 먼저 할 일이 없으면 안내도 없다
+    assert client.get(f"/qte/estimates/{done['id']}").json()["first_step"] is None
+    assert client.get("/flow/todos").json()["work_orders_to_make"][0]["first_step"] is None
+
+    path = profile_for(get_settings()).estimate_module
+    assert path
+    module = importlib.import_module(path)
+    step = FirstStep("시험 목록을 먼저 확정해 주세요", "/qte-02?site=1", "시험 목록 확정")
+    monkeypatch.setattr(module, "KIT", replace(module.KIT, first_step=lambda db, row: step))
+    want = {"message": step.message, "link": step.link, "action": step.action}
+    assert client.get(f"/qte/estimates/{done['id']}").json()["first_step"] == want
+    assert client.get("/flow/todos").json()["work_orders_to_make"][0]["first_step"] == want
+    chain = client.get(f"/flow/estimates/{done['id']}/chain").json()
+    assert chain["first_step"] == want and chain["next_step"] == step.action
+    home = {s["key"]: s for s in client.get("/flow/home").json()["sections"]}
+    (row,) = home["work_todo"]["rows"]
+    assert (row["action"], row["link"]) == (step.action, step.link)
+    assert step.message in row["detail"]
+    # 그 일을 할 수 없는 역할(견적 쓰기 권한 없음)에게는 가는 단추 대신 "보기"만 준다
+    production = role_client(make_client, test_engine, "prod1", "production")
+    home = {s["key"]: s for s in production.get("/flow/home").json()["sections"]}
+    assert home["work_todo"]["rows"][0]["action"] == "보기"
 
 
 def test_flow_failures(make_client: MakeClient, test_engine: Engine) -> None:

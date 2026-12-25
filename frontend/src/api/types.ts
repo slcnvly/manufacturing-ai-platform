@@ -583,6 +583,65 @@ export interface AutodeskSummary {
   rows: AutodeskSummaryRow[]
 }
 
+// 현장의 부재 목록을 두 방식으로 읽어 견주기(QTE-02). 수량·길이는 글자로 온 Decimal
+export type SiteCompareState = 'ready' | 'no_quote' | 'no_drawing' | 'not_dwg' | 'processing' | 'not_read' | 'rule_version'
+
+export interface MethodScore {
+  matched: number
+  matched_any_thickness: number
+  found_groups: number
+  extra_groups: number
+  unknown_lines: number
+  failed_drawings: number
+}
+
+export interface MemberCompareSide {
+  name: string
+  quantity: string
+  matches?: boolean | null
+}
+
+export interface MemberCompareRow {
+  spec: string
+  length_mm: string
+  quote: MemberCompareSide | null
+  current: MemberCompareSide | null
+  autodesk: MemberCompareSide | null
+}
+
+export interface SiteAutodeskCompare {
+  site_id: number
+  lacks_values: boolean
+  state: SiteCompareState
+  quote_lines: number
+  drawings: { cad_file_id: number; file_name: string; readable: boolean; job_status: CadJobStatus; run: AutodeskCompare['run'] }[]
+  current: MethodScore | null
+  autodesk: MethodScore | null
+  rows: MemberCompareRow[]
+}
+
+export interface SiteAutodeskGroup {
+  sites: number
+  quote_lines: number
+  current: MethodScore
+  autodesk: MethodScore
+}
+
+export interface SiteAutodeskSummary {
+  all: SiteAutodeskGroup
+  without_lacking: SiteAutodeskGroup
+  sites: {
+    site_id: number
+    site_no: string
+    name: string
+    lacks_values: boolean
+    state: SiteCompareState
+    quote_lines: number
+    current_matched: number | null
+    autodesk_matched: number | null
+  }[]
+}
+
 export interface CadFileDetail extends CadFileSummary {
   file_sha256: string
   job: {

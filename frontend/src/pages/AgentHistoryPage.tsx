@@ -5,6 +5,7 @@ import { Alert, Segmented, Spin, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
 import { useState } from 'react'
+import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
 import type { AgentQuestion, AgentQuestionSummary, Page } from '../api/types'
 import { useMe } from '../auth/context'
@@ -44,7 +45,7 @@ export function AgentHistoryPage() {
   const columns: TableColumnsType<AgentQuestionSummary> = [
     { title: '질문 시각', dataIndex: 'asked_at', render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss') },
     ...(scope === 'all'
-      ? [{ title: '사용자', key: 'user', render: (_: unknown, r: AgentQuestionSummary) => `${r.user_display_name} (${r.user_login_id})` }]
+      ? [{ title: '사용자', key: 'user', render: (_: unknown, r: AgentQuestionSummary) => `${r.user_display_name} (${accountName(r.user_login_id)})` }]
       : []),
     { title: '질문', dataIndex: 'question', ellipsis: true },
     {
