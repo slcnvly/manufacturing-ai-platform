@@ -212,7 +212,7 @@ const PAGE_STYLE = `
 .estimate-cell .ant-input-number input, .estimate-cell textarea.ant-input { height: 20px; min-height: 20px; line-height: 20px; padding-block: 0 !important; }
 .estimate-stacked .ant-tag { line-height: 13px; }
 .estimate-table .ant-table-cell { padding-inline: 4px !important; }
-.estimate-table .ant-table-tbody .ant-table-cell { padding-block: 4px !important; }
+.estimate-table .ant-table-tbody .ant-table-cell { padding-block: 3px !important; }
 .estimate-wrap { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 /* 오른쪽 칸: 합계는 위에 고정하고, 확인 목록부터는 칸 안에서 따로 내려 본다(옆에 나란히 놓일 때만) */
 @media (min-width: 1200px) {
