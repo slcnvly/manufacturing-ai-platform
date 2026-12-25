@@ -121,6 +121,42 @@ export function DrawingDialog({ job, onClose, title = '도면과 부위별 BOM' 
   )
 }
 
+interface WorkStandardRow {
+  id: number
+  model_code: string
+  step_no: number
+  title: string
+  procedure: string
+  caution: string | null
+}
+
+// 이 공정의 작업표준(사무실의 작업표준관리에 등록한 것). 모델 이름이 붙은 줄은 그 모델에만 쓴다
+export function WorkStandardDialog({ job, onClose }: Props) {
+  const rows = useQuery({
+    queryKey: ['field', 'work-standards', job.card.process_code],
+    queryFn: () => fieldFetch<{ items: WorkStandardRow[] }>('/mst/work-standards', { query: { process_code: job.card.process_code } }),
+  })
+  return (
+    <FieldDialog title={`${job.card.process_name} · 작업표준`} onClose={onClose}>
+      {rows.isPending && <Spin />}
+      {rows.isError && <div className="pop-fail">{errorMessage(rows.error)}</div>}
+      {rows.data?.items.length === 0 && <div className="pop-muted">등록된 작업표준이 없습니다.</div>}
+      <div className="pop-list" style={{ maxHeight: 480, overflowY: 'auto' }}>
+        {rows.data?.items.map((row) => (
+          <div key={row.id}>
+            <b>
+              {row.step_no}. {row.title}
+              {row.model_code && ` (${row.model_code})`}
+            </b>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{row.procedure}</div>
+            {row.caution && <div className="pop-warn">주의: {row.caution}</div>}
+          </div>
+        ))}
+      </div>
+    </FieldDialog>
+  )
+}
+
 // ---- 투입 자재 ----------------------------------------------------------------------------
 
 function materialText(m: FieldMaterial): string {

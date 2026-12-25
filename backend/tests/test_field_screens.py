@@ -530,7 +530,7 @@ def test_shp03_only_applicable_inspections_block_shipping(
     assert job["inspections"][0]["standards"] == []
     blocked = act(admin, job_id, "ship")
     assert blocked.status_code == 409 and "새는 시험 적용 여부" in blocked.json()["detail"]
-    result = {"inspection_type": "leak", "result": "pass", "measurements": []}
+    result: dict[str, Any] = {"inspection_type": "leak", "result": "pass", "measurements": []}
     assert act(admin, job_id, "inspections", result).status_code == 409  # 적용 여부가 먼저다
 
     def decide(kind: str, applicable: bool, basis: str = "승인 검사계획") -> Any:
