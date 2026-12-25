@@ -7,7 +7,7 @@
 
 import importlib
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from statistics import mean
 
 from sqlalchemy import Engine, func, select
@@ -25,8 +25,12 @@ from app.models import (
 )
 from simulator.eto import (
     OPEN_DUE_MARGIN_DAYS,
+    PENDING_PER_DAY,
     SEED,
     EtoData,
+    GenOrder,
+    GenShipment,
+    _plan_pending_shipments,
     clear_generated,
     generate,
     load,
@@ -59,6 +63,29 @@ def make_data(count: int = 80, seed: int | None = None, company: str | None = No
         count=count,
         seed=SEED if seed is None else seed,
     )
+
+
+def test_adm04_pending_shipments_keep_only_a_few_late() -> None:
+    """ADM-04, SHP-01: 나눠 내는 출하의 남은 몫도 지난 예정은 정한 수만 둔다."""
+
+    def pending(due: date, shipped: bool = False) -> GenOrder:
+        at = datetime(2026, 10, 1, tzinfo=UTC)
+        order = replace(make_data(count=1).orders[0], due_date=due, shipped_at=at)
+        order.more_shipments = [GenShipment("S", "L", at if shipped else None, None)]
+        return order
+
+    late = [pending(ANCHOR - timedelta(days=n)) for n in range(20, 10, -1)]
+    done, later = pending(ANCHOR - timedelta(days=9), True), pending(ANCHOR + timedelta(days=9))
+    _plan_pending_shipments([*late, done, later], ANCHOR, 2)
+    plans = [o.more_shipments[0].planned_on for o in late]
+    assert [p < ANCHOR for p in plans if p] == [True] * 2 + [False] * 8
+    assert plans.count(ANCHOR) == PENDING_PER_DAY
+    assert done.more_shipments[0].planned_on is None
+    assert later.more_shipments[0].planned_on is None
+    # 정한 수가 없는 회사 시나리오는 손대지 않는다
+    untouched = [pending(ANCHOR - timedelta(days=3))]
+    _plan_pending_shipments(untouched, ANCHOR, 0)
+    assert untouched[0].more_shipments[0].planned_on is None
 
 
 def test_kpi01_generator_is_deterministic() -> None:
