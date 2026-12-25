@@ -9,7 +9,7 @@ from sqlalchemy import Engine, text
 
 from app.cli import main
 from app.config import Settings
-from app.iot.ext_status.source import AuthRejected, SourceUnavailable
+from app.iot.ext_status.source import AuthRejected, CurrentLine, SourceUnavailable
 from tests.company_fixtures.testplant.ext_status_source import FAKE
 from tests.ext_status_helpers import TEST_SECRET, count, ext_settings, put, rows, snap
 
@@ -159,6 +159,13 @@ def test_probe_health_and_status_write_nothing(test_engine: Engine) -> None:
     assert "probe-host" not in output and "probe-account" not in output
     assert "part-a.nc" not in output
     assert _snapshot_of_tables(test_engine) == before
+
+
+def test_probe_status_shows_line_without_collected_time(test_engine: Engine) -> None:
+    """REQ-IOT: 수집 시각이 빈 라인도 빼지 않고 "수집 시각 없음"으로 찍는다(오류가 아니다)."""
+    FAKE.current_snapshots = [CurrentLine("L2", "IDLE", stale=True, collected_at=None)]
+    code, output = _cli(test_engine, ["ext-status", "probe", "status", "--yes-connect"])
+    assert code == 0 and "L2\tIDLE\t수집지연\t수집 시각 없음\t줄 0개" in output
 
 
 def test_probe_failures_use_fixed_messages(test_engine: Engine) -> None:

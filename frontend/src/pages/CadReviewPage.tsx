@@ -16,6 +16,7 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
 } from 'antd'
@@ -24,9 +25,10 @@ import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { apiFetch, apiFetchBlob, errorMessage } from '../api/client'
-import type { CadFeature, CadFeatureEdit, CadFileDetail, CadFileSummary, CadMethodChoice, Page } from '../api/types'
+import type { AutodeskStatus, CadFeature, CadFeatureEdit, CadFileDetail, CadFileSummary, CadMethodChoice, Page } from '../api/types'
 import { useMe } from '../auth/context'
 import { PageTitle } from '../components/PageTitle'
+import { AutodeskCompareTab } from './AutodeskCompareTab'
 import { CAD_KEY, JOB_STATUS } from './CadAnalysisPage'
 
 const STATUS: Record<string, { text: string; color: string }> = {
@@ -404,7 +406,14 @@ export function CadReviewPage() {
     },
     onError: (e) => message.error(errorMessage(e)),
   })
+  // 이 기능을 켜지 않은 회사에서는 탭을 두지 않는다
+  const autodesk = useQuery({
+    queryKey: ['qte', 'autodesk', 'status'],
+    queryFn: () => apiFetch<AutodeskStatus>('/qte/autodesk/status'),
+  })
+  const offersAutodesk = autodesk.data !== undefined && autodesk.data.reason !== 'not_offered'
   const f = detail.data
+  const preview = f?.job.status === 'succeeded' ? <Preview file={f} /> : <Empty description="처리가 끝나면 보입니다." />
 
   return (
     <>
@@ -484,20 +493,40 @@ export function CadReviewPage() {
                 }
               />
             )}
-            <Flex gap={16} wrap align="flex-start">
-              <Card size="small" title="미리보기" style={{ flex: '1 1 420px', minWidth: 320 }}>
-                {f.job.status === 'succeeded' ? <Preview file={f} /> : <Empty description="처리가 끝나면 보입니다." />}
-              </Card>
-              <Card size="small" title="Feature 검토·수정" style={{ flex: '2 1 640px', minWidth: 320 }}>
-                <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
-                  값은 두 가지 방법으로 읽습니다. 규칙 = 도면 파일 속 글자·표를 프로그램으로 읽은 값, Vision = 도면을 그림으로 바꿔
-                  AI가 읽은 값. 둘이 같으면 신뢰도를 올리고, 다르면 "확인 필요"로 표시합니다(값은 규칙 값을 둡니다). 높이는 Vision
-                  값이 있어도 신뢰도 "낮음"입니다. 규칙·Vision 버튼을 누르면 그 값이 입력 칸에 들어가고, "맞은 방법"을 고르면 학습
-                  데이터로 쌓입니다.
-                </Typography.Paragraph>
-                <FeatureTable file={f} canWrite={canWrite} />
-              </Card>
-            </Flex>
+            <Tabs
+              destroyOnHidden
+              items={[
+                {
+                  key: 'review',
+                  label: '값 검토',
+                  children: (
+                    <Flex gap={16} wrap align="flex-start">
+                      <Card size="small" title="미리보기" style={{ flex: '1 1 420px', minWidth: 320 }}>
+                        {preview}
+                      </Card>
+                      <Card size="small" title="Feature 검토·수정" style={{ flex: '2 1 640px', minWidth: 320 }}>
+                        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+                          값은 두 가지 방법으로 읽습니다. 규칙 = 도면 파일 속 글자·표를 프로그램으로 읽은 값, Vision = 도면을 그림으로
+                          바꿔 AI가 읽은 값. 둘이 같으면 신뢰도를 올리고, 다르면 "확인 필요"로 표시합니다(값은 규칙 값을 둡니다).
+                          높이는 Vision 값이 있어도 신뢰도 "낮음"입니다. 규칙·Vision 버튼을 누르면 그 값이 입력 칸에 들어가고, "맞은
+                          방법"을 고르면 학습 데이터로 쌓입니다.
+                        </Typography.Paragraph>
+                        <FeatureTable file={f} canWrite={canWrite} />
+                      </Card>
+                    </Flex>
+                  ),
+                },
+                ...(offersAutodesk
+                  ? [
+                      {
+                        key: 'autodesk',
+                        label: 'Autodesk 비교',
+                        children: <AutodeskCompareTab fileId={f.id} canWrite={canWrite} preview={preview} />,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </>
         )}
       </Flex>
