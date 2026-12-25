@@ -67,6 +67,7 @@ class LotCreate(BaseModel):
     weight_kg: Weight
     unit_price: Price | None = None
     mill_cert_no: Text100 | None = None
+    heat_no: Text100 | None = None
     remarks: Remarks | None = None
     # 입고 예정의 줄에서 등록할 때 그 예정의 id. 등록되면 그 예정은 "들어올 것"에서 빠진다
     inbound_plan_id: int | None = None
@@ -84,6 +85,7 @@ class LotUpdate(BaseModel):
     weight_kg: Weight | None = None
     unit_price: Price | None = None
     mill_cert_no: Text100 | None = None
+    heat_no: Text100 | None = None
     remarks: Remarks | None = None
 
 
@@ -98,6 +100,7 @@ class LotOut(BaseModel):
     weight_kg: Decimal
     unit_price: Decimal | None
     mill_cert_no: str | None
+    heat_no: str | None
     remarks: str | None
     # 이 LOT의 가장 최근 검사 결과(pass / fail). 검사 기록이 없으면 null
     latest_inspection: str | None
@@ -153,6 +156,7 @@ def _snapshot(lot: MaterialLot) -> dict[str, Any]:
         "weight_kg": str(lot.weight_kg),
         "unit_price": None if lot.unit_price is None else str(lot.unit_price),
         "mill_cert_no": lot.mill_cert_no,
+        "heat_no": lot.heat_no,
         "remarks": lot.remarks,
     }
 
@@ -181,6 +185,7 @@ def lot_out(db: Session, lot: MaterialLot, price_visible: bool) -> LotOut:
         weight_kg=lot.weight_kg,
         unit_price=lot.unit_price if price_visible else None,
         mill_cert_no=lot.mill_cert_no,
+        heat_no=lot.heat_no,
         remarks=lot.remarks,
         latest_inspection=latest,
         used_order_count=used or 0,
@@ -338,6 +343,7 @@ def create_lot(
             weight_kg=body.weight_kg,
             unit_price=body.unit_price,
             mill_cert_no=body.mill_cert_no,
+            heat_no=body.heat_no,
             remarks=body.remarks or None,
             data_source=settings.data_kind,
             created_by=current.user.id,

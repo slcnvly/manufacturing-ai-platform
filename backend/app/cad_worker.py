@@ -20,6 +20,7 @@ from types import FrameType
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app import cad_autodesk
 from app.cad_processing import process_job
 from app.company import with_cad_limits
 from app.config import Settings, get_settings
@@ -84,7 +85,8 @@ def run_once(engine: Engine, settings: Settings, worker_id: str) -> bool:
     recover_stale_jobs(engine, settings)
     job_id = claim_next_job(engine, worker_id)
     if job_id is None:
-        return False
+        # 도면 처리가 비어 있을 때만 Autodesk 비교를 하나 돌린다(꺼져 있으면 아무것도 안 한다)
+        return cad_autodesk.run_next(engine, settings)
     logger.info("cad job %s started", job_id)
     process_job(engine, settings, job_id)
     logger.info("cad job %s finished", job_id)

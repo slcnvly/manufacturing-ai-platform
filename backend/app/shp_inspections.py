@@ -9,6 +9,7 @@
 권한: 조회는 SHP 읽기, 등록은 동작 권한 inspection.write(생산·품질, 관리자). 금액은 다루지 않는다.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 
@@ -23,9 +24,9 @@ from app.company import CompanyProfile, InspectionType, profile_for, worded
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.list_summary import focus_conditions
-from app.models import Customer, Inspection, MaterialLot, ProductionOrder
+from app.models import Customer, Inspection, MaterialLot, Measurement, ProductionOrder
 from app.permissions import require_action, require_permission
-from app.trace import completed_shipments, inspection_gaps, order_target_no
+from app.trace import completed_shipments, inspection_gaps, order_target_no, shipment_checks
 
 router = APIRouter(prefix="/shp", tags=["shp"])
 
@@ -78,6 +79,9 @@ class InspectionOut(BaseModel):
     inspected_at: datetime
     inspector: str | None
     details: str | None
+    # 현장 화면에서 넣은 측정기와 실측값("항목 값 단위"). 없으면 null·빈 목록
+    instrument: str | None
+    measurements: list[str]
     data_source: str
     created_at: datetime
 
@@ -116,7 +120,26 @@ def _types(profile: CompanyProfile) -> dict[str, InspectionType]:
     return {t.code: t for t in profile.inspection_types}
 
 
-def _out(row: Any, types: dict[str, InspectionType], many: bool = False) -> InspectionOut:
+def measured_texts(db: Session, inspection_ids: Sequence[int]) -> dict[int, list[str]]:
+    """검사 결과별 실측값 글("항목 값 단위", 잰 순서)."""
+    texts: dict[int, list[str]] = {}
+    for m in db.scalars(
+        select(Measurement)
+        .where(Measurement.inspection_id.in_(inspection_ids))
+        .order_by(Measurement.id)
+    ):
+        assert m.inspection_id is not None
+        text = f"{m.item_name} {m.value.normalize():f}{' ' + m.unit if m.unit else ''}"
+        texts.setdefault(m.inspection_id, []).append(text)
+    return texts
+
+
+def _out(
+    row: Any,
+    types: dict[str, InspectionType],
+    many: bool = False,
+    measured: dict[int, list[str]] | None = None,
+) -> InspectionOut:
     inspection: Inspection = row.Inspection
     on_lot = inspection.material_lot_id is not None
     kind = types.get(inspection.inspection_type)
@@ -135,6 +158,8 @@ def _out(row: Any, types: dict[str, InspectionType], many: bool = False) -> Insp
         inspected_at=inspection.inspected_at,
         inspector=inspection.inspector,
         details=inspection.details,
+        instrument=inspection.instrument,
+        measurements=(measured or {}).get(inspection.id, []),
         data_source=row.lot_source if on_lot else row.order_source,
         created_at=inspection.created_at,
     )
@@ -197,6 +222,8 @@ def list_inspections(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
+    measured = measured_texts(db, [row.Inspection.id for row in rows])
+    many = profile.work_orders_per_order == "many"
     return InspectionPage(
         data_kind=settings.data_kind,
         types=[
@@ -208,7 +235,7 @@ def list_inspections(
             )
             for t in profile.inspection_types
         ],
-        items=[_out(row, types, profile.work_orders_per_order == "many") for row in rows],
+        items=[_out(row, types, many, measured) for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -220,7 +247,7 @@ def list_blocked_orders(_: Reader, db: Db, settings: AppSettings) -> list[Blocke
     """출하가 막혀 있는 제작 건: 제작 건 검사를 한 번이라도 받았고, 출하 완료 전이고,
     출하에 필요한 검사 가운데 최근 결과가 합격이 아닌 것이 있다(수주번호 순, 최대 50건)."""
     profile = profile_for(settings)
-    required = [t for t in profile.inspection_types if t.required_for_shipment]
+    required = shipment_checks(profile)
     if not required:
         return []
     shipped = select(completed_shipments().c.production_order_id)

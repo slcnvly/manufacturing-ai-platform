@@ -45,6 +45,8 @@ export interface Me {
   merged_features: Partial<Record<string, string>>
   // 맨 위에 요약을 보여 주는 목록 화면의 이름(회사 프로필). 없으면 요약이 없다
   list_summaries: string[]
+  // 현장 화면(/pop)을 쓰는 회사인가(회사 프로필)
+  field_screens: boolean
 }
 
 // ---- 현장 단위 견적 구조 (QTE-01~03, /qte/sites …)
@@ -531,6 +533,54 @@ export interface CadFeature {
   updated_by_login_id: string | null
   updated_at: string | null
   edit_count: number
+}
+
+// Autodesk 비교(QTE-02). 처리 시간은 초(글자로 온 Decimal)
+export interface AutodeskStatus {
+  connected: boolean
+  reason: string | null
+  used_seconds: string
+  stop_seconds: string
+  free_seconds: string
+}
+
+export interface AutodeskRow {
+  name: string
+  label: string
+  unit: string | null
+  current_value: string | null
+  autodesk_value: string | null
+  match: 'agree' | 'differ' | 'current_only' | 'autodesk_only' | 'none' | null
+}
+
+export interface AutodeskCompare {
+  file_id: number
+  readable: boolean
+  run: {
+    id: number
+    status: 'queued' | 'running' | 'ok' | 'error' | 'skipped'
+    reason: string | null
+    processing_seconds: string | null
+    uploads_deleted: boolean
+    created_at: string
+    finished_at: string | null
+  } | null
+  rows: AutodeskRow[]
+}
+
+export interface AutodeskSummaryRow {
+  name: string
+  label: string
+  current_found: number
+  autodesk_found: number
+  both_found: number
+  agree: number
+}
+
+export interface AutodeskSummary {
+  files: number
+  succeeded: number
+  rows: AutodeskSummaryRow[]
 }
 
 export interface CadFileDetail extends CadFileSummary {
@@ -1056,6 +1106,7 @@ export interface MaterialLot {
   // 단가 열람 권한이 없으면 항상 null
   unit_price: string | null
   mill_cert_no: string | null
+  heat_no: string | null
   remarks: string | null
   latest_inspection: 'pass' | 'fail' | null
   used_order_count: number
@@ -1799,6 +1850,9 @@ export interface InspectionRecord {
   inspected_at: string
   inspector: string | null
   details: string | null
+  // 측정기와 측정값("항목 값 단위"). 현장 화면에서 넣는다
+  instrument: string | null
+  measurements: string[]
   data_source: DataKind
   created_at: string
 }

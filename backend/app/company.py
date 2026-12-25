@@ -53,6 +53,49 @@ class InspectionType:
     target: Literal["material_lot", "production_order"]
     # 이 검사에 합격해야 출하할 수 있다(SHP-03 "합격 LOT만 출하").
     required_for_shipment: bool = False
+    # 건마다 적용 여부가 다른 검사(현장 화면에서 근거와 함께 정한다). 적용으로 정하면 합격해야
+    # 출하할 수 있고, 해당 없음으로 정하면 required_for_shipment여도 묻지 않는다.
+    applies_by_order: bool = False
+
+
+@dataclass(frozen=True)
+class FieldCheckItem:
+    """현장 화면의 확인 항목. stage: start = 시작 전, close = 마감 전, ship = 출하 확정 전."""
+
+    code: str
+    label: str
+    stage: Literal["start", "close", "ship"]
+    # "해당 없음"을 고를 수 있는가(고르면 근거를 적어야 한다)
+    allow_not_applicable: bool = False
+    # 이 공정에서만 묻는다. 비우면 모든 공정
+    processes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FieldScreens:
+    """현장 화면(/pop)의 회사 설정. 목록은 모두 현업 확인 전 값이라 회사 프로필에 둔다."""
+
+    checks: tuple[FieldCheckItem, ...]
+    # 중지 사유(코드, 이름)
+    pause_reasons: tuple[tuple[str, str], ...]
+    # 처음 열었을 때의 공정
+    default_process: str
+    # 원자재 LOT을 골라야 시작할 수 있는 공정
+    material_processes: tuple[str, ...] = ()
+    # 검사와 출하 확정을 하는 공정(그 화면으로 연다). 시간 기록 없이 검사만 한다
+    inspection_process: str = ""
+    # 수량(총생산·양품·불량·검사 대기)을 적는가
+    uses_quantity: bool = False
+    # 부위(BOM의 부위)로 나누어 적는가
+    uses_parts: bool = False
+    # 이 공정을 마감하면 양품 수량으로 제품 LOT(출하 전)을 만든다. 비우면 만들지 않는다
+    lot_process: str = ""
+    # 작업 종류와 완료 범위의 선택지. 비우면 묻지 않는다
+    work_types: tuple[tuple[str, str], ...] = ()
+    completed_scopes: tuple[str, ...] = ()
+    # 용량으로 쓰는 도면 항목(담당자가 확인한 값만)과 단위
+    size_feature: str = ""
+    size_unit: str = ""
 
 
 @dataclass(frozen=True)
@@ -284,6 +327,9 @@ class CompanyProfile:
     # 도면 처리 상한의 회사 기본값(Settings 필드 이름 → 값). 큰 도면을 받는 회사만 둔다.
     # 설정값(환경변수)으로 코드 기본값과 다른 값을 주면 그 설정값이 이긴다.
     cad_limits: Mapping[str, int] = field(default_factory=dict)
+    # 도면을 Autodesk로도 읽어 견주는 탭(QTE-02)을 쓰는가. 도면을 해외 서버로 보내는 기능이라
+    # 회사가 허락한 곳만 켠다. 꺼 두면 탭도 없고 부르지도 않는다(app/cad_autodesk.py).
+    autodesk_compare: bool = False
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 화면에 보이는 안내). 메뉴에서 숨기고, 주소로 직접 열면
     # 안내만 보인다. 기능의 코드는 그대로 있다(다른 회사가 쓴다).
     closed_features: Mapping[str, str] = field(default_factory=dict)
@@ -304,6 +350,8 @@ class CompanyProfile:
     # 목록 화면 맨 위에 요약(오늘·이번 주 건수, 납기 지남·임박, 단계별 건수, 급한 순서)을 보여 줄
     # 화면(app/list_summary.py SCREENS의 이름). 비우면 어느 화면에도 요약이 없다.
     list_summaries: frozenset[str] = frozenset()
+    # 현장 화면(/pop) 설정. 없으면 그 화면과 메뉴가 없고 API는 404다(app/field_api.py)
+    field_screens: FieldScreens | None = None
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:
