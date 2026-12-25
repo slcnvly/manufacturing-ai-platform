@@ -134,6 +134,33 @@ def _pull_due_dates(
         order.due_date = dues.get(order.order_no, order.due_date)
 
 
+# 나눠 내는 출하의 남은 몫 가운데 예정일이 지난 것을 다시 잡을 때, 하루에 몇 건씩 두는가
+PENDING_PER_DAY = 3
+
+
+def _plan_pending_shipments(orders: "list[GenOrder]", anchor: date, count: int) -> None:
+    """남은 몫(둘째 이후 LOT)의 출하 예정이 지난 것은 count건만 둔다.
+
+    나머지는 오늘부터 차례로 잡는다.
+
+    첫 몫이 이미 나간 건이라 "납기 지남"에는 세지 않지만, 첫 화면의 "오늘 나갈 것"에 지난 예정으로
+    쌓인다. 납기는 바꾸지 않고 그 출하의 예정일만 정한다.
+    """
+    if count <= 0:
+        return
+    late = [
+        (order.due_date, more.shipment_no, more)
+        for order in orders
+        for more in order.more_shipments
+        if more.shipped_at is None and order.shipped_at is not None and order.due_date < anchor
+    ]
+    for index, (_, _, more) in enumerate(sorted(late, key=lambda row: row[:2])):
+        if index < count:
+            more.planned_on = anchor - timedelta(days=index + 1)
+        else:
+            more.planned_on = anchor + timedelta(days=(index - count) // PENDING_PER_DAY)
+
+
 @dataclass
 class GenLot:
     lot_no: str
@@ -185,6 +212,8 @@ class GenShipment:
     product_lot_no: str
     shipped_at: datetime | None
     quantity: Decimal | None
+    # 출하 예정일. 비어 있으면 그 작업지시의 납기
+    planned_on: date | None = None
 
 
 @dataclass
@@ -470,6 +499,7 @@ def generate(
         if number % 31 == 9:
             order.order_confirmed_at = None  # 수주 확정 시각 누락
     _pull_due_dates(orders, anchor, scenario.late_open_orders, final_process)
+    _plan_pending_shipments(orders, anchor, scenario.late_open_orders)
     return EtoData(
         partners=partners,
         lots=lots,
@@ -644,7 +674,7 @@ def load(db: Session, data: EtoData, data_source: str) -> dict[str, int]:
                         product_lot_no=more.product_lot_no,
                         production_order_id=row_order.id,
                         quantity=more.quantity,
-                        planned_ship_date=order.due_date,
+                        planned_ship_date=more.planned_on or order.due_date,
                         shipped_at=more.shipped_at,
                     )
                 )
