@@ -45,6 +45,7 @@ EXPECTED_TABLES = [
     "estimates",
     "ext_status_alarm_events",
     "ext_status_cursors",
+    "ext_status_minutes",
     "ext_status_snapshots",
     "field_job_checks",
     "field_job_materials",
