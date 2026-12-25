@@ -200,7 +200,7 @@ PROFILE = CompanyProfile(
     sample_documents=SAMPLE_DOCUMENTS,
     drawing=DRAWING,
     # 같은 도면을 Autodesk로도 읽어 견준다(QTE-02 "Autodesk 비교" 탭, PM 확인 2026-12-25).
-    # 키가 없으면 "아직 연결되지 않음"만 보인다
+    # 키가 없는 서버에서는 보이지 않고, 키를 넣으면 나타난다
     autodesk_compare=True,
     # 이 회사 양식: 기초데이터 양식(여러 시트)과 자료 요청 표(HUB-01)
     import_forms=frozenset({"baseline", "request_table"}),
