@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import Engine
 
-from app.iot.ext_status.source import AuthExpired
+from app.iot.ext_status.source import AuthExpired, CurrentLine
 from tests.company_fixtures.testplant.ext_status_source import FAKE
 from tests.ext_status_helpers import COMPANY, TEST_SECRET, ext_settings, put, run, snap
 from tests.helpers import CSRF, execute
@@ -143,6 +143,27 @@ def test_line_status_running_idle_alarm_and_disconnected(
         FAKE.current_snapshots = [snap("L1", 3, state="RUN", stale=True)]
         run(test_engine)
         assert _line(viewer)["status"] == "disconnected"
+
+
+def test_line_without_collected_time_is_shown_as_disconnected(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """DSH-03 실패 경로: 수집 시각이 한 번도 없던 라인도 오류 없이 나온다(값은 비어 있다)."""
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    put(snap("L1", 1, state="RUN"))
+    FAKE.current_snapshots = [
+        snap("L1", 1, state="RUN"),
+        CurrentLine("L2", "", stale=True, collected_at=None),
+    ]
+    run(test_engine)
+    with override_settings(company=COMPANY):
+        page = viewer.get(LINES)
+        assert page.status_code == 200 and page.json()["connected"] is True
+        line = _line(viewer, "L2")
+        assert _line(viewer)["status"] == "running"
+        assert viewer.get(ALARMS).status_code == 200
+    assert (line["status"], line["collected_at"], line["halted"]) == ("disconnected", None, False)
+    assert line["job_no"] is None and line["file_name"] is None
 
 
 def test_halted_collector_is_shown_without_secrets(

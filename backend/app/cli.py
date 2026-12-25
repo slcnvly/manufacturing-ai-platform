@@ -405,19 +405,19 @@ def ext_status_probe(settings: Settings, target: str, yes_connect: bool, out: Te
             return
         source.login()
         try:
-            snapshots = source.current()
+            current = source.current()
         finally:
             source.logout()
     except SourceError as exc:
         raise CliError(PROBE_ERRORS.get(type(exc), "바깥 상태 서버 오류입니다.")) from None
-    for snap in snapshots:
+    for line in current:
+        at = "수집 시각 없음" if line.collected_at is None else line.collected_at.isoformat()
         print(
-            f"{snap.line_code}\t{snap.line_state}\t"
-            f"{'수집지연' if snap.stale else '정상'}\t"
-            f"{snap.collected_at.isoformat()}\t줄 {len(snap.items)}개",
+            f"{line.line_code}\t{line.line_state}\t"
+            f"{'수집지연' if line.stale else '정상'}\t{at}\t줄 {line.item_count}개",
             file=out,
         )
-    print(f"라인 {len(snapshots)}개", file=out)
+    print(f"라인 {len(current)}개", file=out)
 
 
 def ext_status_resume(db: Session) -> int:
