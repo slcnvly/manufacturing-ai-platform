@@ -89,6 +89,8 @@ reset_py fill || code=$?
 if [ "$code" -ne 0 ]; then
   echo "끝까지 넣지 못했습니다. 백업으로 되돌립니다..." >&2
   if docker exec -i "$db" sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction' <"$backup"; then
+    # 계정도 시작하기 전 상태로 돌아갔다(점검용 계정을 다시 끌 것이 없다)
+    trap - EXIT
     echo "되돌렸습니다. 자료는 시작하기 전과 같습니다." >&2
   else
     echo "되돌리지 못했습니다. 백업 파일로 직접 되돌려야 합니다: ${backup}" >&2
