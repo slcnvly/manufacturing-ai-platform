@@ -113,6 +113,8 @@ class SimLine:
     has_gap: bool = False
     # 수집을 멈춰 둔 라인인가(지금 상태에만 수집지연으로 나오고 이력이 없다)
     collecting: bool = True
+    # 값을 받은 적이 있는 라인인가. 아니면 지금 상태의 수집시각·스냅샷ID가 비어 있고 이력이 없다
+    received: bool = True
 
 
 LINES: tuple[SimLine, ...] = (
@@ -120,6 +122,8 @@ LINES: tuple[SimLine, ...] = (
     SimLine(2, "C형강1호", "C형강 1호기", "C-120x60x2.8", 2_000_000_000),
     SimLine(3, "C형강2호", "C형강 2호기", "C-120x60x3.0", 3_000_000_000),
     SimLine(4, "C형강3호", "C형강 3호기", "C-120x60x2.6", 4_000_000_000, has_gap=True),
+    # 값을 받은 적이 없고 비트표에도 없는 라인(실제 서버에 이런 라인이 있다)
+    SimLine(5, "조관2호", "조관 2호기", "SQ-100x100x3.0", 5_000_000_000, received=False),
     # 우리 프로필에 없는 라인(수집 정지). 수집기는 이 라인을 건너뛴다.
     SimLine(9, "LN-STOP", "수집 정지 라인", "SQ-80x80x3.0", 9_000_000_000, collecting=False),
 )
@@ -333,6 +337,20 @@ class StatusServer:
 
     def _latest(self, line: SimLine, now: datetime) -> dict[str, Any]:
         """지금 상태: 마지막으로 수집된 스냅샷. 30초 넘게 지났으면 수집지연이다."""
+        if not line.received:
+            # [가정] 수집시각이 비어 있다는 것만 확인됐다. 나머지 칸도 비어 있다고 본다.
+            return {
+                "생산라인ID": line.line_id,
+                "라인코드": line.code,
+                "라인명": line.name,
+                "스냅샷ID": None,
+                "수집시각": None,
+                "경과_초": None,
+                "수집지연": True,
+                "라인상태코드": None,
+                "마지막알람코드": None,
+                "항목": [],
+            }
         tick = self.tick_at(now)
         if not line.collecting:
             # 수집을 멈춘 라인: 아주 오래된 값 하나만 있다
@@ -448,7 +466,7 @@ class StatusServer:
         if end is not None:
             last = min(last, self.tick_at(end))
         found: list[dict[str, Any]] = []
-        if line.collecting:
+        if line.collecting and line.received:
             for tick in range(max(first, 0), last + 1):
                 if self._collected(line, tick):
                     found.append(self._snapshot(line, tick))

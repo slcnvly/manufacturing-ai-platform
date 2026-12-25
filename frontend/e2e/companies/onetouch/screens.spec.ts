@@ -199,6 +199,11 @@ test.describe('관리자', () => {
       await expect(card).toContainText(/작업지시서 번호\s*VWO-\d+/)
       await expect(card).toContainText(/코일 코드\s*VCOIL-\d+/)
     }
+    // 값을 받은 적이 없는 라인(수집 시각이 비어 있고 비트표에도 없다): 상태만 보이고 값은 "-"다
+    const empty = page.getByTestId('ext-line-조관2호')
+    await expect(empty.locator('.ant-tag').first()).toHaveText('통신 끊김')
+    await expect(empty).toContainText(/가공 중인 파일\s*-/)
+    await expect(empty).toContainText(/수집 시각\s*-/)
     // 알람 이력 표: 비트의 이름(라인별 비트표)과 시작·끝·길이
     const alarms = panel.locator('.ant-card').filter({ hasText: '알람 이력' })
     for (const column of ['라인', '알람', '설명', '시작', '끝', '길이']) {

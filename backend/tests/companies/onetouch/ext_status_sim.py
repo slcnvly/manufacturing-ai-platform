@@ -42,6 +42,8 @@ TIME_ZONE = "Asia/Seoul"
 # 서버 현지 시각 2026-12-20 09:00:00 = UTC 00:00:00
 T0 = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
 LINE_1, LINE_2, LINE_3, LINE_4 = "조관1호", "C형강1호", "C형강2호", "C형강3호"
+# 값을 받은 적이 없고(수집시각이 비어 있다) 비트표에도 없는 라인
+LINE_EMPTY = "조관2호"
 
 
 class Clock:

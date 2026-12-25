@@ -21,6 +21,7 @@ from tests.companies.onetouch.ext_status_sim import (
     COMPANY,
     DEVICE_ID,
     LINE_1,
+    LINE_EMPTY,
     LOGIN_ID,
     TIME_ZONE,
     Clock,
@@ -108,7 +109,10 @@ def test_real_source_collects_into_status_database_only(
     with override_settings(**{**wanted, "ext_status_enabled": True}):
         page = viewer.get(LINES).json()
         assert viewer.get(ALARMS).status_code == 200
-    assert page["connected"] is True and len(page["lines"]) == 4
+    assert page["connected"] is True and len(page["lines"]) == 5
+    # 값을 받은 적이 없는 라인(수집시각이 비어 있다)이 있어도 화면과 수집기가 그대로 돈다
+    empty = next(line for line in page["lines"] if line["line_code"] == LINE_EMPTY)
+    assert (empty["status"], empty["collected_at"]) == ("disconnected", None)
     first = next(line for line in page["lines"] if line["line_code"] == LINE_1)
     assert first["status"] == "running" and first["file_name"] is not None
     # 수집을 끄면 받아 둔 값이 있어도 "아직 연결되지 않음"이다(오류가 아니다)
@@ -123,14 +127,14 @@ def test_real_source_collects_into_status_database_only(
 def test_empty_status_database_is_not_connected(
     make_client: MakeClient, test_engine: Engine, split: Settings, status_db: Engine
 ) -> None:
-    """DSH-03: 전용 DB가 비어 있으면 라인 4개가 "아직 연결되지 않음"으로 나온다(오류 화면 없음)."""
+    """DSH-03: 전용 DB가 비어 있으면 라인 5개가 "아직 연결되지 않음"으로 나온다(오류 화면 없음)."""
     viewer = role_client(make_client, test_engine, "viewer1", "viewer")
     with override_settings(
         company=COMPANY, ext_status_enabled=True, ext_status_db_name=split.ext_status_db_name
     ):
         page = viewer.get(LINES)
     assert page.status_code == 200 and page.json()["connected"] is False
-    assert len(page.json()["lines"]) == 4
+    assert len(page.json()["lines"]) == 5
 
 
 def test_simulated_source_is_refused_for_status_database(split: Settings) -> None:

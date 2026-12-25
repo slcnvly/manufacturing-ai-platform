@@ -38,6 +38,7 @@ from app.config import Settings
 from app.iot.ext_status.source import (
     AuthExpired,
     AuthRejected,
+    CurrentLine,
     LineRejected,
     Snapshot,
     SourceConfigError,
@@ -407,6 +408,29 @@ def to_snapshot(raw: object, time_zone: str) -> Snapshot | None:
     )
 
 
+def to_current(raw: object, time_zone: str) -> CurrentLine | None:
+    """지금 상태 응답의 라인 하나 → CurrentLine. 라인코드가 없을 때만 None(건너뛴다).
+
+    값을 받은 적이 없는 라인은 수집시각(과 스냅샷ID)이 비어 있다(2026-12-25 사용자 확인).
+    그 라인도 빼지 않는다. 수집시각의 형식이 틀린 것도 빈 것으로 본다.
+    """
+    if not isinstance(raw, dict):
+        return None
+    line_code = _label(raw.get("라인코드"))
+    if line_code is None:
+        return None
+    collected_at = _time(raw.get("수집시각"), time_zone)
+    state = raw.get("라인상태코드")
+    return CurrentLine(
+        line_code=line_code,
+        line_state=state.strip() if isinstance(state, str) else "",
+        stale=collected_at is None or raw.get("수집지연") is not False,
+        collected_at=collected_at,
+        item_count=len(_rows(raw.get("항목"))),
+        line_name=_label(raw.get("라인명")),
+    )
+
+
 # ---------------------------------------------------------------- 원본
 
 
@@ -468,8 +492,18 @@ class LineStatusSource:
 
     # ---- 조회
 
-    def current(self) -> list[Snapshot]:
-        return self._snapshots(self._get(PATH_STATUS, None, per_line=False), None)
+    def current(self) -> list[CurrentLine]:
+        data = self._get(PATH_STATUS, None, per_line=False)
+        if not isinstance(data, list):
+            raise SourceUnavailable(BROKEN_REPLY)
+        lines = [line for raw in data if (line := to_current(raw, self._time_zone)) is not None]
+        if len(lines) < len(data):
+            logger.warning(
+                "라인코드가 없어 건너뛴 지금 상태 %d건(받은 %d건).",
+                len(data) - len(lines),
+                len(data),
+            )
+        return lines
 
     def history(
         self, line_code: str, *, after: int | None, start: datetime | None, limit: int
@@ -498,14 +532,14 @@ class LineStatusSource:
             raise SourceUnavailable(BAD_STATUS)
         return _data(reply)
 
-    def _snapshots(self, data: Any, line_code: str | None) -> list[Snapshot]:
+    def _snapshots(self, data: Any, line_code: str) -> list[Snapshot]:
         if not isinstance(data, list):
             raise SourceUnavailable(BROKEN_REPLY)
         snapshots: list[Snapshot] = []
         for raw in data:
             snapshot = to_snapshot(raw, self._time_zone)
             # 물은 라인의 것이 아닌 스냅샷도 쓰지 않는다
-            if snapshot is not None and line_code in (None, snapshot.line_code):
+            if snapshot is not None and snapshot.line_code == line_code:
                 snapshots.append(snapshot)
         skipped = len(data) - len(snapshots)
         if skipped:

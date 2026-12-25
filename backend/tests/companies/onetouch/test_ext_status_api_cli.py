@@ -26,6 +26,7 @@ from tests.companies.onetouch.ext_status_sim import (
     LINE_2,
     LINE_3,
     LINE_4,
+    LINE_EMPTY,
     LOGIN_ID,
     Clock,
     FakeNet,
@@ -189,9 +190,10 @@ def test_probe_health_and_status_work_on_the_sim_and_write_nothing(test_engine: 
     code, output = _cli(test_engine, ["ext-status", "probe", "health", "--yes-connect"], settings)
     assert code == 0 and "정상" in output
     code, output = _cli(test_engine, ["ext-status", "probe", "status", "--yes-connect"], settings)
-    assert code == 0 and "라인 5개" in output
+    assert code == 0 and "라인 6개" in output
     for line_code in (LINE_1, LINE_2, LINE_3, LINE_4):
         assert f"{line_code}\t" in output
+    assert f"{LINE_EMPTY}\t\t수집지연\t수집 시각 없음\t줄 0개" in output
     # 수집을 멈춘 라인은 수집지연으로 보인다
     assert "LN-STOP\tRUN\t수집지연" in output or "LN-STOP\tIDLE\t수집지연" in output
     # 계정·비밀번호·원본 줄의 값은 찍지 않는다
@@ -217,7 +219,7 @@ def test_probe_failures_are_fixed_messages_and_never_reach_outside(test_engine: 
         # 로그인은 한 번만 했다
         assert server.requests == ["POST /api/v1/auth/login"]
         code, output = _cli(test_engine, argv, sim_settings(ext_status_base_url=address))
-        assert code == 0 and "라인 5개" in output
+        assert code == 0 and "라인 6개" in output
         assert server.requests[-1] == "POST /api/v1/auth/logout"
     # 실제 주소 모양(테스트의 네트워크 차단이 막는다): 연결하지 못했다는 문구만 나온다
     unreachable = sim_settings(ext_status_base_url="http://testserver:8080")
@@ -246,7 +248,7 @@ def test_seed_fills_line_status_for_the_screen(
     assert "비트표 24줄" in out.getvalue() and "결과 ok" in out.getvalue()
     assert count(test_engine, "equipment_status_bits") == 24
     stored = count(test_engine, "ext_status_snapshots")
-    # 30분(5초 간격 360개 안팎) × 라인 4개. 넷째 라인은 끊긴 구간만큼 적다
+    # 30분(5초 간격 360개 안팎) × 값이 오는 라인 4개. 넷째 라인은 끊긴 구간만큼 적다
     assert 1300 <= stored <= 1450 and count(test_engine, "equipment_telemetry") == stored
     assert count(test_engine, "ext_status_alarm_events") >= 4
     kinds = rows(test_engine, "SELECT DISTINCT data_source FROM ext_status_snapshots")
@@ -266,8 +268,12 @@ def test_seed_fills_line_status_for_the_screen(
     with override_settings(company=COMPANY):
         page = viewer.get(LINES).json()
         alarms = viewer.get(ALARMS).json()["alarms"]
-    assert len(page["lines"]) == 4 and page["halted"] is False
-    for line in page["lines"]:
+    assert len(page["lines"]) == 5 and page["halted"] is False
+    # 값을 받은 적이 없는 라인: 통신 끊김, 값 칸은 비어 있다
+    empty = next(line for line in page["lines"] if line["line_code"] == LINE_EMPTY)
+    assert empty["status"] == "disconnected" and empty["line_name"] == "조관 2호기"
+    assert empty["collected_at"] is None and empty["file_name"] is None
+    for line in (line for line in page["lines"] if line is not empty):
         assert line["status"] in ("running", "idle", "alarm", "disconnected")
         for key in ("file_name", "length_mm", "quantity", "speed", "job_no", "coil_code"):
             assert line[key], key
