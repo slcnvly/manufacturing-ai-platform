@@ -72,6 +72,7 @@ from app.models import (
 )
 from app.order_excel import safe_file_name
 from app.permissions import has_action, has_permission, require_action, require_permission
+from app.process_routes import NOT_IN_ROUTE, passes_through, processes_for_order
 from app.shp_shipments import ShipmentCreate, ShipmentUpdate, add_shipment, update_shipment
 from app.trace import (
     completed_shipments,
@@ -1001,6 +1002,7 @@ def get_today(
     shipped = select(completed_shipments().c.production_order_id)
     conditions = [
         ProductionOrder.work_order_confirmed_at.is_not(None),
+        passes_through(profile, process_code),
         ProductionOrder.id.not_in(shipped),
         ProductionOrder.id.not_in(
             select(FieldJob.production_order_id).where(FieldJob.process_code == process_code)
@@ -1132,6 +1134,8 @@ def open_job(
     ).one_or_none()
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND)
+    if process not in processes_for_order(db, profile, order):
+        raise _conflict(NOT_IN_ROUTE)
     if body.part and not screens.uses_parts:
         raise _invalid(PART_NOT_USED)
     lines = set(
