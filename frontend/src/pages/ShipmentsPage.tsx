@@ -108,17 +108,15 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
     onError: (error, row) => setBlocked((before) => ({ ...before, [row.id]: errorMessage(error) })),
   })
-  // 진행 띠에서 고른 주문의 출하는 예정일이 없거나 뒤여도 함께 보인다(맨 위)
+  // 진행 띠에서 고른 주문에 나갈 것이 남아 있으면 그 주문만 보인다(예정일이 없거나 뒤여도).
+  // 다른 주문의 "출하 완료"를 잘못 누르지 않게 한다. 띠를 닫으면 모두 보인다
   const { data: orderCase } = useCurrentCase()
-  const mine = new Set(orderCase?.orders.map((order) => order.id))
-  const rows = (planned.data?.items ?? [])
-    .filter((row) => mine.has(row.production_order_id) || (row.planned_ship_date !== null && row.planned_ship_date <= today))
-    // 고른 주문이 먼저, 그다음 오늘 예정, 지난 것은 가까운 날부터
-    .sort(
-      (a, b) =>
-        Number(mine.has(b.production_order_id)) - Number(mine.has(a.production_order_id)) ||
-        (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''),
-    )
+  const ids = new Set(orderCase?.orders.map((order) => order.id))
+  const all = planned.data?.items ?? []
+  const mine = all.filter((row) => ids.has(row.production_order_id))
+  const rows = (mine.length > 0 ? mine : all.filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today))
+    // 오늘 예정이 먼저, 지난 것은 가까운 날부터
+    .sort((a, b) => (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''))
   // 칸의 순서와 머리글은 회사 프로필이 정한다(회사가 쓰는 출하 서류의 순서와 말)
   const cells: Record<string, TableColumnType<Shipment>> = {
     to: { dataIndex: 'customer_name' },
@@ -149,7 +147,7 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
   ]
   return (
-    <Card size="small" title={`오늘 나갈 것 ${rows.length}건`} aria-label="오늘 나갈 것">
+    <Card size="small" title={mine.length > 0 ? `이 주문에서 나갈 것 ${rows.length}건` : `오늘 나갈 것 ${rows.length}건`} aria-label="오늘 나갈 것">
       {rows.length === 0 ? (
         <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
       ) : (
