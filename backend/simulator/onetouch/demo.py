@@ -24,6 +24,7 @@ from app.models import (
     InboundPlan,
     Inspection,
     Item,
+    Location,
     MaterialLot,
     MemberSpec,
     ProductionOrder,
@@ -134,12 +135,22 @@ def _work_orders(api: Caller, now: datetime) -> int:
 
 
 def _walk_masters(api: Caller, engine: Engine, today: date) -> None:
-    """주문 한 건을 눌러 보는 시연(demo_files.py)이 쓰는 수주 품목, 3.0t 단가, 코일 입고 예정."""
+    """주문 한 건을 눌러 보는 시연(demo_files.py)의 수주 품목, 적재 위치, 3.0t 단가, 코일 입고 예정."""
     with Session(engine) as db, db.begin():
         for code, name, unit in demo_files.ITEMS:
             if db.scalar(select(Item.id).where(Item.item_code == code)) is None:
                 db.add(
                     Item(item_code=code, item_name=name, default_unit=unit, data_source="synthetic")
+                )
+        for code, name in demo_files.LOCATIONS:
+            if db.scalar(select(Location.id).where(Location.location_code == code)) is None:
+                db.add(
+                    Location(
+                        location_code=code,
+                        location_name=name,
+                        location_type="완제품",
+                        data_source="synthetic",
+                    )
                 )
         supplier = db.scalar(
             select(MaterialLot.supplier_id).order_by(MaterialLot.id.desc()).limit(1)

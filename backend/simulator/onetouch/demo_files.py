@@ -31,6 +31,8 @@ CHANNEL, TUBE = site_cad.CHANNEL, site_cad.TUBE
 CHANNEL_ITEM = ("PF-C", "C형강", "EA")
 TUBE_ITEM = ("PF-SQ", "각관", "EA")
 ITEMS = (CHANNEL_ITEM, TUBE_ITEM)
+# 포장한 제품을 두는 곳(기준정보): 코드, 이름. 현장 화면의 마감에서 고른다
+LOCATIONS = (("YARD-A", "완제품 A구역"), ("YARD-B", "완제품 B구역"))
 ORDER_DAY = date(2026, 12, 26)
 DUE_DAY = date(2027, 1, 8)
 # 도면에 적힌 규격 → 단중(kg/m). 기준정보(site_flow.SPECS)와 같은 값이다
