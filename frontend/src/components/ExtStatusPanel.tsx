@@ -1,7 +1,7 @@
 // DSH-03 "라인 상태" 묶음(REQ-IOT): 바깥 상태 서버에서 읽은 라인별 상태와 알람 이력. 읽기 전용.
 // 이 기능이 없는 회사(me.ext_status가 거짓)에서는 아무것도 그리지 않는다(null, 감싸는 요소도 없다).
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Col, Descriptions, Flex, Row, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Col, Collapse, Descriptions, Flex, Row, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type {
@@ -98,6 +98,9 @@ export function ExtStatusPanel() {
   }
   // 연결 전에는 빈 라인 카드와 알람 표 대신 안내 한 줄만 보여 준다
   const connected = lines.data?.connected === true
+  // 한 번도 신호가 없던 라인은 접어 둔다
+  const seen = lines.data?.lines.filter((line) => line.collected_at !== null) ?? []
+  const never = lines.data?.lines.filter((line) => line.collected_at === null) ?? []
   return (
     <Flex vertical gap={12} data-testid="ext-status-panel">
       <Typography.Title level={5} style={{ margin: 0 }}>
@@ -125,12 +128,33 @@ export function ExtStatusPanel() {
       )}
       {connected && lines.data && (
         <Row gutter={[12, 12]}>
-          {lines.data.lines.map((line) => (
+          {seen.map((line) => (
             <Col key={line.line_code} xs={24} lg={12}>
               <LineCard line={line} />
             </Col>
           ))}
         </Row>
+      )}
+      {connected && never.length > 0 && (
+        <Collapse
+          size="small"
+          data-testid="ext-lines-never"
+          items={[
+            {
+              key: 'never',
+              label: `아직 신호가 없는 라인 ${never.length}대`,
+              children: (
+                <Row gutter={[12, 12]}>
+                  {never.map((line) => (
+                    <Col key={line.line_code} xs={24} lg={12}>
+                      <LineCard line={line} />
+                    </Col>
+                  ))}
+                </Row>
+              ),
+            },
+          ]}
+        />
       )}
       {connected && alarms.data && (
         <Card size="small" title="알람 이력(최근 20건)">

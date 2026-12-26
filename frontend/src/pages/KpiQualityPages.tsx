@@ -2,13 +2,16 @@
 // 비율은 서버가 계산한 값만 쓴다. 분모가 0이면 "값 없음"이고 기준·목표와 비교하지 않는다.
 import { EditOutlined, HistoryOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, DatePicker, Flex, Form, Input, Modal, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Col, DatePicker, Flex, Form, Input, Modal, Row, Spin, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { KpiTargetHistoryRow, KpiTargetItem, KpiTargets, QualityKpis, RateKpi } from '../api/types'
+import { SummaryBar } from '../components/charts'
 import { HelpNote } from '../components/HelpNote'
+import { KpiCompare } from '../components/KpiCompare'
+import { kpiSummary, monthBasis } from '../components/kpiText'
 import { PageTitle } from '../components/PageTitle'
 
 const DECIMAL = /^\d+(\.\d{1,2})?$/
@@ -67,6 +70,35 @@ export function QualityKpiPage() {
       {query.isPending && <Spin />}
       {data && (
         <>
+          <SummaryBar
+            summary={kpiSummary(rates.map((r) => ({ name: r.name, current: r.value, target: r.target, direction: r.direction })))}
+            question="품질 KPI의 기준값, 현재값, 목표값을 비교해 줘."
+          />
+          <Row gutter={[12, 12]}>
+            {rates
+              .filter((r) => r.value !== null)
+              .map((r) => (
+                <Col key={r.code} xs={24} xxl={12}>
+                  <KpiCompare
+                    name={r.name}
+                    currentLabel="현재값"
+                    unit="%"
+                    current={r.value}
+                    baseline={r.baseline}
+                    target={r.target}
+                    direction={r.direction}
+                    monthly={r.monthly}
+                    note={`계산 ${r.numerator.toLocaleString()} ÷ ${r.denominator.toLocaleString()}건 · ${r.direction === 'lower' ? '낮을수록 좋음' : '높을수록 좋음'}`}
+                    basis={monthBasis(r.monthly, r.denominator)}
+                  />
+                </Col>
+              ))}
+          </Row>
+          {rates.some((r) => r.value === null) && (
+            <Typography.Text type="secondary">
+              자료 없음: {rates.filter((r) => r.value === null).map((r) => r.name).join(', ')}
+            </Typography.Text>
+          )}
           <Card size="small" title="품질 KPI">
             <Table<RateKpi> rowKey="code" size="small" pagination={false} dataSource={rates} columns={RATE_COLUMNS} scroll={{ x: 'max-content' }} />
           </Card>

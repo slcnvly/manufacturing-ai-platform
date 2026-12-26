@@ -25,6 +25,7 @@ from app.company import terms as company_terms
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import User, UserSession
+from app.order_delivery import headers
 from app.permissions import Level, actions_for, can_view_prices, permissions_for, role_names
 from app.security import (
     RAW_PASSWORD_INPUT_MAX,
@@ -80,6 +81,8 @@ class MeResponse(BaseModel):
     many_lots: bool
     # 이 회사가 쓰는 양식 가져오기(HUB-01 탭). 없는 양식은 탭을 숨긴다(API도 404).
     import_forms: list[str]
+    # 수주 엑셀 자리에서 함께 받는 납기·출하일 양식의 머리글(회사 프로필). 없으면 빈 목록
+    delivery_form_headers: list[str]
     # 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
     site_quotes: bool
     # 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
@@ -124,6 +127,9 @@ def _me(user: User, settings: Settings) -> MeResponse:
         many_work_orders=profile.work_orders_per_order == "many",
         many_lots=profile.lots_per_work_order == "many",
         import_forms=sorted(profile.import_forms),
+        delivery_form_headers=[
+            *(headers(profile.delivery_form) if profile.delivery_form is not None else ())
+        ],
         site_quotes=bool(profile.weight_quote_module),
         estimates=bool(profile.estimate_module),
         can_view_prices=can_view_prices(user.role),

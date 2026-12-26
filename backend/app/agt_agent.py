@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.agent_model import ModelClient, OpenAIModelClient
 from app.agent_runner import QuestionRejected, QuestionRunner, availability, start_question
 from app.agent_runner import stop_message as stop_message_for
@@ -63,6 +64,10 @@ class AgentStatusOut(BaseModel):
     reason: str | None
     model: str | None
     data_kind: str
+    # 답을 기다리는 최대 시간(초). 화면은 이보다 조금 더 기다린 뒤 멈추고 안내한다
+    timeout_seconds: int
+    # 통합 AI질의의 추천 질문(회사 프로필). 이 사용자가 볼 수 있는 자료의 질문만
+    examples: list[str]
 
 
 class QuestionIn(BaseModel):
@@ -218,13 +223,24 @@ def _load(db: Session, question_id: int) -> tuple[AgentQuestion, User] | None:
 
 
 @router.get("/status")
-def agent_status(_: Reader, settings: Annotated[Settings, Depends(get_settings)]) -> AgentStatusOut:
+def agent_status(
+    current: Reader, db: Db, settings: Annotated[Settings, Depends(get_settings)]
+) -> AgentStatusOut:
+    rate_visible = business_settings.delivery_rate_visible(db, settings)
     reason = availability(settings)
     return AgentStatusOut(
         enabled=reason is None,
         reason=reason,
         model=settings.openai_model.strip() or None,
         data_kind=settings.data_kind,
+        timeout_seconds=settings.agent_question_timeout_seconds,
+        examples=[
+            e.question
+            for e in profile_for(settings).agent_examples
+            if e.data_kind == settings.data_kind
+            and (rate_visible or not e.delivery_rate)
+            and all(has_permission(current.user.role, menu, "read") for menu in e.menus)
+        ],
     )
 
 
@@ -261,7 +277,12 @@ def get_scope(
             )
             for name in scope.tools
         ],
-        examples=scope_examples(db, scope, words),
+        examples=scope_examples(
+            db,
+            scope,
+            words,
+            delivery_rate_visible=business_settings.delivery_rate_visible(db, settings),
+        ),
         data_kind=settings.data_kind,
     )
 

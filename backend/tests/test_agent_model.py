@@ -200,6 +200,10 @@ def test_agt01_code_strings_are_not_evidence_for_values() -> None:
     assert "71" not in evidence.values
     # 코드 문자열을 그대로 쓰면 대조에서 빠진다
     assert unverified_numbers("거래처 0071, 수주 SO-2610-00041은 3건입니다.", evidence) == []
+    # 견적번호도 코드다. 그대로 쓰면 빠지고, 금액처럼 말하면 잡는다(QTE-03)
+    estimates = _evidence({"count": 1, "rows": [{"estimate_no": "ES-261226-003"}]})
+    assert unverified_numbers("최근 견적은 ES-261226-003입니다.", estimates) == []
+    assert unverified_numbers("총액은 261,226원입니다.", estimates) == ["261226"]
     # 코드의 숫자를 건수로 말하면 잡는다
     assert unverified_numbers("거래처 0071 수주는 71건입니다.", evidence) == ["71"]
     assert unverified_numbers("수주는 2610건입니다.", evidence) == ["2610"]

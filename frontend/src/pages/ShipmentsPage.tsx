@@ -38,7 +38,8 @@ function dateTime(value: string | null): string {
 
 function OnTimeTag({ shipment }: { shipment: Shipment }) {
   if (shipment.shipped_at === null) return <Tag color="blue">출하 전</Tag>
-  if (shipment.on_time === null) return <Tag>납기일 없음</Tag>
+  // 납기일이 있는데 판단이 없으면 납기 지킨 비율을 숨기는 환경이다(ADM-04)
+  if (shipment.on_time === null) return <Tag>{shipment.due_date === null ? '납기일 없음' : '출하 완료'}</Tag>
   return shipment.on_time ? <Tag color="green">납기 안</Tag> : <Tag color="red">납기 넘김</Tag>
 }
 

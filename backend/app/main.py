@@ -19,11 +19,13 @@ from app.auth_deps import (
 from app.company import profile_for
 from app.company_api import company_routers
 from app.config import Settings, get_settings
+from app.dsh_charts import router as dsh_charts_router
 from app.dsh_equipment import router as dsh_equipment_router
 from app.dsh_ext_status import router as dsh_ext_status_router
 from app.dsh_production import router as dsh_production_router
 from app.dsh_quality import router as dsh_quality_router
 from app.dsh_shipping import router as dsh_shipping_router
+from app.dsh_timeline import router as dsh_timeline_router
 from app.estimate_api import router as estimate_router
 from app.field_api import router as field_router
 from app.flow_api import router as flow_router
@@ -163,6 +165,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(dsh_production_router)
     application.include_router(dsh_quality_router)
     application.include_router(dsh_shipping_router)
+    application.include_router(dsh_charts_router)
+    application.include_router(dsh_timeline_router)
     # /prc/history·/prc/analysis는 /prc/orders/{id}와 겹치지 않는 고정 경로다
     application.include_router(prc_history_router)
     application.include_router(prc_analysis_router)

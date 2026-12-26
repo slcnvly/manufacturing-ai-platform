@@ -97,7 +97,9 @@ def _document_example(db: Session, doc_types: tuple[str, ...]) -> list[str]:
     return [] if title is None else [f"{title}에 적힌 주요 기준을 알려줘"]
 
 
-def examples(db: Session, scope: Scope, words: dict[str, str]) -> list[str]:
+def examples(
+    db: Session, scope: Scope, words: dict[str, str], *, delivery_rate_visible: bool = True
+) -> list[str]:
     """예시 질문. 번호가 필요한 예시는 DB에서 번호를 골라 넣는다(없으면 뺀다).
 
     words = 회사별 말(app.company.terms). 회사 프로필의 말로 질문을 만든다.
@@ -143,6 +145,6 @@ def examples(db: Session, scope: Scope, words: dict[str, str]) -> list[str]:
         "클레임을 원인 공정별로 나누면 각각 몇 건이야?",
         "클레임이 가장 많은 고객사는 어디고 몇 건이야?",
         "리드타임 평균과 목표를 알려줘",
-        "납기 준수율은 몇 %야?",
+        *(["납기 준수율은 몇 %야?"] if delivery_rate_visible else []),
         f"납기가 지났는데 아직 출하하지 못한 {words['production_order']}은 몇 건이야?",
     ]

@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.auth_deps import CurrentUser
 from app.cad_features import DrawingSpec
 from app.company import CompanyProfile, profile_for
@@ -139,6 +140,8 @@ class DashboardOut(BaseModel):
     quotes: QuoteSummary
     agent: AgentSummary
     lead_times: list[LeadTimeBrief]
+    # 거짓이면 납기 준수율을 숨기는 환경이다(화면은 그 칸을 그리지 않는다)
+    delivery_rate_visible: bool
     # 납기 준수율(%). 판단한 출하가 0건이면 null
     on_time_rate: Decimal | None
     on_time_judged_count: int
@@ -308,7 +311,12 @@ def _agent(db: Session) -> AgentSummary:
 
 
 def build_dashboard(
-    db: Session, *, data_kind: DataKind, role: str, profile: CompanyProfile
+    db: Session,
+    *,
+    data_kind: DataKind,
+    role: str,
+    profile: CompanyProfile,
+    delivery_visible: bool = True,
 ) -> DashboardOut:
     visible = can_view_prices(role)
     results, delivery = lead_times(db, profile)
@@ -331,8 +339,11 @@ def build_dashboard(
             )
             for r in results
         ],
-        on_time_rate=delivery.on_time_rate,
-        on_time_judged_count=delivery.on_time_count + delivery.late_count,
+        delivery_rate_visible=delivery_visible,
+        on_time_rate=delivery.on_time_rate if delivery_visible else None,
+        on_time_judged_count=(
+            delivery.on_time_count + delivery.late_count if delivery_visible else 0
+        ),
     )
 
 
@@ -345,6 +356,7 @@ def get_dashboard(current: Reader, db: Db, settings: AppSettings) -> DashboardOu
         data_kind=settings.data_kind,
         role=current.user.role,
         profile=profile,
+        delivery_visible=business_settings.delivery_rate_visible(db, settings),
     )
     dashboard.data_quality = [
         DataQualityOut(
