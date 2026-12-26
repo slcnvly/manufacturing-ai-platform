@@ -551,7 +551,7 @@ def test_agt01_tool_blocked_without_data_menu_permission(
 
 
 def test_agt01_lot_number_list_and_site_name_are_codes() -> None:
-    """답에 옮긴 제품 LOT 번호와 현장 이름은 대조에서 빼고, 없는 번호와 틀린 건수는 그대로 잡는다."""
+    """답에 옮긴 제품 LOT 번호와 현장 이름은 대조에서 빼고, 없는 번호와 틀린 건수는 잡는다."""
     evidence = Evidence()
     row = {"site_name": "3공장 증축", "product_lot_nos": ["FG-261227-004"], "planned_quantity": 30}
     evidence.add_tool_output({"count": 2, "rows": [row]})
