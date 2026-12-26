@@ -11,9 +11,9 @@ const VALIDITY = '견적일로부터 30일'
 
 // 시연 파일(simulator/onetouch/demo_files.py)의 값과, 그 값에서 손으로 계산한 수량·중량·금액
 const SETS = [
-  { no: '70', name: '연습1', site: '솔빛 물류센터 신축', order: 'DM-2612-01', drawing: 'SB-101', coil: 'DMC-2612-01', first: '4200', c: '702.72', sq: '470.4', total: '1,984,900' },
-  { no: '71', name: '연습2', site: '윤슬 냉장창고 증축', order: 'DM-2612-02', drawing: 'YS-201', coil: 'DMC-2612-02', first: '4500', c: '683.2', sq: '478.8', total: '' },
-  { no: '72', name: '발표용', site: '늘봄 부품공장 신축', order: 'DM-2612-03', drawing: 'NB-301', coil: 'DMC-2612-03', first: '4800', c: '757.62', sq: '499.8', total: '' },
+  { no: '70', name: '연습1', site: '솔빛 물류센터 신축', order: 'DM-2612-01', drawing: 'SB-101', coil: 'DMC-2612-01', first: '4200', c: '702.72', sq: '470.4', total: '2,004,900' },
+  { no: '71', name: '연습2', site: '윤슬 냉장창고 증축', order: 'DM-2612-02', drawing: 'YS-201', coil: 'DMC-2612-02', first: '4500', c: '683.2', sq: '478.8', total: '1,990,600' },
+  { no: '72', name: '발표용', site: '늘봄 부품공장 신축', order: 'DM-2612-03', drawing: 'NB-301', coil: 'DMC-2612-03', first: '4800', c: '757.62', sq: '499.8', total: '2,114,100' },
 ]
 const CHANNEL_QTY = 40
 const TUBE_QTY = 30
@@ -114,7 +114,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const next = (page: Page, name: RegExp) => page.getByRole('main').getByRole('button', { name }).first()
 const bar = (page: Page) => page.getByLabel('이 주문의 진행')
 
-// 현장 화면의 작업 하나: 준비부터 마감까지. 처음 공정에서만 도면 승인과 초품 길이를 넣는다
+// 현장 화면의 작업 하나: 준비부터 마감까지. 도면 승인과 코일은 작업지시마다 처음 작업에서 한 번, 초품 길이는 절단에서만 넣는다
 async function fieldJob(page: Page, walk: Walk, quantity: number, opts: { drawing?: string; coil: string; first?: string; marking: boolean }): Promise<void> {
   await walk.tap(button(page, '이 작업 열기 →'))
   await page.waitForURL(/\/pop\/jobs\/\d+/)
@@ -265,7 +265,7 @@ for (const set of SETS) {
     await fieldJob(page, walk, CHANNEL_QTY, { coil: set.coil, marking: false })
     // 각관은 절단을 따로 적지 않고 묶음·포장만 한다
     await walk.tap(page.getByRole('button', { name: /^현장 화면 · 묶음/ }))
-    await fieldJob(page, walk, TUBE_QTY, { coil: set.coil, marking: false })
+    await fieldJob(page, walk, TUBE_QTY, { drawing: set.drawing, coil: set.coil, marking: false })
 
     walk.begin('08-출하전검사')
     await walk.tap(button(page, /^다음: 출하 전 검사/))
@@ -276,10 +276,12 @@ for (const set of SETS) {
 
     walk.begin('09-출하')
     await walk.tap(ship)
-    const rows = page.getByRole('row', { name: new RegExp(set.site) })
+    // 이 주문의 두 줄만 나온다(다른 주문의 단추는 없다)
+    const today = page.getByLabel('오늘 나갈 것', { exact: true })
     for (let left = 2; left > 0; left -= 1) {
-      await expect(rows.getByRole('button', { name: '출하 완료' })).toHaveCount(left)
-      await walk.tap(rows.getByRole('button', { name: '출하 완료' }).first())
+      await expect(today).toContainText(`이 주문에서 나갈 것 ${left}건`)
+      await expect(today.getByRole('button', { name: '출하 완료' })).toHaveCount(left)
+      await walk.tap(today.getByRole('button', { name: '출하 완료' }).first())
     }
     await expect(bar(page)).toContainText('출하까지 끝난 주문입니다.')
     await expect(bar(page).getByRole('button', { name: /✓/ })).toHaveCount(8)
@@ -296,12 +298,12 @@ for (const set of SETS) {
 
     walk.begin('11-출하현황')
     await walk.tap(bar(page).getByRole('button', { name: '출하현황 그래프' }))
-    const today = page.getByRole('row', { name: new RegExp(set.order) })
-    await expect(today).toHaveCount(2)
-    const shown = (await today.allInnerTexts()).join(' ')
+    const lines = page.getByRole('row', { name: new RegExp(set.order) })
+    await expect(lines).toHaveCount(2)
+    const shown = (await lines.allInnerTexts()).join(' ')
     expect(shown).toContain(set.c)
     expect(shown).toContain(set.sq)
-    await walk.shot(today.first())
+    await walk.shot(lines.first())
 
     walk.begin('12-AI')
     await walk.tap(bar(page).getByRole('button', { name: 'AI에게 이 현장 출하 묻기' }))

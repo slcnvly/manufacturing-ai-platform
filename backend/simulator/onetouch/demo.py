@@ -4,7 +4,7 @@ simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값�
 - 해 볼 현장 4곳: 도면에서 읽은 부재 목록이 초안이다. 목록 확정 → 견적 → 작업지시를 직접 해 본다.
 - 지난 현장 3곳: 부재 목록과 견적까지 확정했다. 새 견적의 추천값은 여기서 나온다. 그 가운데 한 곳은
   작업지시까지 만들어 현장 화면에서 절단 길이와 지시 수량이 보인다.
-- 주문 한 건을 도면부터 출하까지 눌러 보는 시연(demo_files.py)이 쓰는 수주 품목·단가·코일 입고 예정과,
+- 주문 한 건을 도면부터 출하까지 눌러 보는 시연(demo_files.py)의 품목·단가·위치·입고 예정과,
   같은 길로 이미 출하까지 끝난 예시 한 건(HUB-01, INB-01, SHP-01).
 - 현황 그래프(DSH-02, DSH-04, KPI-01, KPI-02): 출하마다 줄 하나(규격·길이·수량), 불합격 검사의
   불량 내용, 늦게 나간 수주의 납기, 아무도 정하지 않은 KPI의 기준값·목표값. 모두 시연용 예시다.
@@ -135,7 +135,7 @@ def _work_orders(api: Caller, now: datetime) -> int:
 
 
 def _walk_masters(api: Caller, engine: Engine, today: date) -> None:
-    """주문 한 건을 눌러 보는 시연(demo_files.py)의 수주 품목, 적재 위치, 3.0t 단가, 코일 입고 예정."""
+    """주문 한 건을 눌러 보는 시연(demo_files.py)의 품목, 적재 위치, 3.0t 단가, 코일 입고 예정."""
     with Session(engine) as db, db.begin():
         for code, name, unit in demo_files.ITEMS:
             if db.scalar(select(Item.id).where(Item.item_code == code)) is None:

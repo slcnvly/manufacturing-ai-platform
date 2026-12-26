@@ -47,7 +47,7 @@ def test_adm04_demo_has_sites_to_try_and_recommendations(
         assert trace["order"]["estimate_id"] and trace["order"]["drawing_no"] == example.drawing_no
         assert [m["lot_no"] for m in trace["materials"]]
         # 시연 세 벌이 쓸 코일이 오늘 들어올 것에 있고, 적재 위치가 등록돼 있다(INB-01)
-        plans = client.get("/inb/plans").json()["items"]
+        plans = client.get("/inb/inbound-plans").json()["items"]
         assert {d.coil_lot for d in demo_files.SETS} <= {p["plan_no"] for p in plans}
         assert client.get("/field/setup").json()["locations"]
         # 현황 그래프(DSH-02, DSH-04, KPI-02): 출하 중량, 불량 유형, 목표값이 비어 있지 않다
