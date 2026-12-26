@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { useCurrentCase } from '../components/currentCase'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
 import { LateSplit } from '../components/LateSplit'
@@ -106,10 +107,17 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
     onError: (error, row) => setBlocked((before) => ({ ...before, [row.id]: errorMessage(error) })),
   })
+  // 진행 띠에서 고른 주문의 출하는 예정일이 없거나 뒤여도 함께 보인다(맨 위)
+  const { data: orderCase } = useCurrentCase()
+  const mine = new Set(orderCase?.orders.map((order) => order.id))
   const rows = (planned.data?.items ?? [])
-    .filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today)
-    // 오늘 예정이 맨 위, 지난 것은 가까운 날부터
-    .sort((a, b) => (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''))
+    .filter((row) => mine.has(row.production_order_id) || (row.planned_ship_date !== null && row.planned_ship_date <= today))
+    // 고른 주문이 먼저, 그다음 오늘 예정, 지난 것은 가까운 날부터
+    .sort(
+      (a, b) =>
+        Number(mine.has(b.production_order_id)) - Number(mine.has(a.production_order_id)) ||
+        (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''),
+    )
   // 칸의 순서와 머리글은 회사 프로필이 정한다(회사가 쓰는 출하 서류의 순서와 말)
   const cells: Record<string, TableColumnType<Shipment>> = {
     to: { dataIndex: 'customer_name' },

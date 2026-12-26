@@ -7,7 +7,9 @@ import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
+import { CaseNext, CaseSteps } from './CaseBar'
 import { CaseChain } from './CaseChain'
+import { pickCase, useCase } from './currentCase'
 
 interface BoardItem {
   key: string
@@ -45,6 +47,18 @@ function dueGroup(due: string | null, today: Date): (typeof DUE_GROUPS)[number] 
   const days = Math.floor((new Date(`${due}T00:00:00`).getTime() - today.getTime()) / 86_400_000)
   if (days < 0) return '납기 지남'
   return days <= 7 ? '이번 주' : '다음 주 뒤'
+}
+
+// 아직 견적이 없는 현장도 여덟 단계와 "다음: ○○"을 보인다
+function SiteSteps({ site }: { site: number }) {
+  const { data } = useCase({ site })
+  if (!data) return null
+  return (
+    <>
+      <CaseSteps data={data} />
+      <CaseNext data={data} />
+    </>
+  )
 }
 
 // scope="home": 첫 화면용. 서버가 내 역할의 단계만 준다(없으면 표를 그리지 않는다)
@@ -115,6 +129,8 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
             ghost
             onClick={(event) => {
               event.stopPropagation()
+              // 옮긴 화면의 위쪽에 이 현장의 진행 띠가 이어서 보인다
+              if (data.kind === 'sites') pickCase(Number(r.key))
               void navigate(r.link)
             }}
           >
@@ -205,7 +221,7 @@ export function WorkBoard({ scope }: { scope?: 'home' }) {
                 </Link>
               ))}
             </Flex>
-            {open.estimate_id !== null && <CaseChain estimateId={open.estimate_id} />}
+            {open.estimate_id !== null ? <CaseChain estimateId={open.estimate_id} /> : data.kind === 'sites' && <SiteSteps site={Number(open.key)} />}
           </Flex>
         )}
       </Drawer>

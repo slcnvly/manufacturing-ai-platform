@@ -608,6 +608,7 @@ SITE_STATES = (
     BoardState(code="produce", label="생산·출하 중"),
     BoardState(code="done", label="끝남", done=True),
 )
+SHIP_DOC = "출하"
 NEXT = {
     "register": "작업지시 만들기",
     "start": "공정 실적 넣기",
@@ -800,7 +801,9 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
         if orders:
             done = all(o.id in shipped and all(shipped[o.id]) for o in orders)
             state = "done" if done else "produce"
-            target = f"/prc-01?q={_q(site.site_no)}"
+            # 수주를 골라 만든 작업지시는 수주번호가 현장 번호와 다르다
+            order_no = orders[0].order_no
+            target = f"/prc-01?q={_q(order_no)}"
         elif estimate_id is not None and any(
             m.id in estimates and m.status != "confirmed" for m in own
         ):
@@ -821,8 +824,8 @@ def _sites_board(db: Session, settings: Settings) -> BoardOut:
         if estimate_id is not None:
             docs.append(BoardDoc(label="견적서", link=f"/qte-03?estimate={estimate_id}"))
         if orders:
-            docs.append(BoardDoc(label="작업지시·공정 실적", link=f"/prc-01?q={_q(site.site_no)}"))
-            docs.append(BoardDoc(label="출하", link=f"/shp-01?q={_q(site.site_no)}"))
+            docs.append(BoardDoc(label="작업지시·공정 실적", link=f"/prc-01?q={_q(order_no)}"))
+            docs.append(BoardDoc(label=SHIP_DOC, link=f"/shp-01?q={_q(order_no)}"))
         dues = [o.due_date for o in orders if o.due_date is not None]
         # 창에 보여 줄 사실: 견적 합계·확정일(확정한 견적이 있을 때), 부재 줄 수(쓰는 부재 목록)
         facts: list[BoardFact] = []
@@ -893,7 +896,10 @@ def _for_role(board: BoardOut, role: str, today: date, *, home: bool) -> BoardOu
             update |= {
                 "can_act": True,
                 "next_step": NEXT["ship"],
-                "link": f"/shp-01?q={_q(item.no)}",
+                "link": next(
+                    (d.link for d in item.docs if d.label == SHIP_DOC),
+                    f"/shp-01?q={_q(item.no)}",
+                ),
             }
         items.append(item.model_copy(update=update))
     states = board.states

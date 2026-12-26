@@ -271,6 +271,8 @@ class WorkRequest:
     order_confirmed_at: Any
     due_date: date | None
     planned_ship_date: date | None
+    # 이 건의 수주번호(현장 단위 회사가 엑셀로 올린 수주). 고르지 않았으면 None
+    sales_order_no: str | None = None
 
 
 class WorkError(ValueError):

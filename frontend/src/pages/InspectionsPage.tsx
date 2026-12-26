@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
 import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { CaseInspections } from '../components/CaseInspections'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
@@ -122,6 +123,7 @@ export function InspectionsPage() {
   return (
     <Flex vertical gap={12}>
       <PageTitle />
+      {canWrite && me.site_quotes && <CaseInspections types={types} />}
       <ListSummary screen="inspections" scope="shp" focus={focus} onFocus={pickFocus} />
       {required.length > 0 && (
         <HelpNote>
