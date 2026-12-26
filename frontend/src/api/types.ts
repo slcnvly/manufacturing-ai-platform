@@ -394,7 +394,7 @@ export interface AgentToolCall {
   result_count: number | null
   total_count: number | null
   truncated: boolean
-  evidence: { kind: string; ids: (number | string)[]; [key: string]: unknown } | null
+  evidence: { kind: string; ids?: (number | string)[]; [key: string]: unknown } | null
 }
 
 export interface AgentQuestionSummary {
