@@ -154,6 +154,16 @@ function picked(state: { activeTooltipIndex?: unknown }): number | null {
   return state.activeTooltipIndex === undefined || state.activeTooltipIndex === null || Number.isNaN(index) ? null : index
 }
 
+// 막대를 바로 누르면 그 막대를 고른다. 그래프 전체의 클릭은 한 박자 늦은 마우스 위치를 쓰므로(recharts가
+// 움직임을 모아서 처리한다) 화면을 톡 누르면 놓치거나 앞에 가리킨 막대를 고를 수 있다. 막대 밖은 그대로 둔다
+function pickBar<T>(rows: T[], onPick?: (row: T) => void) {
+  if (!onPick) return undefined
+  return (_: unknown, index: number, event: { stopPropagation: () => void }) => {
+    event.stopPropagation()
+    if (rows[index]) onPick(rows[index])
+  }
+}
+
 export interface Series {
   key: string
   name: string
@@ -202,7 +212,7 @@ export function ColumnBars<T>(props: BarsProps<T>) {
         <Tooltip formatter={tip(unit)} cursor={{ fill: COLORS.hover }} />
         {series.length > 1 && <Legend />}
         {series.map((s) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false}>
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} onClick={pickBar(rows, onPick)}>
             {color && rows.map((row, i) => <Cell key={i} fill={color(row)} />)}
             {showLabels && <LabelList dataKey={s.key} position="top" formatter={(v) => numberText(String(v ?? ''))} fill={COLORS.text} />}
           </Bar>
@@ -242,7 +252,7 @@ export function RowBars<T>(props: BarsProps<T>) {
         <Tooltip formatter={tip(unit)} cursor={{ fill: COLORS.hover }} />
         {series.length > 1 && <Legend />}
         {series.map((s) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[0, 4, 4, 0]} maxBarSize={16} isAnimationActive={false}>
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[0, 4, 4, 0]} maxBarSize={16} isAnimationActive={false} onClick={pickBar(rows, onPick)}>
             <LabelList dataKey={s.key} position="right" formatter={barText} fill={COLORS.text} />
           </Bar>
         ))}
@@ -304,7 +314,7 @@ export function ParetoChart<T>({
         <YAxis {...AXIS} width={48} domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} />
         <Tooltip formatter={tip('%')} cursor={{ fill: COLORS.hover }} />
         <Legend />
-        <Bar dataKey="share" name="차지하는 비율" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />
+        <Bar dataKey="share" name="차지하는 비율" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} onClick={pickBar(rows, onPick)} />
         <Line dataKey="cumulative" name="누적 비율" stroke={COLORS.orange} strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
       </ComposedChart>
     </ResponsiveContainer>
