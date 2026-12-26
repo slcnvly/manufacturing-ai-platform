@@ -183,6 +183,8 @@ def test_dsh04_weight_from_lines_and_unknown_weight(
     client = admin_client(make_client, test_engine)
     first = ship(test_engine, make_order(test_engine, "VSO-1"), 1, "VSH-1")
     ship(test_engine, make_order(test_engine, "VSO-2"), 2, "VSH-2")
+    # 무엇이 가장 많은지 함께 적는다(중량을 모르면 건수)
+    assert "건수가 가장 많은 거래처는" in client.get("/dsh/shipping-charts").json()["summary"]
     execute(
         test_engine,
         "INSERT INTO member_specs (spec_code, shape, height, width, thickness,"
@@ -198,6 +200,7 @@ def test_dsh04_weight_from_lines_and_unknown_weight(
     body = client.get("/dsh/shipping-charts").json()
     # 2.5m × 4개 × 3kg/m = 30kg. 줄이 없는 출하는 0이 아니라 모르는 것이다
     assert Decimal(body["weight_kg"]) == 30 and body["weighed_count"] == 1
+    assert "중량이 가장 많은 거래처는" in body["summary"]
     weights = {r["shipment_no"]: r["weight_kg"] for r in body["rows"]}
     assert Decimal(weights["VSH-1"]) == 30 and weights["VSH-2"] is None
 
@@ -376,6 +379,7 @@ def test_agt01_status_tools_give_the_same_numbers_as_screens(
         call("get_shipping_status", {"days": None}),
         call("get_equipment_status", {"window_minutes": None}),
         call("list_estimates", {}),
+        call("get_lead_time_kpis", {"date_from": None, "date_to": None}),
         answer("확인했습니다."),
     ]
     with fake_agent(steps, company=company) as fake:
@@ -386,6 +390,11 @@ def test_agt01_status_tools_give_the_same_numbers_as_screens(
     assert sent[2]["shipped_count"] == screens[2]["shipped_count"]
     assert sent[3]["count"] == 0
     assert Decimal(sent[4]["rows"][0]["total_amount_won"]) == SECRET_AMOUNT
+    # 걸린 날은 도구가 계산해서 준다(모델이 나누지 않는다)
+    measured = [k for k in sent[5]["lead_times"] if k["average_hours"] is not None]
+    assert measured
+    for kpi in measured:
+        assert abs(Decimal(kpi["average_days"]) * 24 - Decimal(kpi["average_hours"])) <= 2
 
 
 def test_agt01_estimate_amount_hidden_without_price_role(

@@ -210,6 +210,7 @@ def _shipping(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
         "date_check_needed_orders": [r.order_no for r in data.rows if r.date_check_needed][
             :ROW_LIMIT
         ],
+        "customers_sorted_by": "중량이 많은 순서(건수 순서와 다를 수 있다)",
         "customers": [
             {
                 "customer_name": c.customer_name,

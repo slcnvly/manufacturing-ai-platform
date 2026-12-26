@@ -652,7 +652,9 @@ def shipping_charts(db: Session, settings: Settings, days: int = DEFAULT_DAYS) -
     if found:
         heavy = "" if total_weight is None else f", {number_text(_round(total_weight))}kg"
         parts.append(f"최근 {days}일 동안 {len(found)}건{heavy}을 출하했습니다.")
-        parts.append(f"가장 많이 나간 곳은 {customers[0].customer_name}입니다.")
+        # 건수가 많은 곳과 중량이 많은 곳이 다를 수 있다. 무엇이 많은지 함께 적는다
+        what = "건수가" if total_weight is None else "중량이"
+        parts.append(f"{what} 가장 많은 거래처는 {customers[0].customer_name}입니다.")
     if delays:
         parts.append(f"납기를 지킨 출하는 {len(delays)}건 가운데 {on_time}건입니다.")
     if status.overdue_count:

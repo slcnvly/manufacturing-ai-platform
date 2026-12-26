@@ -356,7 +356,7 @@ export function ShippingChartsView() {
             : { title: '납기 임박', value: data.due_soon_count, suffix: '건', note: `${data.soon_days}일 안에 나갈 건` },
         ]}
       />
-      <SummaryBar summary={data.summary} question={`최근 ${data.days}일 동안 몇 건을 출하했고 총 중량은 얼마야? 가장 많이 나간 거래처는 어디야?`}>
+      <SummaryBar summary={data.summary} question={`최근 ${data.days}일 동안 몇 건을 출하했고 총 중량은 얼마야? 중량이 가장 많은 거래처는 어디야?`}>
         <DaysSelect
           value={days}
           onChange={(next) => {
