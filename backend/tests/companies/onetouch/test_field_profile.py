@@ -79,13 +79,12 @@ def test_prc01_made_means_bundled_and_packed(make_client: MakeClient, test_engin
         "started_at": (NOW - timedelta(hours=5)).isoformat(),
         "ended_at": (NOW - timedelta(hours=4)).isoformat(),
     }
+    states = []
     with override_settings(company="onetouch"):
-        states = [
-            ok(
-                admin.put(f"/prc/orders/{order_id}/processes/{code}", json=done, headers=CSRF)
-            )["order"]["state"]
-            for code in ("P60", "P65")
-        ]
+        for code in ("P60", "P65"):
+            url = f"/prc/orders/{order_id}/processes/{code}"
+            saved = ok(admin.put(url, json=done, headers=CSRF))
+            states.append(saved["order"]["state"])
     assert states == ["in_progress", "completed"]
 
 
