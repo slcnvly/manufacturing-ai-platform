@@ -26,6 +26,9 @@ export interface Me {
   import_forms: string[]
   // 수주 엑셀 자리에서 함께 받는 납기·출하일 양식의 머리글. 없으면 빈 목록
   delivery_form_headers: string[]
+  // 납기 비율을 숨긴 환경이면 false(건마다의 납기와 늦은 날수도 숨긴다), 건의 이름 칸의 머리글
+  due_dates_visible: boolean
+  product_label: string
   // 추적 구조(회사 프로필): 수주 1건에 만드는 일이 여러 건인가, 한 건에 제품 LOT이 여러 개인가
   many_work_orders: boolean
   many_lots: boolean
@@ -2145,6 +2148,10 @@ export interface LotTrace {
     quote_cost_status: string | null
     quote_total_amount: string | null
     quote_amount_visible: boolean
+    // 견적 작성 화면에서 만든 견적과 현장(현장 단위 회사). 없으면 null
+    estimate_id: number | null
+    estimate_total_amount: string | null
+    site_id: number | null
   }
   shipment: {
     shipment_no: string

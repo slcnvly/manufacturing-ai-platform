@@ -10,17 +10,28 @@
 from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
-from pydantic import Field
-from sqlalchemy import func, select
+from pydantic import Field, field_validator
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.agent_tools import ToolContext, ToolOutcome, _Args, _function, fit_rows
 from app.agent_tools_trace import plain, price_visible, tool_settings
-from app.dsh_charts import DEFAULT_DAYS, production_charts, quality_charts, shipping_charts
+from app.company import profile_for
+from app.dsh_charts import (
+    DEFAULT_DAYS,
+    number_text,
+    production_charts,
+    quality_charts,
+    shipment_weights,
+    shipping_charts,
+)
 from app.dsh_timeline import equipment_charts
 from app.iot.ext_status.store import status_engine
-from app.models import Estimate
+from app.models import Customer, Estimate, ProcessResult, ProductionOrder, Shipment, Site
+from app.trace import TIME_ZONE, inspection_gaps, shipment_checks
 
 ROW_LIMIT = 20
 DEFAULT_WINDOW_MINUTES = 480
@@ -36,6 +47,18 @@ class WindowArgs(_Args):
 
 class NoArgs(_Args):
     pass
+
+
+class OrderQueryArgs(_Args):
+    query: str
+
+    @field_validator("query")
+    @classmethod
+    def _query(cls, value: str) -> str:
+        stripped = value.strip()
+        if not 2 <= len(stripped) <= 50:
+            raise ValueError("length")
+        return stripped
 
 
 def _outcome(
@@ -285,6 +308,133 @@ def _estimates(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     return _outcome(payload, ctx, total)
 
 
+def _site_words(text: str) -> list[str]:
+    """현장을 찾는 말: 적은 그대로, 없으면 끝의 "현장"을 뗀 것."""
+    words = [text]
+    short = text.removesuffix("현장").strip()
+    if short != text and len(short) >= 2:
+        words.append(short)
+    return words
+
+
+def _find_orders(db: Session, query: str, data_source: str) -> list[ProductionOrder]:
+    """현장 이름(일부)이나 번호(전체)로 찾은 만드는 일. 번호가 맞으면 이름은 보지 않는다."""
+    stmt = select(ProductionOrder).where(ProductionOrder.data_source == data_source)
+    order = (ProductionOrder.id.desc(),)
+    by_number = select(Site.id).where(Site.site_no == query)
+    found = list(
+        db.scalars(
+            stmt.where(
+                or_(
+                    ProductionOrder.order_no == query,
+                    ProductionOrder.work_order_no == query,
+                    ProductionOrder.site_id.in_(by_number),
+                )
+            ).order_by(*order)
+        )
+    )
+    for word in _site_words(query):
+        if found:
+            break
+        sites = select(Site.id).where(Site.name.icontains(word, autoescape=True))
+        found = list(db.scalars(stmt.where(ProductionOrder.site_id.in_(sites)).order_by(*order)))
+    return found
+
+
+def _order_status(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
+    assert isinstance(args, OrderQueryArgs)
+    settings = tool_settings(ctx)
+    profile = profile_for(settings)
+    names = {p.code: p.name for p in profile.standard_processes}
+    dates_visible = business_settings.delivery_rate_visible(db, settings)
+    orders = _find_orders(db, args.query, ctx.data_environment)
+    ids = [o.id for o in orders]
+    shipments: dict[int, list[Shipment]] = {}
+    for shipment in db.scalars(
+        select(Shipment).where(Shipment.production_order_id.in_(ids)).order_by(Shipment.id)
+    ):
+        shipments.setdefault(shipment.production_order_id, []).append(shipment)
+    weights = shipment_weights(db, [s.id for rows in shipments.values() for s in rows])
+    customers = {
+        key: name
+        for key, name in db.execute(
+            select(Customer.id, Customer.customer_name).where(
+                Customer.id.in_([o.customer_id for o in orders])
+            )
+        )
+    }
+    sites = {
+        key: name
+        for key, name in db.execute(
+            select(Site.id, Site.name).where(Site.id.in_([o.site_id for o in orders if o.site_id]))
+        )
+    }
+    rows = []
+    shipped_weights: list[Decimal] = []
+    shipped_count = 0
+    for order in orders:
+        parts = shipments.get(order.id, [])
+        gone = [s for s in parts if s.shipped_at is not None]
+        shipped = bool(parts) and len(gone) == len(parts)
+        shipped_count += shipped
+        days = [s.shipped_at.astimezone(ZoneInfo(TIME_ZONE)).date() for s in gone if s.shipped_at]
+        known = [weights[s.id] for s in gone if s.id in weights]
+        shipped_weights += known
+        running = db.scalars(
+            select(ProcessResult.process_code).where(
+                ProcessResult.production_order_id == order.id,
+                ProcessResult.started_at.is_not(None),
+                ProcessResult.ended_at.is_(None),
+            )
+        ).all()
+        gaps = [t.name for t in inspection_gaps(db, order.id, shipment_checks(profile))]
+        if shipped:
+            state = "출하 완료"
+        elif gone:
+            state = "일부 출하"
+        elif parts:
+            state = "제품 LOT 있음, 출하 전"
+        else:
+            state = "만드는 중" if running else "아직 만들지 않음 또는 공정 사이"
+        row = {
+            "site_name": sites.get(order.site_id) if order.site_id else None,
+            "order_no": order.order_no,
+            "work_order_no": order.work_order_no,
+            "customer_name": customers.get(order.customer_id),
+            "product_name": order.product_name,
+            "planned_quantity": order.planned_quantity,
+            "status": state,
+            "product_lot_nos": [s.product_lot_no for s in parts],
+            "shipped_on": max(days) if days else None,
+            "shipped_weight_kg": sum(known, Decimal(0)) if known else None,
+            "running_process_names": [names.get(code, code) for code in running],
+            "inspections_not_passed": gaps,
+        }
+        if dates_visible or not shipped:
+            row["due_date"] = order.due_date
+        rows.append(row)
+    total_weight = sum(shipped_weights, Decimal(0)) if shipped_weights else None
+    if orders:
+        summary = f"{len(orders)}건 가운데 {shipped_count}건을 출하했습니다."
+        if total_weight is not None:
+            summary += f" 출하한 중량은 {number_text(total_weight)}kg입니다."
+    else:
+        summary = "이 이름이나 번호로 찾은 작업이 없습니다."
+    payload: dict[str, Any] = {
+        **_head("get_order_status", args, ctx),
+        "count": len(orders),
+        "returned_count": min(len(orders), ROW_LIMIT),
+        "truncated": len(orders) > ROW_LIMIT,
+        "summary": summary,
+        "shipped_order_count": shipped_count,
+        "shipped_weight_kg": total_weight,
+        "rows": rows[:ROW_LIMIT],
+    }
+    if not dates_visible:
+        payload["delivery_rate_hidden"] = True
+    return _outcome(payload, ctx, len(orders))
+
+
 _DAYS = {
     "days": {
         "type": ["integer", "null"],
@@ -335,6 +485,18 @@ DEFINITIONS: list[dict[str, Any]] = [
         "없으면 prices_hidden=true이고 금액이 없다.",
         {},
     ),
+    _function(
+        "get_order_status",
+        "주문 한 건(현장 하나)의 진행과 출하 상태: {production_order}마다 지금 상태, 제품 LOT, "
+        "출하일, 출하 중량(kg), 합격하지 않은 검사. 현장 이름이나 수주·현장·작업지시번호를 말하며 "
+        "출하했는지, 어디까지 됐는지 물으면 이 도구를 쓴다. 전체 현황이 아니라 그 건만 답한다.",
+        {
+            "query": {
+                "type": "string",
+                "description": "현장 이름(일부도 된다) 또는 번호 전체. 질문에 적힌 그대로, 2~50자",
+            }
+        },
+    ),
 ]
 MENUS: dict[str, tuple[str, ...]] = {
     "get_production_status": ("DSH",),
@@ -342,6 +504,7 @@ MENUS: dict[str, tuple[str, ...]] = {
     "get_equipment_status": ("DSH",),
     "get_shipping_status": ("DSH",),
     "list_estimates": ("QTE",),
+    "get_order_status": ("PRC", "SHP"),
 }
 ARGS: dict[str, type[_Args]] = {
     "get_production_status": DaysArgs,
@@ -349,6 +512,7 @@ ARGS: dict[str, type[_Args]] = {
     "get_equipment_status": WindowArgs,
     "get_shipping_status": DaysArgs,
     "list_estimates": NoArgs,
+    "get_order_status": OrderQueryArgs,
 }
 RUNNERS: dict[str, Callable[[Session, Any, ToolContext], ToolOutcome]] = {
     "get_production_status": _production,
@@ -356,4 +520,5 @@ RUNNERS: dict[str, Callable[[Session, Any, ToolContext], ToolOutcome]] = {
     "get_equipment_status": _equipment,
     "get_shipping_status": _shipping,
     "list_estimates": _estimates,
+    "get_order_status": _order_status,
 }

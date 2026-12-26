@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from app.agent_tools import ToolContext, run_tool
 from app.company import final_process_code, load_profile
 from app.dsh_charts import DELAY_BUCKETS, NO_DATA_SUMMARY, NO_TYPE, defect_type, delay_code
 from app.models import EquipmentTelemetry, Estimate, User
@@ -247,6 +248,9 @@ def test_adm04_hidden_delivery_rate_disappears_everywhere(
     )
     assert dashboard["on_time_rate"] is None and dashboard["on_time_judged_count"] == 0
     assert shipments[0]["on_time"] is None
+    # 건마다의 처음 납기도 보내지 않는다(출하일과 견주면 늦은 날수가 된다)
+    assert shipments[0]["due_date"] is None
+    assert charts["rows"] and all(r["due_date"] is None for r in charts["rows"])
     assert examples and not any("비율" in e for e in examples)
 
 
@@ -258,9 +262,103 @@ def test_adm04_real_environment_starts_hidden_and_can_be_turned_on(
     with override_settings(company=scenario_company(), data_kind="real"):
         assert client.get("/dsh/shipping-charts").json()["delivery_rate_visible"] is False
         assert client.get("/agt/status").json()["examples"] == ["최근에 얼마나 출하했어?"]
+        me = client.get("/auth/me").json()
+        # 이 회사의 실제 자료는 납기·출하일 양식이라 건의 이름 칸에 현장 이름이 있다
+        assert (me["due_dates_visible"], me["product_label"]) == (False, "현장")
         assert client.patch(url, json={"value": "1"}, headers=CSRF).status_code == 200
+        assert client.get("/auth/me").json()["due_dates_visible"] is True
         assert client.get("/dsh/shipping-charts").json()["delivery_rate_visible"] is True
         assert len(client.get("/agt/status").json()["examples"]) == 2
+
+
+def test_adm04_late_days_are_hidden_in_home_and_list_summary(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """HUB-02·PRC-01: 납기 비율을 숨기면 첫 화면과 목록 요약의 글에도 납기와 늦은 날수가 없다."""
+    client = admin_client(make_client, test_engine)
+    late = local_today(test_engine) - timedelta(days=3)
+    make_order(test_engine, due_date=late)
+
+    def texts() -> str:
+        home = client.get("/flow/home").json()["sections"]
+        summary = client.get("/flow/list-summary/process_results").json()
+        rows = [r["detail"] for s in home for r in s["rows"]]
+        return json.dumps([rows, summary.get("urgent")], ensure_ascii=False)
+
+    with override_settings(company=scenario_company()):
+        me = client.get("/auth/me").json()
+        assert (me["due_dates_visible"], me["product_label"]) == (True, "제품")
+        assert late.isoformat() in texts() and "3일 지남" in texts()
+        url = "/adm/system-settings/delivery_rate_visible"
+        assert client.patch(url, json={"value": "0"}, headers=CSRF).status_code == 200
+        assert late.isoformat() not in texts() and "일 지남" not in texts()
+
+
+# ---------------------------------------------------------------- 주문 한 건의 상태 (AGT-01)
+
+
+def status_of(engine: Engine, query: str) -> Any:
+    user_id = scalar(engine, "SELECT min(id) FROM users")
+    values: dict[str, Any] = {
+        "engine": engine,
+        "user_id": user_id,
+        "data_environment": "synthetic",
+        "max_result_chars": 12_000,
+        "remaining_ms": 10_000,
+    }
+    outcome = run_tool("get_order_status", json.dumps({"query": query}), ToolContext(**values))
+    return outcome.output
+
+
+def add_site(engine: Engine, name: str, no: str) -> int:
+    execute(
+        engine,
+        "INSERT INTO sites (site_no, customer_id, name, first_seen_on, data_source, created_by)"
+        " SELECT :no, min(id), :name, current_date, 'synthetic', (SELECT min(id) FROM users)"
+        " FROM customers",
+        no=no,
+        name=name,
+    )
+    value: int = scalar(engine, "SELECT id FROM sites WHERE site_no = :no", no=no)
+    return value
+
+
+def test_agt01_order_status_answers_for_one_site_only(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """현장 이름(일부, "… 현장")이나 번호로 찾은 그 주문만 센다. 다른 주문은 섞이지 않는다."""
+    admin_client(make_client, test_engine)
+    make_order(test_engine, "VSO-T-0009", product_name="다른 주문")
+    site = add_site(test_engine, "하늘 시험 공장 신축", "VSITE-1")
+    done = make_order(test_engine, "VSO-T-0001", work_order_no="VWO-1", site_id=site)
+    make_order(test_engine, "VSO-T-0002", work_order_no="VWO-2", site_id=site)
+    ship(test_engine, done, 0)
+    for query in ("하늘 시험 공장", "하늘 시험 공장 신축 현장", "VSITE-1"):
+        body = status_of(test_engine, query)
+        assert (body["count"], body["shipped_order_count"]) == (2, 1), query
+        states = {r["work_order_no"]: r["status"] for r in body["rows"]}
+        assert states["VWO-1"] == "출하 완료" and states["VWO-2"] != "출하 완료"
+        assert {r["site_name"] for r in body["rows"]} == {"하늘 시험 공장 신축"}
+    one = status_of(test_engine, "VSO-T-0001")
+    assert one["count"] == 1 and one["rows"][0]["product_lot_nos"] == ["VSH-1"]
+    assert one["rows"][0]["shipped_on"] == local_today(test_engine).isoformat()
+    assert "price" not in json.dumps(one) and "amount" not in json.dumps(one)
+
+
+def test_agt01_order_status_failures(make_client: MakeClient, test_engine: Engine) -> None:
+    """실패 경로: 없는 이름은 0건, 짧은 말은 실행하지 않음, 숨긴 환경은 출하한 건의 납기 없음."""
+    client = admin_client(make_client, test_engine)
+    ship(test_engine, make_order(test_engine), 1)
+    none = status_of(test_engine, "없는 현장")
+    assert none["count"] == 0 and none["rows"] == [] and "없습니다" in none["summary"]
+    # LIKE의 특수 글자는 글자 그대로 찾는다
+    assert status_of(test_engine, "%%")["count"] == 0
+    assert status_of(test_engine, " 가 ")["error"] == "invalid_arguments"
+    assert "due_date" in status_of(test_engine, "VSO-T-0001")["rows"][0]
+    url = "/adm/system-settings/delivery_rate_visible"
+    assert client.patch(url, json={"value": "0"}, headers=CSRF).status_code == 200
+    hidden = status_of(test_engine, "VSO-T-0001")
+    assert hidden["delivery_rate_hidden"] is True and "due_date" not in hidden["rows"][0]
 
 
 # ---------------------------------------------------------------- 설비 (DSH-03)

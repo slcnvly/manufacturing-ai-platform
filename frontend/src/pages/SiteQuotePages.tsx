@@ -43,6 +43,7 @@ import type {
   SiteWorkOrders,
 } from '../api/types'
 import { useMe } from '../auth/context'
+import { useCase } from '../components/currentCase'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
@@ -94,6 +95,10 @@ function useSite() {
 
 function SitePicker({ state, extra }: { state: ReturnType<typeof useSite>; extra?: React.ReactNode }) {
   const { sites, site, select } = state
+  const me = useMe()
+  // 견적 작성을 쓰는 회사는 이 현장의 견적(없으면 이 현장의 부재 목록을 고른 새 견적)으로 간다
+  const current = useCase(site && me.estimates && me.can_view_prices ? { site: site.id } : null)
+  const estimateLink = current.data?.steps.find((step) => step.key === 'estimate')?.link
   return (
     <Card size="small">
       <Flex gap={12} wrap align="center">
@@ -118,7 +123,7 @@ function SitePicker({ state, extra }: { state: ReturnType<typeof useSite>; extra
           <Flex gap={12}>
             <Link to={`/qte-01?site=${site.id}`}>현장 도면</Link>
             <Link to={`/qte-02?site=${site.id}`}>부재 목록</Link>
-            <Link to={`/qte-03?site=${site.id}`}>견적</Link>
+            <Link to={estimateLink ?? `/qte-03?site=${site.id}`}>견적</Link>
           </Flex>
         )}
         {extra}
@@ -752,7 +757,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
               onConfirm={() => confirm.mutate()}
               disabled={dirty}
             >
-              <Button disabled={dirty} loading={confirm.isPending}>
+              <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={confirm.isPending}>
                 확정
               </Button>
             </Popconfirm>

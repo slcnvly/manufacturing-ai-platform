@@ -46,7 +46,20 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
   const processName = setup.processes.find((p) => p.code === process)?.name ?? process
   const [picked, setPicked] = useState<Tab | null>(null)
   const [dialog, setDialog] = useState<'process' | 'search' | 'more' | null>(null)
-  const [choosing, setChoosing] = useState<OrderCard | null>(null)
+  const [picking, setChoosing] = useState<OrderCard | null>(null)
+  // 주문의 진행 띠("다음: 현장 화면 ○○")로 오면 주소의 order(작업지시번호)로 그 작업을 고르는 창이 바로 열린다
+  const wanted = params.get('order')
+  const linked = useQuery({
+    queryKey: ['field', 'lookup', process, wanted],
+    queryFn: () => fieldFetch<OrderCard[]>('/field/lookup', { query: { no: wanted ?? '', process_code: process } }),
+    enabled: wanted !== null,
+  })
+  const choosing = picking ?? (wanted !== null && linked.data?.length === 1 ? linked.data[0] : null)
+  const closeChoosing = () => {
+    setChoosing(null)
+    // 작업을 열어 이미 그 작업의 화면으로 옮겨 간 뒤에도 불린다. 그때 주소를 고치면 이 화면으로 되돌아온다
+    if (wanted !== null && window.location.pathname === '/pop') setParams({ process }, { replace: true })
+  }
   const query = useQuery({
     queryKey: ['field', 'today', process],
     queryFn: () => fieldFetch<Today>('/field/today', { query: { process_code: process } }),
@@ -198,7 +211,7 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
           </BigButton>
         </FieldDialog>
       )}
-      {choosing && <OpenDialog card={choosing} setup={setup} words={screens.words} onClose={() => setChoosing(null)} />}
+      {choosing && <OpenDialog card={choosing} setup={setup} words={screens.words} onClose={closeChoosing} />}
     </FieldScreen>
   )
 }
@@ -298,7 +311,8 @@ function OpenDialog({ card, setup, words, onClose }: { card: OrderCard; setup: F
   })
   const parts = choices.data?.parts ?? []
   const lines = inspecting ? [] : (choices.data?.lines ?? [])
-  const ready = choices.isSuccess && (parts.length === 0 || part !== null) && (lines.length === 0 || line !== null)
+  // 줄이 여럿이어도 고르지 않으면 작업지시 전체를 한 번에 하는 작업이다
+  const ready = choices.isSuccess && (parts.length === 0 || part !== null)
   return (
     <FieldDialog
       title={`${card.process_name} · 작업 고르기`}
@@ -349,7 +363,10 @@ function OpenDialog({ card, setup, words, onClose }: { card: OrderCard; setup: F
       )}
       {lines.length > 0 && (
         <>
-          <div>어느 줄인가요?</div>
+          <BigButton wide selected={line === null} onClick={() => setLine(null)}>
+            전체 {lines.length}줄을 한 번에 · {numberText(card.planned_quantity)}개
+          </BigButton>
+          <div className="pop-muted">한 줄씩 나누어 하려면 줄을 고르세요</div>
           <div className="pop-list" style={{ maxHeight: 300, overflowY: 'auto', padding: 3 }}>
             {lines.map((l) => (
               <button key={l.id} type="button" className={`pop-pick${line?.id === l.id ? ' is-selected' : ''}`} aria-pressed={line?.id === l.id} onClick={() => setLine(l)}>

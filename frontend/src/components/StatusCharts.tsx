@@ -14,7 +14,7 @@ import type {
   ShippingChartRow,
   ShippingCharts,
 } from '../api/types'
-import { manyWorkOrders } from '../auth/companyWords'
+import { dueDatesHidden, manyWorkOrders, productLabel } from '../auth/companyWords'
 import { COLORS, dayLabel, groupDays, numberText, sumKnown, toNumber } from './chartFormat'
 import { ChartCard, ColumnBars, DaysSelect, KpiTiles, ParetoChart, PickedTag, RowBars, ShareBar, SummaryBar, TrendLine } from './charts'
 
@@ -194,12 +194,13 @@ export function ProductionChartsView() {
         columns={[
           { title: '수주번호', dataIndex: 'order_no' },
           ...workOrder<ProductionChartRow>(),
-          { title: '제품', dataIndex: 'product_name' },
+          { title: productLabel(), dataIndex: 'product_name' },
           { title: '고객사', dataIndex: 'customer_name' },
           { title: '상태', render: (_, r) => PROGRESS[r.status].name },
           { title: '현재 공정', render: (_, r) => r.process_name ?? '-' },
           {
             title: '납기',
+            hidden: dueDatesHidden(),
             render: (_, r) => (
               <Flex gap={6}>
                 {r.due_date ?? '없음'}
@@ -451,9 +452,9 @@ export function ShippingChartsView() {
             ),
           },
           ...workOrder<ShippingChartRow>(),
-          { title: '제품', dataIndex: 'product_name' },
+          { title: productLabel(), dataIndex: 'product_name' },
           { title: '고객사', dataIndex: 'customer_name' },
-          { title: '납기', render: (_, r) => r.due_date ?? '없음' },
+          { title: '납기', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '없음' },
           ...(data.delivery_rate_visible
             ? [{ title: '납기 차이', render: (_: unknown, r: ShippingChartRow) => (r.delay_days === null ? '-' : delayText(r.delay_days)) }]
             : []),

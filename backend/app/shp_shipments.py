@@ -182,7 +182,7 @@ def _out(row: Any, rate_visible: bool) -> ShipmentOut:
         work_order_no=row.work_order_no,
         product_name=row.product_name,
         customer_name=row.customer_name,
-        due_date=row.due_date,
+        due_date=row.due_date if rate_visible else None,
         quantity=shipment.quantity,
         planned_ship_date=shipment.planned_ship_date,
         shipped_at=shipment.shipped_at,

@@ -100,7 +100,8 @@ ORDER_NOT_FOUND = "작업지시를 찾을 수 없습니다."
 JOB_NOT_FOUND = "현장 작업을 찾을 수 없습니다."
 UNKNOWN_PROCESS = "이 회사의 공정 목록에 없는 공정입니다."
 OUTSOURCED = "외주 공정은 현장 작업으로 기록하지 않습니다. 공정실적관리에서 넣으세요."
-LINE_REQUIRED = "어느 줄의 작업인지 고르세요."
+LINE_BY_LINE = "이 공정은 줄마다 나누어 열었습니다. 줄을 골라 이어서 하세요."
+ALL_LINES = "이 공정은 전체 줄을 한 번에 열었습니다. 전체 줄로 이어서 하세요."
 LINE_NOT_FOUND = "이 작업지시의 줄이 아닙니다."
 PART_NOT_USED = "부위를 나누어 적지 않는 회사입니다."
 ALREADY_CLOSED = "이미 마감한 작업입니다."
@@ -375,6 +376,8 @@ class JobDetail(BaseModel):
     # 이 제품이 거치는 공정 코드(순서대로)
     process_codes: list[str]
     line: LineOut | None
+    # 전체 줄을 한 번에 하는 작업이면 그 작업지시의 줄(줄을 골라 연 작업이면 빈 목록)
+    order_lines: list[LineOut]
     # 작업 목표: 줄이 있으면 줄 수량, 없으면 작업지시의 계획 수량
     target_quantity: Decimal | None
     drawing: DrawingOut | None
@@ -718,6 +721,16 @@ def _line_out(line: WorkOrderLine) -> LineOut:
     )
 
 
+def _order_lines(db: Session, order_id: int) -> list[WorkOrderLine]:
+    return list(
+        db.scalars(
+            select(WorkOrderLine)
+            .where(WorkOrderLine.production_order_id == order_id)
+            .order_by(WorkOrderLine.line_no)
+        )
+    )
+
+
 def _lot(db: Session, job: FieldJob, inspection_job: bool) -> LotOut | None:
     """이 작업의 제품 LOT: 마감에서 만든 것, 검사 작업이면 그 건의 가장 최근 것."""
     condition = Shipment.id == job.shipment_id
@@ -822,6 +835,7 @@ def _detail(db: Session, settings: Settings, job: FieldJob, current: CurrentUser
         ),
         process_codes=[p.code for p in processes_for_order(db, profile, order)],
         line=_line_out(line) if line else None,
+        order_lines=[] if line else [_line_out(row) for row in _order_lines(db, order.id)],
         target_quantity=line.quantity if line else order.planned_quantity,
         drawing=drawing_out,
         suggested_drawing_no=order.drawing_no,
@@ -1095,11 +1109,7 @@ def get_order_choices(
     order = _order(db, order_id)
     customer = db.scalar(select(Customer.customer_name).where(Customer.id == order.customer_id))
     use_parts = screens.uses_parts and process_code != screens.inspection_process
-    lines = db.scalars(
-        select(WorkOrderLine)
-        .where(WorkOrderLine.production_order_id == order.id)
-        .order_by(WorkOrderLine.line_no)
-    ).all()
+    lines = _order_lines(db, order.id)
     return OrderChoices(
         order=_card(profile, order, customer or "", process_code),
         parts=(
@@ -1146,8 +1156,24 @@ def open_job(
     )
     if body.work_order_line_id is not None and body.work_order_line_id not in lines:
         raise _invalid(LINE_NOT_FOUND)
-    if lines and body.work_order_line_id is None:
-        raise _invalid(LINE_REQUIRED)
+    if lines:
+        # 줄을 비우면 작업지시의 줄 전체를 한 번에 하는 작업이다. 한 공정에서 두 방식을 섞으면
+        # 수량이 두 번 세어지므로 먼저 연 방식을 따른다
+        other = db.scalar(
+            select(FieldJob.id)
+            .where(
+                FieldJob.production_order_id == order.id,
+                FieldJob.process_code == body.process_code,
+                (
+                    FieldJob.work_order_line_id.is_not(None)
+                    if body.work_order_line_id is None
+                    else FieldJob.work_order_line_id.is_(None)
+                ),
+            )
+            .limit(1)
+        )
+        if other is not None:
+            raise _conflict(LINE_BY_LINE if body.work_order_line_id is None else ALL_LINES)
     same = [
         FieldJob.production_order_id == order.id,
         FieldJob.process_code == body.process_code,
@@ -1788,6 +1814,24 @@ def close_job(
             # 지시한 수량을 양품으로 다 채웠을 때만 "만들었음"으로 본다
             if _good_total(db, job) >= line.quantity:
                 line.is_produced = True
+        else:
+            # 전체 줄을 한 번에 한 작업: 양품이 지시 수량과 같을 때만 줄마다 몇 개인지 알 수 있다.
+            # 다르면 출하 줄을 만들지 않는다(출하관리에서 사람이 넣는다)
+            rows = _order_lines(db, order.id)
+            if rows and job.good_qty == sum((r.quantity for r in rows), Decimal(0)):
+                for number, row in enumerate(rows, start=1):
+                    db.add(
+                        ShipmentLine(
+                            shipment_id=shipment.id,
+                            line_no=number,
+                            name=row.name,
+                            spec_id=order.spec_id,
+                            length_mm=row.length_mm,
+                            quantity=row.quantity,
+                            bundle_no=row.bundle_no,
+                        )
+                    )
+                    row.is_produced = True
     now = _now(db)
     job.closed_at = now
     job.closed_by = current.user.id

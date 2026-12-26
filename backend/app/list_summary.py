@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
@@ -65,6 +66,8 @@ class Days:
     data_kind: str
     # 견적을 확정하려면 비어 있으면 안 되는 머리 칸(회사 견적 도구). 견적 도구가 없으면 비어 있다
     head_required: tuple[str, ...] = ()
+    # 납기 비율을 숨긴 환경이면 False: 급한 순서에도 건마다의 납기와 늦은 날수를 적지 않는다
+    due_visible: bool = True
 
 
 def days_for(db: Session, settings: Settings) -> Days:
@@ -82,6 +85,7 @@ def days_for(db: Session, settings: Settings) -> Days:
         # 공정이 없는 회사는 끝난 건이 없다(어떤 실적과도 맞지 않는 빈 코드)
         final_process=final_process_code(profile_for(settings)) or "",
         data_kind=settings.data_kind,
+        due_visible=business_settings.delivery_rate_visible(db, settings),
     )
 
 
@@ -326,6 +330,10 @@ def _gap(day: date | None, today: date, word: str) -> str:
     return f"{word} {day} ({(day - today).days}일 남음)"
 
 
+def _due(order: ProductionOrder, days: Days) -> str:
+    return f" · {_gap(order.due_date, days.today, '납기')}" if days.due_visible else ""
+
+
 def _urgent_orders(db: Session, days: Days) -> list[UrgentRow]:
     rows = db.execute(
         select(ProductionOrder, Customer.customer_name)
@@ -338,7 +346,7 @@ def _urgent_orders(db: Session, days: Days) -> list[UrgentRow]:
         UrgentRow(
             id=order.id,
             title=f"{order.order_no} {order.product_name}",
-            detail=f"{name} · {_gap(order.due_date, days.today, '납기')}",
+            detail=f"{name}{_due(order, days)}",
             late=order.due_date is not None and order.due_date < days.today,
             q=order.order_no,
         )
@@ -366,7 +374,7 @@ def _urgent_shipments(db: Session, days: Days) -> list[UrgentRow]:
                 title=f"{shipment.shipment_no} {order.product_name}",
                 detail=(
                     f"{name} · {_gap(shipment.planned_ship_date, days.today, '출하 예정')}"
-                    f" · {_gap(order.due_date, days.today, '납기')}"
+                    f"{_due(order, days)}"
                 ),
                 late=late,
                 q=shipment.shipment_no,
