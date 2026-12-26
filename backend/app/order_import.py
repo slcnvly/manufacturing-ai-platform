@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
+from app.company import DeliveryForm
 from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder
 
 # 수주 확정을 직렬화하는 advisory lock 번호(이 용도 전용 고정값. 7_310_001은 관리자 보호용).
@@ -189,18 +190,28 @@ class ConfirmResult:
     new_error_rows: int
 
 
-def confirm_batch(db: Session, batch: OrderImportBatch, *, actor_id: int) -> ConfirmResult:
-    """확정 재검증과 저장.
+def confirm_batch(
+    db: Session, batch: OrderImportBatch, *, actor_id: int, form: DeliveryForm | None = None
+) -> ConfirmResult:
+    """확정 재검증과 저장. form = 이 회사가 함께 받는 납기·출하일 양식(app/order_delivery.py).
 
     호출한 쪽이 lock·상태 확인을 끝낸 뒤 부르고, commit도 호출한 쪽이 한다.
     """
+    from app import order_delivery  # 서로 부르는 모듈이라 여기서 읽는다
+
     stored = stored_rows(db, batch.id)
+    if form is None or not stored or not order_delivery.is_delivery_row(form, stored[0].raw_values):
+        form = None
     rows = [ValidatedRow(r.row_number, r.raw_values, dict(r.parsed or {}), []) for r in stored]
     merge_errors(
         rows,
         reference_errors(db, rows, data_source=batch.data_source, lock=True),
         confirmed_key_errors(db, rows),
     )
+    if form is not None:
+        merge_errors(
+            rows, order_delivery.existing_errors(db, rows, form, data_source=batch.data_source)
+        )
     failed = {r.row_number: r.errors for r in rows if r.errors}
     if failed:
         for stored_row in stored:
@@ -214,29 +225,32 @@ def confirm_batch(db: Session, batch: OrderImportBatch, *, actor_id: int) -> Con
         batch.status = "preview"
         return ConfirmResult(confirmed=False, saved_rows=0, new_error_rows=len(failed))
 
-    db.execute(
-        insert(SalesOrder),
-        [
-            {
-                "order_no": r.values["order_no"],
-                "line_no": r.values["line_no"],
-                "order_date": date.fromisoformat(r.values["order_date"]),
-                "customer_id": r.values["customer_id"],
-                "item_id": r.values["item_id"],
-                "quantity": Decimal(r.values["quantity"]),
-                "unit": r.values["resolved_unit"],
-                "unit_price": _decimal_or_none(r.values.get("unit_price")),
-                "due_date": _date_or_none(r.values.get("due_date")),
-                "drawing_no": r.values.get("drawing_no"),
-                "quote_no": r.values.get("quote_no"),
-                "remarks": r.values.get("remarks"),
-                "batch_id": batch.id,
-                "source_row_number": r.row_number,
-                "data_source": batch.data_source,
-            }
-            for r in rows
-        ],
-    )
+    if form is not None:
+        order_delivery.save_rows(db, batch, rows, form, actor_id=actor_id)
+    else:
+        db.execute(
+            insert(SalesOrder),
+            [
+                {
+                    "order_no": r.values["order_no"],
+                    "line_no": r.values["line_no"],
+                    "order_date": date.fromisoformat(r.values["order_date"]),
+                    "customer_id": r.values["customer_id"],
+                    "item_id": r.values["item_id"],
+                    "quantity": Decimal(r.values["quantity"]),
+                    "unit": r.values["resolved_unit"],
+                    "unit_price": _decimal_or_none(r.values.get("unit_price")),
+                    "due_date": _date_or_none(r.values.get("due_date")),
+                    "drawing_no": r.values.get("drawing_no"),
+                    "quote_no": r.values.get("quote_no"),
+                    "remarks": r.values.get("remarks"),
+                    "batch_id": batch.id,
+                    "source_row_number": r.row_number,
+                    "data_source": batch.data_source,
+                }
+                for r in rows
+            ],
+        )
     db.execute(
         update(OrderImportBatch)
         .where(OrderImportBatch.id == batch.id)

@@ -116,6 +116,8 @@ def test_me_gives_company_words_from_the_profile(
         me = client.get("/auth/me").json()
     assert me["company_name"] == profile.display_name
     assert me["import_forms"] == sorted(profile.import_forms)
+    # HUB-01: 납기·출하일 양식이 있는 회사에만 그 머리글이 간다
+    assert bool(me["delivery_form_headers"]) == (profile.delivery_form is not None)
     assert set(me["terms"]) == set(TERM_KEYS)
     for key in TERM_KEYS:
         assert me["terms"][key] == term(profile, key)
