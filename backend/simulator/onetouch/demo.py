@@ -12,11 +12,13 @@ simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값�
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, exists, select
+from sqlalchemy import Engine, exists, func, select
 from sqlalchemy.orm import Session
 
+from app.company import final_process_code, profile_for
 from app.config import Settings
 from app.models import Inspection, MemberSpec, ProductionOrder, Shipment, ShipmentLine
+from app.trace import local_date, order_finished
 from simulator import estimate_history
 from simulator.flow_api import Caller, FlowError, process_queued_jobs
 from simulator.onetouch import site_cad, site_flow
@@ -132,6 +134,8 @@ DEFECTS: dict[str, tuple[str, ...]] = {
     ),
     "weight": ("중량 미달", "중량 초과", "중량 미달"),
 }
+# 늦게 나간 수주가 납기를 며칠 넘겼나(앞에서부터 돌려 쓴다). 수주일보다 앞선 납기가 되지 않게 짧게 둔다
+LATE_DAYS = (1, 2, 4, 1, 3)
 # 품목 코드 → 출하 줄의 규격. 각관만 각관 규격이고 나머지는 얇은 C형강 규격이다
 _TUBE_ITEM = "각관"
 # KPI 묶음·방향 → (기준값, 목표값). 시연용 예시이고 정해진 값이 아니다
@@ -143,7 +147,41 @@ EXAMPLE_TARGETS = {
 }
 
 
-def _chart_material(api: Caller, engine: Engine) -> None:
+def _spread_due_dates(db: Session, final: str, today: date) -> None:
+    """납기를 고르게 흩는다(DSH-04의 납기 차이 분포).
+
+    - 다 나간 수주 여섯 건에 하나는 납기를 며칠 앞당겨 늦게 나간 것으로 둔다.
+    - 다 만들어 출하만 남은 건은 지난 납기를 앞으로 옮긴다. 만드는 중인 건은 건드리지 않는다
+      (첫 화면의 "납기 지난 수주"는 그대로 남는다).
+    """
+    pending = exists().where(
+        Shipment.production_order_id == ProductionOrder.id, Shipment.shipped_at.is_(None)
+    )
+    waiting = db.scalars(
+        select(ProductionOrder)
+        .where(ProductionOrder.due_date < today, order_finished(final), pending)
+        .order_by(ProductionOrder.order_no, ProductionOrder.id)
+    )
+    for index, order in enumerate(waiting):
+        order.due_date = today + timedelta(days=1 + index % 5)
+    shipped: dict[str, list[ProductionOrder]] = {}
+    last: dict[str, date] = {}
+    rows = db.execute(
+        select(ProductionOrder, func.max(local_date(Shipment.shipped_at)))
+        .join(Shipment, Shipment.production_order_id == ProductionOrder.id)
+        .group_by(ProductionOrder.id)
+        .having(func.count() == func.count(Shipment.shipped_at))
+        .order_by(ProductionOrder.order_no, ProductionOrder.id)
+    )
+    for order, shipped_on in rows:
+        shipped.setdefault(order.order_no, []).append(order)
+        last[order.order_no] = max(last.get(order.order_no, shipped_on), shipped_on)
+    for index, order_no in enumerate(list(shipped)[::6]):
+        for order in shipped[order_no]:
+            order.due_date = last[order_no] - timedelta(days=LATE_DAYS[index % len(LATE_DAYS)])
+
+
+def _chart_material(api: Caller, engine: Engine, final: str, today: date) -> None:
     """현황 그래프가 쓰는 자료. 번호 순서로 골라 몇 번 넣어도 같다."""
     with Session(engine) as db, db.begin():
         specs = {
@@ -171,6 +209,7 @@ def _chart_material(api: Caller, engine: Engine) -> None:
                     quantity=shipment.quantity,
                 )
             )
+        _spread_due_dates(db, final, today)
         for kind, texts in DEFECTS.items():
             fails = db.scalars(
                 select(Inspection)
@@ -196,7 +235,7 @@ def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list
     _, specs = api.call("GET", "/qte/member-specs")
     if not any(spec["spec_code"] == site_flow.QUOTE_SPEC for spec in specs["items"]):
         site_flow.seed_masters(api)
-    _chart_material(api, engine)
+    _chart_material(api, engine, final_process_code(profile_for(settings)), today)
     past = today - timedelta(days=120)
     for name, customer_code, rows in PAST_SITES:
         _confirmed_site(api, name, customer_code, past, rows)

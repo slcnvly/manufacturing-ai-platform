@@ -39,6 +39,8 @@ def test_adm04_demo_has_sites_to_try_and_recommendations(
         # 현황 그래프(DSH-02, DSH-04, KPI-02): 출하 중량, 불량 유형, 목표값이 비어 있지 않다
         shipping = client.get("/dsh/shipping-charts").json()
         assert shipping["shipped_count"] == shipping["weighed_count"] > 0
+        assert 0 < shipping["on_time_count"] < shipping["judged_count"]
+        assert len([b for b in shipping["delays"] if b["count"]]) >= 4
         quality = client.get("/dsh/quality-charts?days=90").json()
         assert len(quality["defects"]) >= 3
         assert "유형 안 적음" not in {d["name"] for d in quality["defects"]}
