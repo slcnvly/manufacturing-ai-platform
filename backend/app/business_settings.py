@@ -12,10 +12,11 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.company import profile_for
 from app.config import Settings
 from app.models import SystemSetting
 
-Kind = Literal["int", "decimal"]
+Kind = Literal["int", "decimal", "bool"]
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,16 @@ SPECS: tuple[SettingSpec, ...] = (
         "%",
         "작업조건관리",
     ),
+    SettingSpec(
+        "delivery_rate_visible",
+        "납기 지킨 비율 보이기",
+        "끄면 납기를 지킨 비율과 납기 차이 분포를 화면과 Agent에서 모두 숨긴다",
+        "bool",
+        Decimal(0),
+        Decimal(1),
+        "",
+        "출하현황, 생산성 KPI, 데이터시각화, Agent",
+    ),
 )
 SPEC_BY_KEY = {spec.key: spec for spec in SPECS}
 
@@ -77,13 +88,13 @@ def parse(spec: SettingSpec, raw: str) -> int | Decimal:
         raise InvalidSetting("숫자를 입력해 주세요.") from None
     if not number.is_finite():
         raise InvalidSetting("숫자를 입력해 주세요.")
-    if spec.kind == "int" and number != number.to_integral_value():
+    if spec.kind != "decimal" and number != number.to_integral_value():
         raise InvalidSetting("정수를 입력해 주세요.")
     if not spec.minimum <= number <= spec.maximum:
         raise InvalidSetting(
             f"{_plain(spec.minimum)} 이상 {_plain(spec.maximum)} 이하로 입력해 주세요."
         )
-    return int(number) if spec.kind == "int" else number
+    return number if spec.kind == "decimal" else int(number)
 
 
 def _plain(number: Decimal) -> str:
@@ -92,7 +103,10 @@ def _plain(number: Decimal) -> str:
 
 def default_of(settings: Settings, spec: SettingSpec) -> int | Decimal:
     value = getattr(settings, spec.key)
-    return int(value) if spec.kind == "int" else Decimal(value)
+    if value is None:
+        # 납기 비율: 환경변수로 정하지 않았으면 회사 프로필이 정한다(실제 자료에서 숨기는 회사)
+        value = settings.data_kind != "real" or not profile_for(settings).hide_real_delivery_rate
+    return Decimal(value) if spec.kind == "decimal" else int(value)
 
 
 def value(db: Session, settings: Settings, key: str) -> int | Decimal:
@@ -109,6 +123,11 @@ def value(db: Session, settings: Settings, key: str) -> int | Decimal:
 
 def int_value(db: Session, settings: Settings, key: str) -> int:
     return int(value(db, settings, key))
+
+
+def delivery_rate_visible(db: Session, settings: Settings) -> bool:
+    """납기를 지킨 비율과 납기 차이를 보여도 되는가. 화면과 Agent가 모두 이 함수를 쓴다."""
+    return bool(value(db, settings, "delivery_rate_visible"))
 
 
 def decimal_value(db: Session, settings: Settings, key: str) -> Decimal:

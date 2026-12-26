@@ -148,7 +148,7 @@ def _norm(value: str) -> str:
     return value.strip().lower()
 
 
-def _switched_off(settings: Settings) -> bool:
+def collection_switched_off(settings: Settings) -> bool:
     """전용 DB를 쓰는 환경에서 수집이 꺼져 있는가(그러면 있는 값도 보여 주지 않는다)."""
     return split_name(settings) is not None and not settings.ext_status_enabled
 
@@ -194,7 +194,7 @@ def ext_status_lines(
     now: datetime = db.scalar(select(func.now()))  # type: ignore[assignment]
     state = (
         None
-        if _switched_off(settings)
+        if collection_switched_off(settings)
         else _read_state(status_db, [line.line_code for line in profile.ext_status_lines])
     )
     cursors, snapshots = state if state is not None else ({}, {})
@@ -262,7 +262,7 @@ def ext_status_alarms(
     line_code: Annotated[str | None, Query(max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ExtAlarmsPage:
-    if _switched_off(settings):
+    if collection_switched_off(settings):
         return ExtAlarmsPage(alarms=[])
     try:
         return _alarms(status_db, settings, line_code, limit)

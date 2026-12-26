@@ -1,7 +1,7 @@
 // ADM-04 시스템 설정: 실행 환경과 한도 조회, 업무 설정 일부 변경(관리자).
 // 비밀값(API 키, DB 접속 정보)은 서버가 보내지 않는다. 한도는 읽기 전용이다(환경변수로만 정한다).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, Modal, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, Descriptions, Flex, Form, Input, Modal, Radio, Spin, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
@@ -15,6 +15,12 @@ const LIMIT_COLUMNS: TableColumnsType<SystemLimit> = [
   { title: '항목', dataIndex: 'name' },
   { title: '값', render: (_, r) => (r.value === '' ? '-' : `${r.value}${r.unit ? ` ${r.unit}` : ''}`) },
 ]
+
+// 켜고 끄는 설정은 "1"과 "0" 대신 글자로 보인다
+function shown(row: EditableSetting, value: string): string {
+  if (row.kind === 'bool') return value === '1' ? '켜짐' : '꺼짐'
+  return `${value} ${row.unit}`
+}
 
 export function SystemSettingsPage() {
   const me = useMe()
@@ -30,7 +36,7 @@ export function SystemSettingsPage() {
     mutationFn: (value: string | null) =>
       apiFetch<EditableSetting>(`/adm/system-settings/${editing?.key ?? ''}`, { method: 'PATCH', body: { value } }),
     onSuccess: (row) => {
-      message.success(`저장했습니다. ${row.label} ${row.value}${row.unit}`)
+      message.success(`저장했습니다. ${row.label} ${row.kind === 'bool' ? shown(row, row.value) : `${row.value}${row.unit}`}`)
       setEditing(null)
       void queryClient.invalidateQueries({ queryKey: ['adm', 'system-settings'] })
     },
@@ -42,13 +48,13 @@ export function SystemSettingsPage() {
       title: '지금 값',
       render: (_, r) => (
         <Flex gap={6} align="center">
-          <Typography.Text strong>{`${r.value} ${r.unit}`}</Typography.Text>
+          <Typography.Text strong>{shown(r, r.value)}</Typography.Text>
           {r.overridden ? <Tag color="blue">화면에서 바꿈</Tag> : <Tag>기본값</Tag>}
         </Flex>
       ),
     },
-    { title: '기본값', render: (_, r) => `${r.default} ${r.unit}` },
-    { title: '범위', render: (_, r) => `${r.minimum} ~ ${r.maximum}` },
+    { title: '기본값', render: (_, r) => shown(r, r.default) },
+    { title: '범위', render: (_, r) => (r.kind === 'bool' ? '켜짐 / 꺼짐' : `${r.minimum} ~ ${r.maximum}`) },
     { title: '설명', dataIndex: 'description' },
     { title: '쓰는 곳', dataIndex: 'used_by' },
     {
@@ -124,13 +130,24 @@ export function SystemSettingsPage() {
             initialValues={{ value: editing.value }}
             onFinish={(values) => save.mutate(values.value?.trim() ? values.value.trim() : null)}
           >
-            <Form.Item
-              label={`값(${editing.unit})`}
-              name="value"
-              extra={`${editing.description}. 범위 ${editing.minimum} ~ ${editing.maximum}, 기본값 ${editing.default}. 비워 두면 기본값으로 돌아갑니다.`}
-            >
-              <Input inputMode="decimal" autoComplete="off" />
-            </Form.Item>
+            {editing.kind === 'bool' ? (
+              <Form.Item label="값" name="value" extra={`${editing.description}. 기본값 ${shown(editing, editing.default)}.`}>
+                <Radio.Group
+                  options={[
+                    { value: '1', label: '켜짐' },
+                    { value: '0', label: '꺼짐' },
+                  ]}
+                />
+              </Form.Item>
+            ) : (
+              <Form.Item
+                label={`값(${editing.unit})`}
+                name="value"
+                extra={`${editing.description}. 범위 ${editing.minimum} ~ ${editing.maximum}, 기본값 ${editing.default}. 비워 두면 기본값으로 돌아갑니다.`}
+              >
+                <Input inputMode="decimal" autoComplete="off" />
+              </Form.Item>
+            )}
             <Button type="primary" htmlType="submit" loading={save.isPending}>
               저장
             </Button>

@@ -907,6 +907,14 @@ TOOL_DEFINITIONS.extend(_docs.DEFINITIONS)
 TOOL_MENUS.update(_docs.MENUS)
 ARG_MODELS.update(_docs.ARGS)
 EXECUTORS.update(_docs.RUNNERS)
+
+# 4차 도구(생산·품질·설비·출하 현황, 견적 목록)
+from app import agent_tools_status as _status  # noqa: E402
+
+TOOL_DEFINITIONS.extend(_status.DEFINITIONS)
+TOOL_MENUS.update(_status.MENUS)
+ARG_MODELS.update(_status.ARGS)
+EXECUTORS.update(_status.RUNNERS)
 TOOL_NAMES = frozenset(d["name"] for d in TOOL_DEFINITIONS)
 
 

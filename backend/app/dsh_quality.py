@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth_deps import CurrentUser
-from app.company import profile_for
+from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.models import Claim, Inspection, MaterialLot, ProductionOrder
@@ -63,12 +63,8 @@ class QualityStatus(BaseModel):
     recent_fails: list[RecentFail]
 
 
-@router.get("/quality")
-def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatus:
-    profile = profile_for(settings)
-    names = {t.code: t.name for t in profile.inspection_types}
-    required = shipment_checks(profile)
-    many = profile.work_orders_per_order == "many"
+def blocked_order_count(db: Session, profile: CompanyProfile) -> int:
+    """검사를 받았고 출하 완료 전인데 필수 검사에 합격하지 않은 건 수."""
     shipped = select(completed_shipments().c.production_order_id)
     inspected = select(Inspection.production_order_id).where(
         Inspection.production_order_id.is_not(None)
@@ -78,7 +74,15 @@ def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatu
             ProductionOrder.id.in_(inspected), ProductionOrder.id.not_in(shipped)
         )
     ).all()
-    blocked = sum(1 for order_id in candidates if inspection_gaps(db, order_id, required))
+    required = shipment_checks(profile)
+    return sum(1 for order_id in candidates if inspection_gaps(db, order_id, required))
+
+
+@router.get("/quality")
+def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatus:
+    profile = profile_for(settings)
+    names = {t.code: t.name for t in profile.inspection_types}
+    many = profile.work_orders_per_order == "many"
     claims = claim_stat(db)
     open_claims = db.scalar(select(func.count()).select_from(Claim).where(Claim.status == "open"))
     fails = db.execute(
@@ -109,7 +113,7 @@ def get_quality_status(_: Reader, db: Db, settings: AppSettings) -> QualityStatu
             )
             for s in inspection_stats(db, profile)
         ],
-        blocked_order_count=blocked,
+        blocked_order_count=blocked_order_count(db, profile),
         claim_count=claims.claim_count,
         open_claim_count=open_claims or 0,
         shipped_count=claims.shipped_count,

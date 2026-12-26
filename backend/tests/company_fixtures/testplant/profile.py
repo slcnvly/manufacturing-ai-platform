@@ -11,7 +11,9 @@
 from decimal import Decimal
 
 from app.company import (
+    AgentExample,
     CompanyProfile,
+    DeliveryForm,
     ExtStatusLine,
     InspectionType,
     LeadTimeKpi,
@@ -98,4 +100,26 @@ PROFILE = CompanyProfile(
         ExtStatusLine("L2", "PRESS-02"),
     ),
     ext_status_collector_place="test-place",
+    # 실제 자료 환경의 제한과 납기·출하일 엑셀 양식(지어낸 머리글)
+    hide_real_delivery_rate=True,
+    agent_real_tools=frozenset({"get_shipping_status", "get_lead_time_kpis"}),
+    agent_examples=(
+        AgentExample("지금 만들고 있는 건은 몇 건이야?", ("DSH",)),
+        AgentExample("견적은 몇 건이야?", ("QTE",)),
+        AgentExample("납기를 지킨 비율은 몇 %야?", ("KPI",), delivery_rate=True),
+        AgentExample("최근에 얼마나 출하했어?", ("DSH",), data_kind="real"),
+        AgentExample("납기를 지킨 비율은 얼마야?", ("DSH",), data_kind="real", delivery_rate=True),
+    ),
+    delivery_form=DeliveryForm(
+        sheet_name="시험 납기표",
+        order_no="시험번호",
+        customer="받는 곳",
+        site="보낼 곳",
+        due_date="약속한 날",
+        shipped_on="나간 날",
+        weight_kg="무게(kg)",
+        ignored=("차이",),
+        item_code="T-PRODUCT",
+        item_name="시험 제품",
+    ),
 )

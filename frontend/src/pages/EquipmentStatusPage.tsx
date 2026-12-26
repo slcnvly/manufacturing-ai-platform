@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Col, Empty, Flex, Row, Segmented, Spin, Statistic, Tag, Typography } from 'antd'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentState, EquipmentStatus, EquipmentStatusPage as PageData } from '../api/types'
+import { EquipmentChartsView } from '../components/EquipmentCharts'
 import { ExtStatusPanel } from '../components/ExtStatusPanel'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
@@ -122,7 +123,7 @@ function EquipmentCard({ status, staleAfter }: { status: EquipmentStatus; staleA
 }
 
 export function EquipmentStatusPage() {
-  const [windowMinutes, setWindowMinutes] = useState(60)
+  const [windowMinutes, setWindowMinutes] = useState(480)
   const query = useQuery({
     queryKey: ['dsh', 'equipment-status', windowMinutes],
     queryFn: () => apiFetch<PageData>(`/dsh/equipment-status?window_minutes=${windowMinutes}`),
@@ -138,18 +139,23 @@ export function EquipmentStatusPage() {
   return (
     <Flex vertical gap={16}>
       <PageTitle />
+      <Flex gap={12} align="center" wrap>
+        <HelpNote>[가정] 가동률 = 가동 시간 ÷ 관측 시간(근무 시간 기준 아님, 확인 필요). 통신이 끊긴 시간은 넣지 않습니다.</HelpNote>
+        <Typography.Text type="secondary">{REFRESH_MS / 1000}초마다 새로 고침</Typography.Text>
+      </Flex>
+      <EquipmentChartsView
+        windowMinutes={windowMinutes}
+        controls={
+          <Segmented
+            options={WINDOWS}
+            value={windowMinutes}
+            onChange={(value) => setWindowMinutes(Number(value))}
+            aria-label="집계 기간"
+          />
+        }
+      />
       {/* 바깥 상태 서버에서 라인 상태를 읽는 회사에서만 보인다(없는 회사에서는 아무것도 그리지 않는다) */}
       <ExtStatusPanel />
-      <Flex gap={12} align="center" wrap>
-        <Segmented
-          options={WINDOWS}
-          value={windowMinutes}
-          onChange={(value) => setWindowMinutes(Number(value))}
-          aria-label="집계 기간"
-        />
-        <Typography.Text type="secondary">{REFRESH_MS / 1000}초마다 새로 고침</Typography.Text>
-        <HelpNote>[가정] 가동률 = 가동 시간 ÷ 관측 시간(근무 시간 기준 아님, 확인 필요)</HelpNote>
-      </Flex>
       {page.equipment.length === 0 ? (
         <Empty description="수집된 설비 데이터가 없습니다. 수집 서비스가 실행 중인지 확인하세요." />
       ) : (
