@@ -1,6 +1,7 @@
 """현황 그래프 자료와 납기 비율 숨김, Agent 현황 도구 테스트.
 
-DSH-01~04, KPI-01, KPI-02, HUB-03, ADM-04, AGT-01. 데이터는 모두 synthetic이고 실제 모델은 부르지 않는다.
+DSH-01~04, KPI-01, KPI-02, HUB-03, ADM-04, AGT-01.
+데이터는 모두 synthetic이고 실제 모델은 부르지 않는다.
 """
 
 import json
