@@ -32,9 +32,16 @@ const TOAST_STYLE = `
 .ant-message { top: auto !important; bottom: 24px; left: auto !important; right: 24px; transform: none !important; width: auto !important; }
 .ant-message .ant-message-notice-wrapper { text-align: right; }`
 
+// 손가락으로 누르는 기기(스마트패드)에서는 작은 단추를 키운다. 마우스를 쓰는 PC는 그대로다
+const TOUCH_STYLE = `
+@media (pointer: coarse) {
+  .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; }
+  .ant-switch { min-height: 28px; }
+}`
+
 createRoot(rootElement).render(
   <StrictMode>
-    <style>{PAGE_STYLE + TOAST_STYLE}</style>
+    <style>{PAGE_STYLE + TOAST_STYLE + TOUCH_STYLE}</style>
     <ConfigProvider locale={koKR}>
       <AntApp>
         <QueryClientProvider client={queryClient}>
