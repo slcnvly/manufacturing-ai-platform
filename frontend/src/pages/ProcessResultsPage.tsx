@@ -11,7 +11,7 @@ import type { OrderProcesses, OrderProgress, OrderProgressPage, ProcessResultRow
 import { useMe } from '../auth/context'
 import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
-import { manyWorkOrders, word } from '../auth/companyWords'
+import { dueDatesHidden, manyWorkOrders, productLabel, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
@@ -118,10 +118,10 @@ export function ProcessResultsPage() {
     ...(manyWorkOrders()
       ? [{ title: '계획 수량', align: 'right' as const, render: (_: unknown, r: OrderProgress) => r.planned_quantity ?? '-' }]
       : []),
-    { title: '제품', dataIndex: 'product_name' },
+    { title: productLabel(), dataIndex: 'product_name' },
     { title: '고객사', dataIndex: 'customer_name' },
     { title: '작업지시 확정', render: (_, r) => dateTime(r.work_order_confirmed_at) },
-    { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '없음' },
+    { title: '납기', dataIndex: 'due_date', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '없음' },
     { title: '상태', render: (_, r) => <StateTag state={r.state} /> },
     { title: '끝난 공정', align: 'right', render: (_, r) => `${r.done_count} / ${r.process_count}` },
     { title: '진행 중인 공정', render: (_, r) => r.current_process_name ?? '-' },

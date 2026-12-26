@@ -216,6 +216,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
             <Popconfirm
               title="수주를 확정할까요?"
               description="확정 전에 서버가 다시 검증합니다. 확정한 수주는 취소할 수 없습니다."
+              okText="수주 확정"
               onConfirm={() => confirm.mutate()}
               disabled={b.error_rows > 0}
             >

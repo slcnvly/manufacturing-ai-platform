@@ -3,13 +3,15 @@
 // - 할 일 목록(WorkTodoCard): 확정했지만 작업지시가 없는 견적. 줄을 누르면 그 건의 서류가 옆에 열린다.
 // - 금액은 보여 주지 않는다(금액을 볼 수 없는 역할도 본다).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App, Button, Card, DatePicker, Drawer, Flex, Form, Modal, Steps, Table, Tag, Typography } from 'antd'
+import { Alert, App, Button, Card, DatePicker, Drawer, Flex, Form, Modal, Select, Steps, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { useMe } from '../auth/context'
+import { CaseNext, CaseSteps } from './CaseBar'
+import { useCase } from './currentCase'
 import { type FirstStep, FirstStepAlert } from './FirstStepAlert'
 
 interface ChainOrder {
@@ -69,6 +71,7 @@ interface WorkForm {
   order_confirmed_at: Dayjs
   due_date?: Dayjs
   planned_ship_date?: Dayjs
+  sales_order_no?: string
 }
 
 const TODO_KEY = ['flow', 'todos'] as const
@@ -78,6 +81,15 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
   const { message } = App.useApp()
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
+  const [form] = Form.useForm<WorkForm>()
+  // 현장 단위 회사: 엑셀로 올린 수주 가운데 이 현장의 것을 미리 골라 둔다(없으면 비워도 된다)
+  const orderCase = useCase({ estimate: chain.estimate.id })
+  const sales = orderCase.data?.sales_orders ?? []
+  const linked = sales.find((s) => s.linked)
+  const dueOf = (orderNo: string | undefined) => {
+    const due = sales.find((s) => s.order_no === orderNo)?.due_date
+    return due ? dayjs(due) : undefined
+  }
   const make = useMutation({
     mutationFn: (values: WorkForm) =>
       apiFetch<Chain>(`/flow/estimates/${chain.estimate.id}/work-orders`, {
@@ -86,6 +98,7 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
           order_confirmed_at: values.order_confirmed_at.toISOString(),
           due_date: values.due_date?.format('YYYY-MM-DD') ?? null,
           planned_ship_date: values.planned_ship_date?.format('YYYY-MM-DD') ?? null,
+          sales_order_no: values.sales_order_no ?? null,
         },
       }),
     onSuccess: (made) => {
@@ -98,7 +111,7 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
   })
   return (
     <>
-      <Button type="primary" onClick={() => setOpen(true)}>
+      <Button type="primary" loading={orderCase.isLoading} onClick={() => setOpen(true)}>
         작업지시 만들기
       </Button>
       <Modal
@@ -111,7 +124,29 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
         okButtonProps={{ form: 'make-work-orders', htmlType: 'submit' }}
         destroyOnHidden
       >
-        <Form<WorkForm> id="make-work-orders" layout="vertical" initialValues={{ order_confirmed_at: dayjs() }} onFinish={(values) => make.mutate(values)}>
+        <Form<WorkForm>
+          id="make-work-orders"
+          form={form}
+          layout="vertical"
+          preserve={false}
+          initialValues={{ order_confirmed_at: dayjs(), sales_order_no: linked?.order_no, due_date: dueOf(linked?.order_no) }}
+          onFinish={(values) => make.mutate(values)}
+        >
+          {sales.length > 0 && (
+            <Form.Item name="sales_order_no" label="수주" extra="고르면 작업지시에 이 수주번호와 도면번호가 적힙니다. 비워 두면 현장 번호가 적힙니다.">
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="이을 수주를 고르세요(선택)"
+                options={sales.map((s) => ({
+                  value: s.order_no,
+                  label: [s.order_no, s.remarks, `${s.lines}줄 ${Number(s.quantity).toLocaleString('ko-KR')}`, s.due_date ? `납기 ${s.due_date}` : ''].filter(Boolean).join(' · '),
+                }))}
+                onChange={(value: string | undefined) => form.setFieldValue('due_date', dueOf(value))}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="order_confirmed_at" label="수주 확정 시각" rules={[{ required: true, message: '수주 확정 시각을 넣어 주세요.' }]}>
             <DatePicker showTime style={{ width: '100%' }} />
           </Form.Item>
@@ -131,6 +166,8 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
 // 한 건의 서류. compact = 좁은 칸(견적 화면의 오른쪽 칸)에 넣을 때
 export function CaseChain({ estimateId, compact = false }: { estimateId: number; compact?: boolean }) {
   const me = useMe()
+  // 현장 단위 회사는 여덟 단계와 "다음: ○○"을 보인다. 좁은 칸에서는 화면 위의 띠가 이미 보여 준다
+  const orderCase = useCase(me.site_quotes && !compact ? { estimate: estimateId } : null)
   const chain = useQuery({ queryKey: chainKey(estimateId), queryFn: () => apiFetch<Chain>(`/flow/estimates/${estimateId}/chain`) })
   if (chain.isError) return <Alert type="error" showIcon title={errorMessage(chain.error)} />
   const c = chain.data
@@ -149,23 +186,32 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
   ]
   return (
     <Flex vertical gap={8} aria-label="이어진 서류">
-      <Steps
-        size="small"
-        orientation={compact ? 'vertical' : 'horizontal'}
-        current={current}
-        items={[
-          { title: '도면', content: c.drawings.length > 0 ? `${c.drawings.length}장` : (e.source_label ?? '없음') },
-          { title: '견적', content: `${e.estimate_no} · 판 ${e.revision}${e.is_final ? ' · 최종' : ''}` },
-          { title: '작업지시', content: c.work_orders.length > 0 ? `${c.work_orders.length}건` : c.made_elsewhere ? '다른 화면에서 만듦' : '아직 없음' },
-          { title: '출하', content: c.shipments.length > 0 ? `${shipped} / ${c.shipments.length}건 나감` : '아직 없음' },
-        ]}
-      />
-      <Flex justify="space-between" align="center" wrap gap={8}>
-        <Typography.Text>
-          다음 할 일: <Typography.Text strong>{c.next_step}</Typography.Text>
-        </Typography.Text>
-        {canMake && <MakeWorkOrders chain={c} />}
-      </Flex>
+      {orderCase.data ? (
+        <CaseSteps data={orderCase.data} />
+      ) : (
+        <Steps
+          size="small"
+          orientation={compact ? 'vertical' : 'horizontal'}
+          current={current}
+          items={[
+            { title: '도면', content: c.drawings.length > 0 ? `${c.drawings.length}장` : (e.source_label ?? '없음') },
+            { title: '견적', content: `${e.estimate_no} · 판 ${e.revision}${e.is_final ? ' · 최종' : ''}` },
+            { title: '작업지시', content: c.work_orders.length > 0 ? `${c.work_orders.length}건` : c.made_elsewhere ? '다른 화면에서 만듦' : '아직 없음' },
+            { title: '출하', content: c.shipments.length > 0 ? `${shipped} / ${c.shipments.length}건 나감` : '아직 없음' },
+          ]}
+        />
+      )}
+      {/* 작업지시를 만들 차례에는 만드는 단추가 곧 다음 할 일이다 */}
+      {orderCase.data && !canMake ? (
+        <CaseNext data={orderCase.data} />
+      ) : (
+        <Flex justify="space-between" align="center" wrap gap={8}>
+          <Typography.Text>
+            다음 할 일: <Typography.Text strong>{c.next_step}</Typography.Text>
+          </Typography.Text>
+          {canMake && <MakeWorkOrders chain={c} />}
+        </Flex>
+      )}
       {c.first_step && <FirstStepAlert step={c.first_step} canGo={me.permissions.QTE === 'write'} />}
       {!compact && (
         <Typography.Text type="secondary">

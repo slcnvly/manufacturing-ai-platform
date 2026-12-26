@@ -225,6 +225,7 @@ def build_instructions(now_text: str, data_environment: str) -> str:
    비율(%)·비중·평균은 도구 결과의 값만 쓴다. 값이 null이면 "계산할 수 없다(대상 없음)"고 답한다.
    생산·품질·설비·출하의 지금 상황은 get_production_status, get_quality_status,
    get_equipment_status, get_shipping_status로, 견적 목록은 list_estimates로 조회한다.
+   현장 하나나 주문 한 건이 어디까지 됐는지, 출하했는지는 get_order_status로 조회한다.
    결과에 summary가 있으면 먼저 참고하고, 물은 것에 맞는 값만 골라 답한다.
    도구 결과에 delivery_rate_hidden이 true이면 납기를 지킨 비율·건수와 늦은 날수는
    "지금은 보여 드리지 않는 값입니다"라고만 답하고, 날짜를 견주어 직접 세지 않는다.

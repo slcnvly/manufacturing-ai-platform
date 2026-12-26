@@ -6,7 +6,7 @@ import { Alert, Card, Flex, Spin, Statistic, Table, Tag } from 'antd'
 import type { ReactNode } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ProductionStatus, QualityStatus, ShippingStatus } from '../api/types'
-import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { dueDatesHidden, finalStageLabel, manyWorkOrders, orderRowKey, productLabel, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 import { ProductionChartsView, QualityChartsView, ShippingChartsView } from '../components/StatusCharts'
@@ -101,10 +101,10 @@ export function ProductionStatusPage() {
               columns={[
                 { title: '수주번호', dataIndex: 'order_no' },
                 ...workOrderColumn(),
-                { title: '제품', dataIndex: 'product_name' },
+                { title: productLabel(), dataIndex: 'product_name' },
                 { title: '고객사', dataIndex: 'customer_name' },
-                { title: '납기', render: (_, r) => r.due_date ?? '없음' },
-                { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
+                { title: '납기', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '없음' },
+                { title: '남은 날', hidden: dueDatesHidden(), render: (_, r) => dueText(r.days_to_due) },
                 { title: '지금 공정', dataIndex: 'current_process_name' },
                 { title: '끝난 공정', align: 'right', render: (_, r) => `${r.done_count} / ${data.process_count}` },
               ]}
@@ -237,10 +237,10 @@ export function ShippingStatusPage() {
               columns={[
                 { title: '수주번호', dataIndex: 'order_no' },
                 ...workOrderColumn(),
-                { title: '제품', dataIndex: 'product_name' },
+                { title: productLabel(), dataIndex: 'product_name' },
                 { title: '고객사', dataIndex: 'customer_name' },
-                { title: '납기', dataIndex: 'due_date' },
-                { title: '남은 날', render: (_, r) => dueText(r.days_to_due) },
+                { title: '납기', dataIndex: 'due_date', hidden: dueDatesHidden() },
+                { title: '남은 날', hidden: dueDatesHidden(), render: (_, r) => dueText(r.days_to_due) },
                 { title: '출하 예정일', render: (_, r) => r.planned_ship_date ?? '-' },
                 {
                   title: finalStageLabel(),

@@ -8,6 +8,7 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { ClaimAnalysis, ClaimBucket, ClaimPage, ClaimRecord } from '../api/types'
+import { productLabel } from '../auth/companyWords'
 import { useMe } from '../auth/context'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
@@ -121,7 +122,7 @@ export function ClaimsPage() {
     { title: '고객사', dataIndex: 'customer_name' },
     { title: '제품 LOT', dataIndex: 'product_lot_no' },
     { title: '수주번호', dataIndex: 'order_no' },
-    { title: '제품', dataIndex: 'product_name' },
+    { title: productLabel(), dataIndex: 'product_name' },
     { title: '유형', dataIndex: 'claim_type_name' },
     { title: '내용', dataIndex: 'description' },
     { title: '원인 공정', render: (_, r) => r.cause_process_name ?? '미정' },
