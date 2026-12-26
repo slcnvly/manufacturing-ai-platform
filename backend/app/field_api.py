@@ -372,6 +372,8 @@ class JobDetail(BaseModel):
     # 서버의 지금 시각(화면은 이 시각부터 시계를 돌린다)
     server_time: datetime
     card: OrderCard
+    # 이 제품이 거치는 공정 코드(순서대로)
+    process_codes: list[str]
     line: LineOut | None
     # 작업 목표: 줄이 있으면 줄 수량, 없으면 작업지시의 계획 수량
     target_quantity: Decimal | None
@@ -818,6 +820,7 @@ def _detail(db: Session, settings: Settings, job: FieldJob, current: CurrentUser
             bool(people),
             start_left,
         ),
+        process_codes=[p.code for p in processes_for_order(db, profile, order)],
         line=_line_out(line) if line else None,
         target_quantity=line.quantity if line else order.planned_quantity,
         drawing=drawing_out,
