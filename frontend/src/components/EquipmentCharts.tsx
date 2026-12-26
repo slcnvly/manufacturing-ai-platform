@@ -40,7 +40,7 @@ function Strip({ line, from, to, onPick }: { line: EquipmentTimeline; from: numb
         const text = `${line.name} ${s.state_name} ${clock(s.start)}~${clock(s.end)} (${length}${many})`
         return (
           <button
-            key={s.start}
+            key={`${s.state}-${s.start}`}
             type="button"
             title={text}
             aria-label={text}
