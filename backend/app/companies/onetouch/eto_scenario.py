@@ -5,7 +5,7 @@
 수주 1건 → 작업지시 여러 건 → 제품 LOT 여러 개(16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)",
 사용자 결정 2026-11-29, docs/onetouch/decisions.md).
 
-- 공정 순서와 코드는 회사 프로필의 표준 공정(계획서 21쪽)이다.
+- 공정 순서와 코드는 회사 프로필의 표준 공정(계획서 21쪽, 2026-12-26 회신)이다.
 - 공정별 일수는 계획서에 없어 지었다 [가정: 하루 안팎의 짧은 공정]. 납기 7일은 8쪽 성과지표
   표의 예시값(납기소요일수 7)에서 가져온 것이고 확정값이 아니다.
 - 검사: 입고검사(코일 입고 때), 비전 검사(절단 뒤, 계획서 16·38쪽), 중량 검사(검사 공정, 38쪽).
@@ -27,6 +27,7 @@ SCENARIO = Scenario(
         Stage("P40", Decimal("0.6")),
         Stage("P50", Decimal("0.6")),
         Stage("P60", Decimal("0.3"), inspection="vision"),
+        Stage("P65", Decimal("0.2")),
         Stage("P70", Decimal("0.3"), inspection="weight"),
         Stage("P80", Decimal("0.5")),
     ),
@@ -44,6 +45,8 @@ SCENARIO = Scenario(
     partial_ship_share=0.15,
     # 시연용(사용자 지시 2026-12-26): 넣는 날 기준으로 납기 지난 수주는 2건만 둔다.
     late_open_orders=2,
+    # C형강에는 용접이 없다(2026-12-26 회신, 프로필의 PROCESS_ROUTES와 같다)
+    skipped_stages=frozenset({("VP-CS", "P50")}),
     products=(
         ("VP-CH", "잔넬"),
         ("VP-TB", "T바"),

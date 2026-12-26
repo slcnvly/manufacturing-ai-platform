@@ -36,11 +36,12 @@ def _planned_profile() -> CompanyProfile:
 
 
 def test_profile_has_process_flow_and_final_process() -> None:
-    """PRC-01: 표준 공정 8단계가 있고, 만든 것으로 보는 마지막 공정이 그 안에 있다."""
+    """PRC-01: 계획서 8단계에 묶음·포장(회신)을 더한 9단계이고, 묶음·포장에서 끝난다."""
     profile = _planned_profile()
     codes = [process.code for process in profile.standard_processes]
-    assert len(codes) == 8 and len(set(codes)) == 8
+    assert len(codes) == 9 and len(set(codes)) == 9
     assert final_process_code(profile) in codes
+    assert final_process_name(profile) == "묶음·포장"
     assert final_process_name(profile) != undecided_label(profile)
     # 외주 공정은 계획서에 없어 두지 않았다
     assert not [process for process in profile.standard_processes if process.outsourced]

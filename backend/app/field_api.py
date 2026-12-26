@@ -72,6 +72,7 @@ from app.models import (
 )
 from app.order_excel import safe_file_name
 from app.permissions import has_action, has_permission, require_action, require_permission
+from app.process_routes import NOT_IN_ROUTE, passes_through, processes_for_order
 from app.shp_shipments import ShipmentCreate, ShipmentUpdate, add_shipment, update_shipment
 from app.trace import (
     completed_shipments,
@@ -371,6 +372,8 @@ class JobDetail(BaseModel):
     # 서버의 지금 시각(화면은 이 시각부터 시계를 돌린다)
     server_time: datetime
     card: OrderCard
+    # 이 제품이 거치는 공정 코드(순서대로)
+    process_codes: list[str]
     line: LineOut | None
     # 작업 목표: 줄이 있으면 줄 수량, 없으면 작업지시의 계획 수량
     target_quantity: Decimal | None
@@ -817,6 +820,7 @@ def _detail(db: Session, settings: Settings, job: FieldJob, current: CurrentUser
             bool(people),
             start_left,
         ),
+        process_codes=[p.code for p in processes_for_order(db, profile, order)],
         line=_line_out(line) if line else None,
         target_quantity=line.quantity if line else order.planned_quantity,
         drawing=drawing_out,
@@ -1001,6 +1005,7 @@ def get_today(
     shipped = select(completed_shipments().c.production_order_id)
     conditions = [
         ProductionOrder.work_order_confirmed_at.is_not(None),
+        passes_through(profile, process_code),
         ProductionOrder.id.not_in(shipped),
         ProductionOrder.id.not_in(
             select(FieldJob.production_order_id).where(FieldJob.process_code == process_code)
@@ -1132,6 +1137,8 @@ def open_job(
     ).one_or_none()
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, ORDER_NOT_FOUND)
+    if process not in processes_for_order(db, profile, order):
+        raise _conflict(NOT_IN_ROUTE)
     if body.part and not screens.uses_parts:
         raise _invalid(PART_NOT_USED)
     lines = set(

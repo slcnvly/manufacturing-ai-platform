@@ -88,7 +88,7 @@ export function WorkPage({ job, setup }: JobPageProps) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <Card tint testId="process-strip">
           <div>
-            {setup.processes.map((p, i) => (
+            {setup.processes.filter((p) => job.process_codes.includes(p.code)).map((p, i) => (
               <span key={p.code} className={p.code === job.card.process_code ? '' : 'pop-muted'}>
                 {i > 0 && ' → '}
                 {p.code === job.card.process_code ? <b aria-current="step">{p.name}</b> : p.name}

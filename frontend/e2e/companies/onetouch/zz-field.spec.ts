@@ -7,6 +7,7 @@ import { OUT, api, expect, expectNoSyntheticWords, runContext, stateOf, test } f
 
 const ctx = runContext()
 const CUT = 'P60'
+const PACK = 'P65'
 
 interface Card {
   order_id: number
@@ -171,6 +172,28 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await modal(page).getByRole('button', { name: /확인$/ }).first().click()
   await button(page, '확인 저장').click()
   await checkScreen(page, 'pop-4-finish')
+  await button(page, '마감 조건 확인 · 저장 →').click()
+  await modal(page).getByRole('button', { name: '모두 끝났습니다' }).click()
+  await modal(page).getByRole('button', { name: '마감 저장' }).click()
+  // 생산 완료는 다발로 묶고 포장까지 끝난 때다: 절단만으로는 제품 LOT이 생기지 않는다
+  await expect(page.getByTestId('stacking')).toContainText('제품 LOT은 묶음·포장 공정을 마감할 때 생깁니다')
+  const choices = await api<{ lines: { id: number }[] }>(admin, 'GET', `/field/orders/${target.order_id}?process_code=${PACK}`)
+  const packing = await api<{ id: number }>(admin, 'POST', '/field/jobs', {
+    production_order_id: target.order_id,
+    process_code: PACK,
+    part: '',
+    work_order_line_id: choices.lines[0]?.id ?? null,
+  })
+  await api(admin, 'PUT', `/field/jobs/${packing.id}/checks/standard`, { result: 'ok' })
+  await api(admin, 'POST', `/field/jobs/${packing.id}/start`, {})
+  await page.goto(`/pop/jobs/${packing.id}/work`)
+  await expect(page.getByTestId('process-strip').locator('[aria-current=step]')).toHaveText('묶음·포장')
+  await button(page, '생산 · 불량 수량 입력').click()
+  await setNumber(page, '총생산', '97')
+  await setNumber(page, '양품', '97')
+  await button(page, '수량 저장').click()
+  await checkScreen(page, 'pop-5-packing')
+  await button(page, '현재 공정 실적 저장').click()
   await button(page, '마감 조건 확인 · 저장 →').click()
   await modal(page).getByRole('button', { name: '모두 끝났습니다' }).click()
   await modal(page).getByRole('button', { name: '마감 저장' }).click()

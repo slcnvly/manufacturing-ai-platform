@@ -28,6 +28,7 @@ from app.db import get_db
 from app.list_summary import focus_conditions
 from app.models import Customer, ProcessResult, ProductionOrder
 from app.permissions import require_permission
+from app.process_routes import NOT_IN_ROUTE, processes_for_order, processes_of, spec_shapes
 from app.trace import order_finished
 
 router = APIRouter(prefix="/prc", tags=["prc"])
@@ -128,6 +129,7 @@ def _progress(
     rows: list[ProcessResult],
     profile: CompanyProfile,
     finished: bool,
+    shape: str | None = None,
 ) -> OrderProgress:
     names = _names(profile)
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
@@ -150,7 +152,7 @@ def _progress(
         due_date=order.due_date,
         state=state,
         done_count=sum(1 for r in rows if r.ended_at is not None),
-        process_count=len(profile.standard_processes),
+        process_count=len(processes_of(profile, order.product_name, shape)),
         current_process_name=(
             names.get(running[-1].process_code, running[-1].process_code) if running else None
         ),
@@ -195,8 +197,9 @@ def order_processes(db: Session, order: ProductionOrder, settings: Settings) -> 
                 select(Customer.id, Customer.customer_name).where(Customer.id.in_(vendor_ids))
             )
         }
-    codes = [p.code for p in profile.standard_processes]
-    # 표준 공정에 없는 코드로 들어온 실적도 숨기지 않는다(목록 끝에)
+    shape = spec_shapes(db, [order]).get(order.spec_id or 0)
+    codes = [p.code for p in processes_of(profile, order.product_name, shape)]
+    # 이 제품의 순서나 표준 공정에 없는 코드로 들어온 실적도 숨기지 않는다(목록 끝에)
     codes += sorted(code for code in by_code if code not in set(codes))
     customer_name = db.scalar(
         select(Customer.customer_name).where(Customer.id == order.customer_id)
@@ -206,7 +209,7 @@ def order_processes(db: Session, order: ProductionOrder, settings: Settings) -> 
     )
     return OrderProcesses(
         data_kind=settings.data_kind,
-        order=_progress(order, customer_name or "", rows, profile, bool(finished)),
+        order=_progress(order, customer_name or "", rows, profile, bool(finished), shape),
         processes=[_process_out(code, profile, by_code.get(code), vendors) for code in codes],
     )
 
@@ -289,10 +292,13 @@ def list_orders(
             select(ProcessResult).where(ProcessResult.production_order_id.in_(rows))
         ):
             rows[row.production_order_id].append(row)
+    shapes = spec_shapes(db, [order for order, _name, _done in found])
     return OrderProgressPage(
         data_kind=settings.data_kind,
         items=[
-            _progress(order, name, rows[order.id], profile, bool(done))
+            _progress(
+                order, name, rows[order.id], profile, bool(done), shapes.get(order.spec_id or 0)
+            )
             for order, name, done in found
         ],
         total=total,
@@ -349,6 +355,9 @@ def save_process(
     ).one_or_none()
     before = None if row is None else _snapshot(row)
     if row is None:
+        # 이미 적힌 실적은 고칠 수 있고, 거치지 않는 공정의 새 실적만 막는다
+        if standard and standard not in processes_for_order(db, profile, order):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, NOT_IN_ROUTE)
         if body.started_at is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, EMPTY_DETAIL)
         row = ProcessResult(

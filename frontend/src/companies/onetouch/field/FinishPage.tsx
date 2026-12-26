@@ -1,4 +1,4 @@
-// 마감·적재: 수량을 확인하고 마감한다. 절단을 마감하면 양품 수량으로 제품 LOT이 생긴다(PRC-01, SHP-01).
+// 마감·적재: 수량을 확인하고 마감한다. 묶음·포장을 마감하면 양품 수량으로 제품 LOT이 생긴다(PRC-01, SHP-01).
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ChecksDialog, CloseDialog, QuantityDialog } from '../../../field/dialogs'

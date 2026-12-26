@@ -20,6 +20,7 @@ from app.company import (
     FieldScreens,
     InspectionType,
     LeadTimeKpi,
+    ProcessRoute,
     StandardProcess,
 )
 
@@ -27,7 +28,8 @@ from app.company import (
 PRODUCT_FAMILIES = ("잔넬", "T바", "각관", "C형강")
 
 # 표준 공정(2·21쪽): 코일 투입 – 피딩 – 타공 – 성형 – 용접 – 절단 – 검사 – 출하.
-# 외주 공정은 계획서에 언급이 없어 모두 사내 공정으로 둔다 [가정].
+# 묶음·포장은 2026-12-26 회신("생산 완료 = 다발로 묶고 포장까지")으로 절단 뒤에 넣었다.
+# 일부를 외주로 만든다고 했으나 어느 공정인지 몰라 모두 사내 공정으로 둔다 [가정].
 STANDARD_PROCESSES = (
     StandardProcess("P10", "코일 투입"),
     StandardProcess("P20", "피딩"),
@@ -35,11 +37,28 @@ STANDARD_PROCESSES = (
     StandardProcess("P40", "성형"),
     StandardProcess("P50", "용접"),
     StandardProcess("P60", "절단"),
+    StandardProcess("P65", "묶음·포장"),
     StandardProcess("P70", "검사"),
     StandardProcess("P80", "출하"),
 )
-# 만든 것으로 보는 마지막 공정 = 절단 [가정]. 검사와 출하는 검사결과관리·출하관리가 따로 다룬다.
-FINAL_PROCESS_CODE = "P60"
+WELDING_CODE = "P50"
+CUTTING_CODE = "P60"
+# 만든 것으로 보는 마지막 공정 = 묶음·포장(2026-12-26 회신). 검사와 출하는 검사결과관리·출하관리가
+# 따로 다룬다.
+FINAL_PROCESS_CODE = "P65"
+
+# 제품마다 다른 공정(2026-12-26 회신): C형강에는 용접이 없다. 각관은 모두 거친다.
+# 잔넬과 T바는 답에 없어 표준 공정을 그대로 둔다 [가정].
+PROCESS_ROUTES = (
+    ProcessRoute(
+        tuple(p.code for p in STANDARD_PROCESSES if p.code != WELDING_CODE),
+        shapes=("c_channel",),
+        words=("C형강",),
+    ),
+    ProcessRoute(
+        tuple(p.code for p in STANDARD_PROCESSES), shapes=("square_tube",), words=("각관",)
+    ),
+)
 
 # 검사 종류: 입고 품질 판단(24쪽), 비전 검사(8·16·38쪽: 형상·용접·치수), 중량 검사(38쪽).
 # 53쪽 "검사 합격 LOT만 출하"에 따라 비전·중량 검사를 출하 조건으로 둔다 [가정].
@@ -55,7 +74,7 @@ FIELD_SCREENS = FieldScreens(
     checks=(
         FieldCheckItem("standard", "작업표준 · 준비 확인", "start"),
         FieldCheckItem("coil_match", "투입 코일과 지시값 대조", "start", processes=("P10",)),
-        FieldCheckItem("marking", "마킹 확인", "close", processes=(FINAL_PROCESS_CODE,)),
+        FieldCheckItem("marking", "마킹 확인", "close", processes=(CUTTING_CODE,)),
     ),
     pause_reasons=(
         ("coil", "코일 교체 · 대기"),
@@ -66,10 +85,10 @@ FIELD_SCREENS = FieldScreens(
         ("other", "기타"),
     ),
     # 시안의 첫 화면이 절단이다. 첫 공정(코일 투입)은 "공정 변경"으로 고른다
-    default_process=FINAL_PROCESS_CODE,
+    default_process=CUTTING_CODE,
     material_processes=("P10",),
     uses_quantity=True,
-    # 절단을 마감하면 양품 수량으로 제품 LOT(출하 전)이 생긴다 [가정]
+    # 묶음·포장을 마감하면 양품 수량으로 제품 LOT(출하 전)이 생긴다 [가정]
     lot_process=FINAL_PROCESS_CODE,
 )
 
@@ -215,6 +234,7 @@ PROFILE = CompanyProfile(
     display_name="원터치",
     legacy_real_environment="onetouch",
     standard_processes=STANDARD_PROCESSES,
+    process_routes=PROCESS_ROUTES,
     # 올리는 자료의 공정코드는 표준 공정 코드를 그대로 쓴다고 본다 [가정: 원터치 양식이 오기 전].
     # 목록에 없는 공정코드는 "대응 없음"(빠진 입력값)으로 표시된다.
     form_process_map={process.code: process.code for process in STANDARD_PROCESSES},
