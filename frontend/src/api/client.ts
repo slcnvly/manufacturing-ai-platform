@@ -33,6 +33,8 @@ export interface RequestOptions {
   query?: Record<string, string | number | undefined>
   // 로그인 요청처럼 401이 정상적인 응답인 경우 false로 둔다.
   notifyAuthError?: boolean
+  // 오래 걸리는 요청(Agent 질문)을 화면에서 그만 기다릴 때 쓴다
+  signal?: AbortSignal
 }
 
 function buildUrl(path: string, query: RequestOptions['query']): string {
@@ -94,6 +96,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     headers,
     body,
     credentials: 'same-origin',
+    signal: options.signal,
   })
 
   if (!response.ok) {

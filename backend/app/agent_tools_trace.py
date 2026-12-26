@@ -26,6 +26,7 @@ from pydantic import Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.agent_tools import (
     CODE_MAX_LENGTH,
     CodeText,
@@ -61,11 +62,15 @@ _NULLABLE_DATE = {"type": ["string", "null"], "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 _NULLABLE_TEXT = {"type": ["string", "null"]}
 
 
-def _settings(ctx: ToolContext) -> Settings:
+def tool_settings(ctx: ToolContext) -> Settings:
     return ctx.settings or get_settings()
 
 
-def _price_visible(db: Session, ctx: ToolContext) -> bool:
+def price_visible(db: Session, ctx: ToolContext) -> bool:
+    settings = tool_settings(ctx)
+    if settings.data_kind == "real" and profile_for(settings).agent_real_tools is not None:
+        # 이 회사의 실제 자료에서는 금액 권한이 있는 사용자에게도 Agent로 보내지 않는다
+        return False
     role = db.scalar(select(User.role).where(User.id == ctx.user_id))
     return role is not None and can_view_prices(role)
 
@@ -83,12 +88,12 @@ def _iso(value: Any) -> str | None:
     return str(value.isoformat())
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
     """pydantic 결과(dict)를 도구 결과용으로: 시각·날짜·Decimal을 문자열로."""
     if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
+        return {k: plain(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [_plain(v) for v in value]
+        return [plain(v) for v in value]
     if isinstance(value, datetime | date):
         return _iso(value)
     if isinstance(value, Decimal):
@@ -153,7 +158,7 @@ class RiskArgs(_Args):
 
 def _search_claims(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     assert isinstance(args, ClaimSearchArgs)
-    profile = profile_for(_settings(ctx))
+    profile = profile_for(tool_settings(ctx))
     processes = {p.code: p.name for p in profile.standard_processes}
     rows = claim_rows(
         db,
@@ -209,7 +214,7 @@ def _search_claims(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
 
 def _summarize_claims(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     assert isinstance(args, ClaimSummaryArgs)
-    settings = _settings(ctx)
+    settings = tool_settings(ctx)
     analysis = claim_analysis(
         db,
         profile_for(settings),
@@ -252,9 +257,9 @@ def _summarize_claims(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
 def _trace_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     """제품 LOT·출하번호·수주번호 → 제작 건, 공정, 검사, 원자재 LOT, 클레임, 도면·견적."""
     assert isinstance(args, NumberArgs)
-    visible = _price_visible(db, ctx)
+    visible = price_visible(db, ctx)
     try:
-        trace = build_lot_trace(db, _settings(ctx), args.number, visible)
+        trace = build_lot_trace(db, tool_settings(ctx), args.number, visible)
     except SeveralWorkOrders as several:
         # 수주번호 하나에 만드는 일이 여러 건: 한 건을 고르지 않고 번호를 좁히라고 알려 준다
         return ToolOutcome(
@@ -282,7 +287,7 @@ def _trace_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
             result_count=0,
             total_count=0,
         )
-    body = _plain(trace.model_dump())
+    body = plain(trace.model_dump())
     order = body["order"]
     amount = order.pop("quote_total_amount")
     order.pop("quote_amount_visible")
@@ -334,7 +339,7 @@ def _trace_material_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome
             result_count=0,
             total_count=0,
         )
-    names = {t.code: t.name for t in profile_for(_settings(ctx)).inspection_types}
+    names = {t.code: t.name for t in profile_for(tool_settings(ctx)).inspection_types}
     lot = history.lot
     orders = [
         {
@@ -396,7 +401,7 @@ def _trace_material_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome
 def _lead_time_kpis(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     assert isinstance(args, PeriodArgs)
     results, delivery = lead_times(
-        db, profile_for(_settings(ctx)), _day(args.date_from), _day(args.date_to)
+        db, profile_for(tool_settings(ctx)), _day(args.date_from), _day(args.date_to)
     )
 
     def text(value: Decimal | None) -> str | None:
@@ -422,15 +427,18 @@ def _lead_time_kpis(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
             }
             for r in results
         ],
-        "delivery": {
+    }
+    if business_settings.delivery_rate_visible(db, tool_settings(ctx)):
+        payload["delivery"] = {
             "shipped_count": delivery.shipped_count,
             "on_time_count": delivery.on_time_count,
             "late_count": delivery.late_count,
             "no_due_date_count": delivery.no_due_date_count,
             # 납기 준수율(%) = 납기 안 ÷ (납기 안 + 납기 넘김). 판단한 건이 0이면 null
             "on_time_rate_percent": text(delivery.on_time_rate),
-        },
-    }
+        }
+    else:
+        payload["delivery_rate_hidden"] = True
     return ToolOutcome(
         status="ok",
         output=payload,
@@ -465,7 +473,7 @@ PROCESS_KINDS = ("labor", "outsource", "fabrication")
 def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     """도면번호 또는 견적번호 → 견적서의 원가 구성(줄별 금액·비중)과 가장 큰 줄."""
     assert isinstance(args, NumberArgs)
-    kind_names = _kind_names(_settings(ctx))
+    kind_names = _kind_names(tool_settings(ctx))
     document = db.scalars(
         select(QuoteDocument).where(QuoteDocument.quote_no == args.number)
     ).one_or_none()
@@ -496,7 +504,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
             result_count=0,
             total_count=0,
         )
-    visible = _price_visible(db, ctx)
+    visible = price_visible(db, ctx)
     quote = db.get(RuleQuote, document.rule_quote_id)
     lines = (
         db.scalars(
@@ -626,7 +634,7 @@ def _quote_breakdown(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
 
 def _delivery_risks(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     assert isinstance(args, RiskArgs)
-    payload = delivery_risk_payload(db, _settings(ctx), args.soon_days, ctx.data_environment)
+    payload = delivery_risk_payload(db, tool_settings(ctx), args.soon_days, ctx.data_environment)
     total = payload["total_count"]
     fit_rows(payload, "rows", ctx.max_result_chars)
     return ToolOutcome(

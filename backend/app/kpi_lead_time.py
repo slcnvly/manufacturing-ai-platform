@@ -12,6 +12,7 @@
 - 후보 = 끝 시각이 있거나 출하가 완료된 제작 건(출하했는데 끝 시각이 없는 건을 놓치지 않으려고).
 - 시작·끝 가운데 하나라도 없으면 평균에서 빼고 "시각 누락" 건수로 센다(0시간으로 치지 않는다).
 - 끝이 시작보다 앞서면 평균에서 빼고 "시각 순서 오류" 건수로 센다.
+  수주 확정일이 납기보다 늦은 건도 날짜 순서가 맞지 않으므로 수주부터 재는 KPI에서는 뺀다.
 - 평균 = Σ(끝 − 시작) ÷ 대상 건수. 시간 단위, 화면 표시용으로 소수 첫째 자리까지 반올림한다.
 - 기간을 주면 끝 시각(없으면 출하 완료 시각)의 날짜(업무 시간대)로 거른다.
 - 납기 준수 = 출하 완료일(업무 시간대) ≤ 납기일. 납기일이 없는 출하는 판단에서 뺀다.
@@ -22,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
@@ -29,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.company import CompanyProfile, LeadTimeKpi, final_process_code
 from app.kpi_targets import effective
 from app.models import ProcessResult, ProductionOrder
-from app.trace import completed_shipments, local_date
+from app.trace import TIME_ZONE, completed_shipments, local_date
 
 HOUR_STEP = Decimal("0.1")
 RATE_STEP = Decimal("0.1")
@@ -73,6 +75,13 @@ class LeadTimeResult:
 
 
 @dataclass(frozen=True)
+class MonthlyDelivery:
+    month: str  # YYYY-MM (출하 완료일 기준)
+    judged_count: int
+    on_time_rate: Decimal
+
+
+@dataclass(frozen=True)
 class DeliveryResult:
     shipped_count: int
     on_time_count: int
@@ -80,6 +89,7 @@ class DeliveryResult:
     no_due_date_count: int
     # 납기 준수율(%) = 납기 안 ÷ (납기 안 + 납기 넘김). 판단한 건이 0이면 None
     on_time_rate: Decimal | None
+    monthly: list[MonthlyDelivery]
 
 
 def order_times(db: Session, profile: CompanyProfile) -> list[OrderTimes]:
@@ -119,6 +129,12 @@ def _in_period(day: date | None, date_from: date | None, date_to: date | None) -
     return (date_from is None or day >= date_from) and (date_to is None or day <= date_to)
 
 
+def _ordered_after_due(row: OrderTimes) -> bool:
+    if row.order_confirmed is None or row.due_date is None:
+        return False
+    return row.order_confirmed.astimezone(ZoneInfo(TIME_ZONE)).date() > row.due_date
+
+
 def lead_time(
     kpi: LeadTimeKpi,
     times: Sequence[OrderTimes],
@@ -138,7 +154,7 @@ def lead_time(
         if start is None or end is None:
             missing += 1
             continue
-        if end < start:
+        if end < start or (kpi.start == "order_confirmed" and _ordered_after_due(row)):
             invalid += 1
             continue
         seconds = Decimal(int((end - start).total_seconds()))
@@ -175,15 +191,23 @@ def delivery(
         if r.due_date is not None and r.shipped_on is not None
     ]
     on_time = sum(1 for shipped_on, due_date in judged if shipped_on <= due_date)
-    rate = None
-    if judged:
-        rate = (Decimal(on_time) * 100 / len(judged)).quantize(RATE_STEP, ROUND_HALF_UP)
+    by_month: dict[str, list[bool]] = defaultdict(list)
+    for shipped_on, due_date in judged:
+        by_month[f"{shipped_on:%Y-%m}"].append(shipped_on <= due_date)
+
+    def rate_of(good: int, total: int) -> Decimal:
+        return (Decimal(good) * 100 / total).quantize(RATE_STEP, ROUND_HALF_UP)
+
     return DeliveryResult(
         shipped_count=len(shipped),
         on_time_count=on_time,
         late_count=len(judged) - on_time,
         no_due_date_count=len(shipped) - len(judged),
-        on_time_rate=rate,
+        on_time_rate=rate_of(on_time, len(judged)) if judged else None,
+        monthly=[
+            MonthlyDelivery(month, len(kept), rate_of(sum(kept), len(kept)))
+            for month, kept in sorted(by_month.items())
+        ],
     )
 
 

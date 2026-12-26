@@ -1,13 +1,15 @@
 // KPI-01 생산성 KPI 조회: 리드타임 KPI(기준·목표·현재값, 대상 건수, 빠진 건수)와 납기 준수율. 읽기 전용.
 // KPI 이름·정의·기준값·목표값은 서버가 회사 설정에서 보낸다. 시각이 빠진 건은 평균에 넣지 않는다.
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Card, Col, DatePicker, Flex, Row, Spin, Statistic, Table, Typography } from 'antd'
+import { Alert, Card, Col, DatePicker, Flex, Row, Spin, Table, Typography } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { LeadTimeKpi, LeadTimesData } from '../api/types'
+import { SummaryBar } from '../components/charts'
 import { HelpNote } from '../components/HelpNote'
-import { LeadTimeTile } from '../components/LeadTimeTile'
+import { KpiCompare } from '../components/KpiCompare'
+import { kpiSummary, monthBasis } from '../components/kpiText'
 import { PageTitle } from '../components/PageTitle'
 
 type Range = [Dayjs | null, Dayjs | null] | null
@@ -54,46 +56,56 @@ export function KpiLeadTimePage() {
       {kpis.isPending && <Spin />}
       {data && (
         <>
+          <SummaryBar
+            summary={kpiSummary([
+              ...data.lead_times.map((k) => ({ name: k.name, current: k.average_hours, target: k.target_hours, direction: 'lower' as const })),
+              ...(data.delivery.visible
+                ? [{ name: '납기 준수율', current: data.delivery.on_time_rate, target: data.delivery.target, direction: 'higher' as const }]
+                : []),
+            ])}
+            question="생산성 KPI의 기준값, 현재값, 목표값을 비교해 줘."
+          />
           <Row gutter={[12, 12]}>
             {data.lead_times.map((kpi) => (
-              <Col key={kpi.code} xs={24} md={12} lg={8}>
-                <LeadTimeTile
+              <Col key={kpi.code} span={24}>
+                <KpiCompare
                   name={kpi.name}
-                  averageHours={kpi.average_hours}
-                  baselineHours={kpi.baseline_hours}
-                  targetHours={kpi.target_hours}
-                  count={kpi.count}
-                  excludedCount={kpi.excluded_missing + kpi.excluded_invalid}
+                  currentLabel="현재값(평균)"
+                  unit="시간"
+                  current={kpi.average_hours}
+                  baseline={kpi.baseline_hours}
+                  target={kpi.target_hours}
+                  direction="lower"
+                  monthly={kpi.monthly.map((m) => ({ month: m.month, value: m.average_hours }))}
+                  note={`대상 ${kpi.count}건 · 시각 누락 등으로 빠진 건 ${kpi.excluded_missing + kpi.excluded_invalid}건`}
+                  basis={monthBasis(kpi.monthly, kpi.count)}
                 />
               </Col>
             ))}
-            <Col xs={24} md={12} lg={8}>
-              <Card
-                size="small"
-                title={
-                  <>
-                    납기 준수율{' '}
-                    <HelpNote label="">
-                      납기 준수율 = 출하 완료일이 납기일 이내인 비율(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
-                    </HelpNote>
-                  </>
-                }
-              >
-                <Flex vertical gap={8}>
-                  <Statistic
-                    title="출하 완료일이 납기일 이내인 비율"
-                    value={data.delivery.on_time_rate ?? '값 없음'}
-                    suffix={data.delivery.on_time_rate === null ? undefined : '%'}
-                  />
-                  <Typography.Text>
-                    납기 안 {data.delivery.on_time_count}건 · 납기 넘김 {data.delivery.late_count}건
-                  </Typography.Text>
-                  <Typography.Text type="secondary">
-                    출하 완료 {data.delivery.shipped_count}건 · 납기일이 없어 뺀 건 {data.delivery.no_due_date_count}건
-                  </Typography.Text>
-                </Flex>
-              </Card>
-            </Col>
+            {data.delivery.visible && (
+              <Col span={24}>
+                <KpiCompare
+                  name="납기 준수율"
+                  title={
+                    <>
+                      납기 준수율{' '}
+                      <HelpNote label="">
+                        납기 준수율 = 출하 완료일이 납기일 이내인 비율(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
+                      </HelpNote>
+                    </>
+                  }
+                  currentLabel="현재값(비율)"
+                  unit="%"
+                  current={data.delivery.on_time_rate}
+                  baseline={data.delivery.baseline}
+                  target={data.delivery.target}
+                  direction="higher"
+                  monthly={data.delivery.monthly.map((m) => ({ month: m.month, value: m.on_time_rate }))}
+                  note={`납기 안 ${data.delivery.on_time_count ?? 0}건 · 납기 넘김 ${data.delivery.late_count ?? 0}건 · 납기일이 없어 뺀 건 ${data.delivery.no_due_date_count}건`}
+                  basis={monthBasis(data.delivery.monthly, (data.delivery.on_time_count ?? 0) + (data.delivery.late_count ?? 0))}
+                />
+              </Col>
+            )}
           </Row>
           {data.lead_times.map((kpi) => (
             <Card key={kpi.code} size="small" title={`${kpi.name} — 정의와 월별 값`}>
