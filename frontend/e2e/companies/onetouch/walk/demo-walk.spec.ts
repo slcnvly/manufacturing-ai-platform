@@ -312,8 +312,10 @@ for (const set of SETS) {
     if (process.env.WALK_ASK === '1') {
       await walk.tap(ask)
       const answer = page.getByRole('main')
-      await expect(answer).toContainText('주문 한 건의 상태 조회', { timeout: 60_000 })
+      await expect(answer).toContainText('답변 완료', { timeout: 60_000 })
       await expect(answer).toContainText(/2건/)
+      await expect(answer).toContainText('근거 (도구 호출')
+      await expect(answer).not.toContainText('근거 확인 필요')
       await walk.shot()
     }
     walk.end()
