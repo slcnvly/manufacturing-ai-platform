@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.auth_deps import CurrentUser
 from app.company import final_process_code, profile_for
 from app.config import Settings, get_settings
@@ -201,6 +202,7 @@ def _order_groups(
     today: date,
     limit: date,
     waiting: list[WaitingOrder] | None = None,
+    due_visible: bool = True,
 ) -> dict[str, list[HomeRow]]:
     """끝나지 않은 건을 수주번호(현장 번호)마다 한 줄로 모아 묶음 셋으로 가른다.
 
@@ -222,10 +224,11 @@ def _order_groups(
         due = min((o.due_date for o, _, _ in members if o.due_date is not None), default=None)
         started = any(s for _, _, s in members)
         count = f" 외 {len(members) - 1}건" if len(members) > 1 else ""
-        detail = f"{name} · 납기 {due.isoformat() if due else '없음'}"
+        detail = f"{name} · 납기 {due.isoformat() if due else '없음'}" if due_visible else name
         if due is not None and due < today:
             key = "overdue"
-            detail += f" ({(today - due).days}일 지남) · {'진행 중' if started else '시작 전'}"
+            late_days = f" ({(today - due).days}일 지남)" if due_visible else ""
+            detail += f"{late_days} · {'진행 중' if started else '시작 전'}"
         elif due is not None and due <= limit:
             key = "due_soon"
             detail += f" · {'진행 중' if started else '시작 전'}"
@@ -247,8 +250,10 @@ def _order_groups(
         if wait.due_date is None or wait.due_date > limit or wait.order_no in seen:
             continue
         late = wait.due_date < today
-        text = f"{wait.customer_name} · 납기 {wait.due_date.isoformat()}"
-        if late:
+        text = wait.customer_name
+        if due_visible:
+            text += f" · 납기 {wait.due_date.isoformat()}"
+        if late and due_visible:
             text += f" ({(today - wait.due_date).days}일 지남)"
         groups["overdue" if late else "due_soon"].append(
             (
@@ -428,7 +433,14 @@ def get_home(current: User, db: Db, settings: AppSettings) -> HomeOut:
         action = "실적 넣기" if has_permission(role, "PRC", "write") else "보기"
         limit = today + timedelta(days=settings.home_due_soon_days)
         no_work = _waiting_orders(db, settings, role)
-        groups = _order_groups(_open_orders(db, settings), action, today, limit, no_work)
+        groups = _order_groups(
+            _open_orders(db, settings),
+            action,
+            today,
+            limit,
+            no_work,
+            due_visible=business_settings.delivery_rate_visible(db, settings),
+        )
         if "overdue" in wanted:
             made["overdue"] = _section(
                 "overdue",

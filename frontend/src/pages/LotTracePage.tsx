@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { useMe } from '../auth/context'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotTrace, ShipmentPage } from '../api/types'
-import { word } from '../auth/companyWords'
+import { dueDatesHidden, productLabel, word } from '../auth/companyWords'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
@@ -146,7 +146,7 @@ export function LotTracePage() {
             { title: '제품 LOT(눌러서 추적)', dataIndex: 'product_lot_no' },
             { title: '출하번호', dataIndex: 'shipment_no' },
             { title: '수주번호', dataIndex: 'order_no' },
-            { title: '제품', dataIndex: 'product_name' },
+            { title: productLabel(), dataIndex: 'product_name' },
             { title: '고객사', dataIndex: 'customer_name' },
           ]}
         />
@@ -163,36 +163,50 @@ export function LotTracePage() {
               <Descriptions.Item label="수주번호">{data.order.order_no}</Descriptions.Item>
               <Descriptions.Item label="작업지시">{data.order.work_order_no ?? '없음'}</Descriptions.Item>
               <Descriptions.Item label="고객사">{data.order.customer_name}</Descriptions.Item>
-              <Descriptions.Item label="제품">{data.order.product_name}</Descriptions.Item>
+              <Descriptions.Item label={productLabel()}>{data.order.product_name}</Descriptions.Item>
               <Descriptions.Item label="도면번호">
-                <DocumentLink
-                  text={data.order.drawing_no}
-                  fileId={data.order.drawing_file_id}
-                  path="/qte-02"
-                  linkText="도면 보기"
-                  canOpen={canOpenQuote}
-                />
+                {data.order.site_id !== null && data.order.drawing_file_id === null ? (
+                  <>
+                    {data.order.drawing_no ?? '없음'} {canOpenQuote && <Link to={`/qte-01?site=${data.order.site_id}`}>현장 도면 보기</Link>}
+                  </>
+                ) : (
+                  <DocumentLink
+                    text={data.order.drawing_no}
+                    fileId={data.order.drawing_file_id}
+                    path="/qte-02"
+                    linkText="도면 보기"
+                    canOpen={canOpenQuote}
+                  />
+                )}
               </Descriptions.Item>
               <Descriptions.Item label="견적번호">
-                <DocumentLink
-                  text={data.order.quote_no}
-                  fileId={data.order.quote_document_id === null ? null : data.order.drawing_file_id}
-                  path="/qte-03"
-                  linkText="견적 원가 보기"
-                  canOpen={canOpenQuote}
-                />
+                {data.order.estimate_id !== null ? (
+                  <>
+                    {data.order.quote_no ?? '없음'} {canOpenQuote && <Link to={`/qte-03?estimate=${data.order.estimate_id}`}>견적서 보기</Link>}
+                  </>
+                ) : (
+                  <DocumentLink
+                    text={data.order.quote_no}
+                    fileId={data.order.quote_document_id === null ? null : data.order.drawing_file_id}
+                    path="/qte-03"
+                    linkText="견적 원가 보기"
+                    canOpen={canOpenQuote}
+                  />
+                )}
               </Descriptions.Item>
               <Descriptions.Item label="견적 금액">
-                {data.order.quote_document_id === null
+                {data.order.quote_document_id === null && data.order.estimate_id === null
                   ? '견적서 없음'
                   : !data.order.quote_amount_visible
                     ? '금액은 권한이 있는 역할에만 보입니다'
+                    : data.order.estimate_total_amount !== null
+                      ? `${Number(data.order.estimate_total_amount).toLocaleString('ko-KR')}원`
                     : data.order.quote_total_amount === null
                       ? '금액 없음(원가 불완전)'
                       : `${data.order.quote_total_amount}원`}
               </Descriptions.Item>
               <Descriptions.Item label="수주 확정">{dateTime(data.order.order_confirmed_at)}</Descriptions.Item>
-              <Descriptions.Item label="납기">{data.order.due_date ?? '없음'}</Descriptions.Item>
+              {!dueDatesHidden() && <Descriptions.Item label="납기">{data.order.due_date ?? '없음'}</Descriptions.Item>}
             </Descriptions>
           </Card>
           <Card size="small" title={`클레임 ${data.claims.length}건`}>

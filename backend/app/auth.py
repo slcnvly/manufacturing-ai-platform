@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
-from app import login_guard
+from app import business_settings, login_guard
 from app.audit import AuditContext, record_audit, user_snapshot
 from app.auth_deps import (
     SESSION_COOKIE_NAME,
@@ -83,6 +83,10 @@ class MeResponse(BaseModel):
     import_forms: list[str]
     # 수주 엑셀 자리에서 함께 받는 납기·출하일 양식의 머리글(회사 프로필). 없으면 빈 목록
     delivery_form_headers: list[str]
+    # 납기 비율을 숨긴 환경이면 False. 화면은 건마다의 납기와 늦은 날수도 함께 숨긴다(ADM-04)
+    due_dates_visible: bool
+    # 건의 이름 칸의 머리글. 실제 자료를 납기·출하일 양식으로 넣은 회사는 그 칸에 현장 이름이 있다
+    product_label: str
     # 현장 단위 견적 구조(현장·현장 도면·부재 목록·중량 단가 견적)를 쓰는 회사인가
     site_quotes: bool
     # 견적 작성 화면(값의 상태: 확실·추정·없음)이 있는 회사인가, 이 사용자가 금액을 볼 수 있는가
@@ -106,8 +110,9 @@ class MeResponse(BaseModel):
     field_screens: bool
 
 
-def _me(user: User, settings: Settings) -> MeResponse:
+def _me(db: Session, user: User, settings: Settings) -> MeResponse:
     profile = profile_for(settings)
+    names_are_sites = settings.data_kind == "real" and profile.delivery_form is not None
     return MeResponse(
         id=user.id,
         login_id=user.login_id,
@@ -130,6 +135,8 @@ def _me(user: User, settings: Settings) -> MeResponse:
         delivery_form_headers=[
             *(headers(profile.delivery_form) if profile.delivery_form is not None else ())
         ],
+        due_dates_visible=business_settings.delivery_rate_visible(db, settings),
+        product_label="현장" if names_are_sites else "제품",
         site_quotes=bool(profile.weight_quote_module),
         estimates=bool(profile.estimate_module),
         can_view_prices=can_view_prices(user.role),
@@ -251,7 +258,7 @@ def login(
     )
     db.commit()
     _set_session_cookie(response, token, settings)
-    return _me(user, settings)
+    return _me(db, user, settings)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -298,8 +305,9 @@ def environment(settings: Annotated[Settings, Depends(get_settings)]) -> Environ
 def me(
     current: Annotated[CurrentUser, Depends(require_authenticated_allow_password_change)],
     settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> MeResponse:
-    return _me(current.user, settings)
+    return _me(db, current.user, settings)
 
 
 @router.post("/password", status_code=status.HTTP_204_NO_CONTENT)

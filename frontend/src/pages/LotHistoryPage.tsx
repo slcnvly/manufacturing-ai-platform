@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { LotHistory, LotUsedOrder, MaterialLotPage } from '../api/types'
-import { word } from '../auth/companyWords'
+import { dueDatesHidden, productLabel, word } from '../auth/companyWords'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 
@@ -20,12 +20,12 @@ function ResultTag({ result }: { result: 'pass' | 'fail' | null }) {
   return result === 'pass' ? <Tag color="green">합격</Tag> : <Tag color="red">불합격</Tag>
 }
 
-const ORDER_COLUMNS: TableColumnsType<LotUsedOrder> = [
+const orderColumns = (): TableColumnsType<LotUsedOrder> => [
   { title: '수주번호', dataIndex: 'order_no' },
   { title: '작업지시', dataIndex: 'work_order_no', render: (_, r) => r.work_order_no ?? '-' },
-  { title: '제품', dataIndex: 'product_name' },
+  { title: productLabel(), dataIndex: 'product_name' },
   { title: '고객사', dataIndex: 'customer_name' },
-  { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '-' },
+  { title: '납기', dataIndex: 'due_date', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '-' },
   {
     title: '출하',
     render: (_, r) =>
@@ -164,7 +164,7 @@ export function LotHistoryPage() {
               pagination={false}
               scroll={{ x: 'max-content' }}
               dataSource={data.orders}
-              columns={ORDER_COLUMNS}
+              columns={orderColumns()}
               locale={{ emptyText: `이 LOT을 쓴 ${word('production_order')}이 없습니다.` }}
             />
           </Card>

@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { BlockedOrder, InspectionPage, InspectionRecord } from '../api/types'
 import { useMe } from '../auth/context'
-import { manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { dueDatesHidden, manyWorkOrders, orderRowKey, productLabel, word } from '../auth/companyWords'
 import { CaseInspections } from '../components/CaseInspections'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
@@ -146,9 +146,9 @@ export function InspectionsPage() {
             ...(manyWorkOrders()
               ? [{ title: '작업지시', render: (_: unknown, r: BlockedOrder) => r.work_order_no ?? '없음' }]
               : []),
-            { title: '제품', dataIndex: 'product_name' },
+            { title: productLabel(), dataIndex: 'product_name' },
             { title: '고객사', dataIndex: 'customer_name' },
-            { title: '납기', render: (_, r) => r.due_date ?? '없음' },
+            { title: '납기', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '없음' },
             {
               title: '합격하지 않은 검사',
               render: (_, r) =>

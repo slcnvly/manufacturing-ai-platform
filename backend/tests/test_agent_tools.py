@@ -90,8 +90,9 @@ def test_agt01_tool_schemas_are_strict() -> None:
         "get_import_batch_errors",
         "lookup_master",
     } <= TOOL_NAMES
-    # 2026-11-23: 문서 검색(search_documents), 2026-12-26: 현황 4개와 견적 목록(test_dsh_charts)
-    assert len(TOOL_NAMES) == 18
+    # 2026-11-23: 문서 검색(search_documents), 2026-12-26: 현황 4개와 견적 목록(test_dsh_charts),
+    # 2026-12-27: 주문 한 건의 상태(get_order_status)
+    assert len(TOOL_NAMES) == 19
     for tool in TOOL_DEFINITIONS:
         params = tool["parameters"]
         assert tool["strict"] is True
