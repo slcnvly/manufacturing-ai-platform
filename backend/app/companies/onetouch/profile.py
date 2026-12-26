@@ -315,6 +315,18 @@ PROFILE = CompanyProfile(
             ("SHP",),
         ),
         AgentExample("지금 확정한 견적과 작성 중인 견적은 각각 몇 건인가요?", ("QTE",)),
+        # 실제 자료에서 보이는 질문(납기와 출하만). 납기를 지킨 비율은 묻지 않는다
+        AgentExample(
+            "최근 출하한 건수와 총 중량, 중량이 가장 많은 거래처를 알려 주세요.",
+            ("DSH",),
+            data_kind="real",
+        ),
+        AgentExample("수주부터 출하까지 평균 며칠이 걸렸나요?", ("KPI",), data_kind="real"),
+        AgentExample(
+            "날짜를 확인해야 하는 수주는 몇 건이고 수주번호는 무엇인가요?",
+            ("DSH",),
+            data_kind="real",
+        ),
     ),
     delivery_form=DELIVERY_FORM,
     terms={
