@@ -419,6 +419,12 @@ def _lead_time_kpis(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
                 "definition": r.definition,
                 # 대상 건수가 0이면 average_hours는 null(0시간이 아니다)
                 "average_hours": text(r.average_hours),
+                # "며칠"을 물으면 모델이 나누지 않고 이 값을 쓴다(24시간 = 1일)
+                "average_days": text(
+                    None
+                    if r.average_hours is None
+                    else (r.average_hours / 24).quantize(Decimal("0.1"), ROUND_HALF_UP)
+                ),
                 "baseline_hours": text(r.baseline_hours),
                 "target_hours": text(r.target_hours),
                 "measured_order_count": r.count,
