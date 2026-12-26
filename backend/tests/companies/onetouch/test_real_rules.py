@@ -3,32 +3,36 @@
 (ADM-02, ADM-04, AGT-01, HUB-01) 값과 이름은 모두 지은 것이다.
 """
 
+import pytest
+
 from app.agent_tools import TOOL_NAMES
 from app.company import load_profile
+from app.config import get_settings
 from app.order_delivery import headers
 from app.permissions import can_view_prices
-from tests.order_helpers import override_settings
 
 CODE = "onetouch"
 
 
-def test_adm02_only_owner_and_estimator_see_prices() -> None:
+def test_adm02_only_owner_and_estimator_see_prices(monkeypatch: pytest.MonkeyPatch) -> None:
     """ADM-02: 단가와 원가는 관리자(대표)와 견적 담당만 본다. 생산·현장·조회 역할은 못 본다."""
-    with override_settings(company=CODE):
-        assert can_view_prices("admin") and can_view_prices("estimator")
-        for role in ("production", "logistics", "viewer"):
-            assert not can_view_prices(role), role
+    settings = get_settings().model_copy(update={"company": CODE})
+    monkeypatch.setattr("app.config.get_settings", lambda: settings)
+    assert can_view_prices("admin") and can_view_prices("estimator")
+    for role in ("production", "logistics", "viewer"):
+        assert not can_view_prices(role), role
 
 
 def test_agt01_real_data_agent_reads_only_delivery_and_shipping() -> None:
     """AGT-01: 실제 자료에서는 납기·출하 도구만 쓴다(보내는 내용은 test_dsh_charts.py가 본다)."""
     allowed = load_profile(CODE).agent_real_tools
-    assert allowed == {"get_shipping_status", "get_lead_time_kpis", "list_delivery_risks"}
+    assert allowed is not None
+    assert sorted(allowed) == ["get_lead_time_kpis", "get_shipping_status", "list_delivery_risks"]
     assert allowed <= set(TOOL_NAMES)
 
 
 def test_adm04_delivery_rate_starts_hidden_on_real_data() -> None:
-    """ADM-04: 납기 지킨 비율은 실제 자료에서 숨긴 채로 시작하고, 추천 질문도 그때는 나오지 않는다."""
+    """ADM-04: 납기 지킨 비율은 실제 자료에서 숨긴 채로 시작하고, 추천 질문에도 없다."""
     profile = load_profile(CODE)
     assert profile.hide_real_delivery_rate
     for example in profile.agent_examples:

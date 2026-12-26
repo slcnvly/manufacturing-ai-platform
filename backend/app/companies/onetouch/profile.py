@@ -10,6 +10,7 @@ from decimal import Decimal
 from app.companies.onetouch.drawing import DRAWING
 from app.companies.onetouch.ext_status import SIGNAL_LABELS
 from app.company import (
+    AgentExample,
     CompanyProfile,
     DataQualityTarget,
     DeliveryForm,
@@ -191,7 +192,8 @@ DATA_QUALITY_TARGETS = (
     ),
 )
 
-# 받은 "납기·출하일" 엑셀의 머리글 그대로(2026-12-26 회신). 차이(일)는 엑셀이 계산한 칸이라 읽지 않는다
+# 받은 "납기·출하일" 엑셀의 머리글 그대로(2026-12-26 회신).
+# 차이(일)는 엑셀이 계산한 칸이라 읽지 않는다
 DELIVERY_FORM = DeliveryForm(
     sheet_name="납기·출하일",
     order_no="수주번호",
@@ -293,10 +295,27 @@ PROFILE = CompanyProfile(
     data_quality_targets=DATA_QUALITY_TARGETS,
     # 단가·원가는 대표와 견적 담당만 본다(2026-12-26 회신 13번). 대표는 관리자 역할로 본다 [가정]
     price_view_roles=frozenset({"admin", "estimator"}),
-    # 실제 자료에서 납기 지킨 비율과 납기 차이 분포는 숨기고 시작한다(사용자 지시 2026-12-26, ADM-04)
+    # 실제 자료에서 납기 지킨 비율과 납기 차이 분포는 숨기고 시작한다
+    # (사용자 지시 2026-12-26, ADM-04)
     hide_real_delivery_rate=True,
     # 실제 자료에서 Agent가 읽는 것은 납기와 출하뿐이다(사용자 지시 2026-12-26)
-    agent_real_tools=frozenset({"get_shipping_status", "get_lead_time_kpis", "list_delivery_risks"}),
+    agent_real_tools=frozenset(
+        {"get_shipping_status", "get_lead_time_kpis", "list_delivery_risks"}
+    ),
+    # 실제 모델에 세 번씩 물어 세 번 모두 맞은 질문만 둔다(2026-12-26 시험, AGT-01)
+    agent_examples=(
+        AgentExample(
+            "지금 만드는 중인 작업지시는 몇 건이고 어느 공정에 가장 많이 있나요?", ("DSH",)
+        ),
+        AgentExample("최근 90일 불량률은 얼마이고 가장 많은 불량 유형은 무엇인가요?", ("DSH",)),
+        AgentExample("최근 8시간 동안 설비별 가동률과 알람 횟수를 알려 주세요.", ("DSH",)),
+        AgentExample("최근 30일 동안 출하한 중량과 가장 많이 나간 거래처를 알려 주세요.", ("DSH",)),
+        AgentExample(
+            "납기가 지났는데 아직 출하하지 않은 작업지시를 납기가 이른 순서로 알려 주세요.",
+            ("SHP",),
+        ),
+        AgentExample("지금 확정한 견적과 작성 중인 견적은 각각 몇 건인가요?", ("QTE",)),
+    ),
     delivery_form=DELIVERY_FORM,
     terms={
         # 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)", 17쪽 "작업지시 확인"

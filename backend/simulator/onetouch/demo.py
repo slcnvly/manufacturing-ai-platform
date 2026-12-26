@@ -4,8 +4,8 @@ simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값�
 - 해 볼 현장 4곳: 도면에서 읽은 부재 목록이 초안이다. 목록 확정 → 견적 → 작업지시를 직접 해 본다.
 - 지난 현장 3곳: 부재 목록과 견적까지 확정했다. 새 견적의 추천값은 여기서 나온다. 그 가운데 한 곳은
   작업지시까지 만들어 현장 화면에서 절단 길이와 지시 수량이 보인다.
-- 현황 그래프(DSH-02, DSH-04, KPI-01, KPI-02): 출하마다 줄 하나(규격·길이·수량), 불합격 검사의 불량 내용,
-  아무도 정하지 않은 KPI의 기준값·목표값. 모두 시연용 예시다.
+- 현황 그래프(DSH-02, DSH-04, KPI-01, KPI-02): 출하마다 줄 하나(규격·길이·수량), 불합격 검사의
+  불량 내용, 늦게 나간 수주의 납기, 아무도 정하지 않은 KPI의 기준값·목표값. 모두 시연용 예시다.
 설비 상태 자료(REQ-IOT)는 건드리지 않는다.
 """
 
@@ -134,7 +134,8 @@ DEFECTS: dict[str, tuple[str, ...]] = {
     ),
     "weight": ("중량 미달", "중량 초과", "중량 미달"),
 }
-# 늦게 나간 수주가 납기를 며칠 넘겼나(앞에서부터 돌려 쓴다). 수주일보다 앞선 납기가 되지 않게 짧게 둔다
+# 늦게 나간 수주가 납기를 며칠 넘겼나(앞에서부터 돌려 쓴다).
+# 수주일보다 앞선 납기가 되지 않게 짧게 둔다
 LATE_DAYS = (1, 2, 4, 1, 3)
 # 품목 코드 → 출하 줄의 규격. 각관만 각관 규격이고 나머지는 얇은 C형강 규격이다
 _TUBE_ITEM = "각관"
@@ -147,7 +148,7 @@ EXAMPLE_TARGETS = {
 }
 
 
-def _spread_due_dates(db: Session, final: str, today: date) -> None:
+def _spread_due_dates(db: Session, final: str | None, today: date) -> None:
     """납기를 고르게 흩는다(DSH-04의 납기 차이 분포).
 
     - 다 나간 수주 여섯 건에 하나는 납기를 며칠 앞당겨 늦게 나간 것으로 둔다.
@@ -181,7 +182,7 @@ def _spread_due_dates(db: Session, final: str, today: date) -> None:
             order.due_date = last[order_no] - timedelta(days=LATE_DAYS[index % len(LATE_DAYS)])
 
 
-def _chart_material(api: Caller, engine: Engine, final: str, today: date) -> None:
+def _chart_material(api: Caller, engine: Engine, final: str | None, today: date) -> None:
     """현황 그래프가 쓰는 자료. 번호 순서로 골라 몇 번 넣어도 같다."""
     with Session(engine) as db, db.begin():
         specs = {
