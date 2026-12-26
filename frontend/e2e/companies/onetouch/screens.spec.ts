@@ -300,6 +300,34 @@ test.describe('관리자', () => {
     await page.screenshot({ path: join(OUT, '04b-line-status.png'), fullPage: true })
   })
 
+  test('04c설비상태 모니터링 — 상태가 2,000번 바뀌어도 띠는 가볍고, 알람과 기록 수는 그대로다 (DSH-03)', async ({ page }) => {
+    // 서버 응답의 첫 라인만 짧은 구간 2,000개로 바꾼다. 알람은 그 가운데 하나뿐이다
+    await page.route('**/api/dsh/equipment-charts*', async (route) => {
+      const response = await route.fetch()
+      const data = await response.json()
+      const from = Date.parse(data.started_at)
+      const step = (Date.parse(data.ended_at) - from) / 2000
+      const names = ['가동', '대기']
+      data.lines = data.lines.slice(0, 1)
+      data.lines[0].segments = Array.from({ length: 2000 }, (_, i) => ({
+        state: i === 1000 ? 'ALARM' : ['RUN', 'IDLE'][i % 2],
+        state_name: i === 1000 ? '알람' : names[i % 2],
+        started_at: new Date(from + i * step).toISOString(),
+        ended_at: new Date(from + (i + 1) * step).toISOString(),
+      }))
+      await route.fulfill({ response, json: data })
+    })
+    await open(page, '/dsh-03', '설비상태 모니터링')
+    const pieces = page.getByTestId('state-strips').getByRole('button')
+    await expect(pieces.first()).toBeVisible()
+    expect(await pieces.count()).toBeLessThanOrEqual(302)
+    const alarm = page.getByTestId('state-strips').getByRole('button', { name: / 알람 / })
+    await expect(alarm).toHaveCount(1)
+    await expect(page.getByTestId('picked-list')).toContainText('상태가 바뀐 기록 2,000건')
+    await alarm.click()
+    await expect(page.getByTestId('picked-list')).toContainText('상태가 바뀐 기록 1건')
+  })
+
   test('05 데이터시각화 — 데이터 유효성 5종과 목표', async ({ page }) => {
     await page.goto('/hub-03')
     const section = page.getByTestId('data-quality')
