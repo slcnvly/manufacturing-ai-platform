@@ -81,6 +81,8 @@ class Scenario:
     # 이른 것부터 이만큼의 납기를 기준일 며칠 전(2일, 5일, 8일 …)으로 당긴다. 0이면 당기지 않는다.
     # 출하가 끝난 건은 건드리지 않으므로 납기 준수율·리드타임 집계는 달라지지 않는다.
     late_open_orders: int = 0
+    # 거치지 않는 공정: (제품 코드, 공정 코드). 회사 프로필의 process_routes와 맞춘다.
+    skipped_stages: frozenset[tuple[str, str]] = frozenset()
 
 
 LATE_FIRST_DAYS = 2
@@ -422,6 +424,8 @@ def generate(
         cursor = work_order_at
         finished = True
         for stage in scenario.stages:
+            if (order.model_code, stage.process_code) in scenario.skipped_stages:
+                continue
             if cursor > now:
                 finished = False
                 break
