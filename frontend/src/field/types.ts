@@ -149,6 +149,8 @@ export interface JobDetail {
   id: number
   server_time: string
   card: OrderCard
+  // 이 제품이 거치는 공정(순서대로). 이름은 setup.processes에서 찾는다
+  process_codes: string[]
   line: FieldLine | null
   target_quantity: string | null
   drawing: {
