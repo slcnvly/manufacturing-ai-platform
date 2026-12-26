@@ -805,6 +805,7 @@ DEFINITIONS: list[dict[str, Any]] = [
         "납기 위험이 있는 미출하 {production_order}. 위험 = 납기가 지난 건(overdue) + 납기까지 "
         "soon_days일 이내인데 마지막 공정이 끝나지 않은 건(due_soon_unfinished). "
         "납기 이른 순 최대 30건. "
+        "'납기가 지난 건'만 물으면 reason이 overdue인 줄만 답하고 납기가 남은 건은 적지 않는다. "
         "'이번 주 납기 위험'처럼 기간을 말하면 오늘부터 그 기간 끝까지의 날 수를 soon_days로 준다. "
         "기간을 말하지 않으면 null(설정 기본값).",
         {
