@@ -36,7 +36,7 @@ const TOAST_STYLE = `
 const TOUCH_STYLE = `
 @media (pointer: coarse) {
   .ant-btn:not(.ant-btn-icon-only) { min-height: 40px; }
-  .ant-switch { min-height: 28px; }
+  .ant-switch::before { content: ''; position: absolute; inset: -9px 0; }
 }`
 
 createRoot(rootElement).render(
