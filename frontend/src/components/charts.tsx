@@ -212,6 +212,13 @@ export function ColumnBars<T>(props: BarsProps<T>) {
   )
 }
 
+// 막대 옆 글자: 1,000이 넘으면 소수점을 적지 않는다(정확한 값은 누르거나 표에서 본다)
+function barText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const n = Number(value)
+  return Math.abs(n) >= 1000 ? Math.round(n).toLocaleString() : numberText(String(value))
+}
+
 // 가로 막대: 이름이 긴 것(공정, 거래처)
 export function RowBars<T>(props: BarsProps<T>) {
   const { rows, series, unit, onPick } = props
@@ -221,7 +228,7 @@ export function RowBars<T>(props: BarsProps<T>) {
       <BarChart
         layout="vertical"
         data={barData(props)}
-        margin={{ ...MARGIN, top: 4, right: 64 }}
+        margin={{ ...MARGIN, top: 4, right: 72 }}
         barGap={2}
         onClick={(state) => {
           const index = picked(state)
@@ -236,11 +243,24 @@ export function RowBars<T>(props: BarsProps<T>) {
         {series.length > 1 && <Legend />}
         {series.map((s) => (
           <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[0, 4, 4, 0]} maxBarSize={16} isAnimationActive={false}>
-            <LabelList dataKey={s.key} position="right" formatter={(v) => numberText(String(v ?? ''))} fill={COLORS.text} />
+            <LabelList dataKey={s.key} position="right" formatter={barText} fill={COLORS.text} />
           </Bar>
         ))}
       </BarChart>
     </ResponsiveContainer>
+  )
+}
+
+// 이름이 긴 칸: 낱말마다 줄을 바꾸고 맨 아래에 건수를 적는다(좁은 폭에서 옆 이름, 선과 겹치지 않게)
+function WrappedTick({ x, y, index, lines }: { x?: number | string; y?: number | string; index?: number; lines: string[][] }) {
+  return (
+    <text x={x} y={y} textAnchor="middle" fontSize={12} fill={COLORS.text}>
+      {(lines[index ?? 0] ?? []).map((line, i) => (
+        <tspan key={i} x={x} dy={i === 0 ? 12 : 15}>
+          {line}
+        </tspan>
+      ))}
+    </text>
   )
 }
 
@@ -264,11 +284,12 @@ export function ParetoChart<T>({
   const data = rows.map((row) => ({
     label: label(row),
     share: Math.round((count(row) * 1000) / total) / 10,
-    countText: `${count(row)}건`,
     cumulative: cumulative(row),
   }))
+  const lines = rows.map((row) => [...label(row).split(' '), `${count(row)}건`])
+  const longest = Math.max(...lines.map((l) => l.length), 1)
   return (
-    <ResponsiveContainer width="100%" height={HEIGHT}>
+    <ResponsiveContainer width="100%" height={HEIGHT + longest * 15}>
       <ComposedChart
         data={data}
         margin={MARGIN}
@@ -279,13 +300,11 @@ export function ParetoChart<T>({
         style={{ cursor: 'pointer' }}
       >
         <CartesianGrid vertical={false} stroke={COLORS.grid} />
-        <XAxis dataKey="label" {...AXIS} interval={0} />
+        <XAxis dataKey="label" {...AXIS} interval={0} height={longest * 15 + 10} tick={<WrappedTick lines={lines} />} />
         <YAxis {...AXIS} width={48} domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} />
         <Tooltip formatter={tip('%')} cursor={{ fill: COLORS.hover }} />
         <Legend />
-        <Bar dataKey="share" name="차지하는 비율" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false}>
-          <LabelList dataKey="countText" position="top" fill={COLORS.text} />
-        </Bar>
+        <Bar dataKey="share" name="차지하는 비율" fill={COLORS.blue} radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false} />
         <Line dataKey="cumulative" name="누적 비율" stroke={COLORS.orange} strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
       </ComposedChart>
     </ResponsiveContainer>
@@ -319,6 +338,8 @@ export function TrendLine<T>({
 }) {
   const limits = [target, baseline].filter((v): v is number => v !== null && v !== undefined)
   const top = Math.max(...rows.map(value), ...limits, 0)
+  // 비율이 100%에 가까우면 눈금을 100에서 끝낸다. 나머지는 읽기 쉬운 눈금을 알아서 고른다
+  const max = unit === '%' && top > 60 ? 100 : 'auto'
   return (
     <ResponsiveContainer width="100%" height={height ?? HEIGHT}>
       <LineChart
@@ -332,11 +353,12 @@ export function TrendLine<T>({
       >
         <CartesianGrid vertical={false} stroke={COLORS.grid} />
         <XAxis dataKey="label" {...AXIS} minTickGap={12} />
-        <YAxis {...AXIS} width={56} domain={[0, Math.ceil(top * 1.1) || 1]} tickFormatter={(v: number) => v.toLocaleString()} />
+        <YAxis {...AXIS} width={56} domain={[0, max]} tickFormatter={(v: number) => v.toLocaleString()} />
         <Tooltip formatter={tip(unit)} />
         {baseline !== null && baseline !== undefined && (
           <ReferenceLine
             y={baseline}
+            ifOverflow="extendDomain"
             stroke={COLORS.muted}
             strokeDasharray="2 4"
             strokeWidth={2}
@@ -346,6 +368,7 @@ export function TrendLine<T>({
         {target !== null && target !== undefined && (
           <ReferenceLine
             y={target}
+            ifOverflow="extendDomain"
             stroke={COLORS.target}
             strokeDasharray="6 4"
             strokeWidth={2}
