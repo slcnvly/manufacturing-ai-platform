@@ -172,14 +172,14 @@ export function MaterialDialog({ job, onClose, title }: Props & { title: string 
   const found = useQuery({
     queryKey: ['field', 'lots', asked],
     queryFn: () => fieldFetch<FieldMaterial[]>('/field/lots', { query: { q: asked } }),
-    enabled: asked !== '',
   })
   const search = () => {
     setPicked(null)
     setAsked(text.trim())
   }
+  // 번호를 찾기 전에는 최근에 들어온 자재를 보여 준다. 그때는 하나뿐이어도 저절로 고르지 않는다
   const lots = found.data ?? []
-  const lot = picked ?? (lots.length === 1 ? lots[0] : null)
+  const lot = picked ?? (asked !== '' && lots.length === 1 ? lots[0] : null)
   return (
     <FieldDialog
       title={title}
@@ -199,7 +199,8 @@ export function MaterialDialog({ job, onClose, title }: Props & { title: string 
       </div>
       {found.isFetching && <Spin />}
       {found.isError && <div className="pop-fail">{errorMessage(found.error)}</div>}
-      {found.data?.length === 0 && <div className="pop-muted">같은 번호의 자재가 없습니다.</div>}
+      {asked === '' && lots.length > 0 && <div className="pop-muted">최근에 들어온 자재(눌러서 고르세요)</div>}
+      {asked !== '' && found.data?.length === 0 && <div className="pop-muted">같은 번호의 자재가 없습니다.</div>}
       <div className="pop-list" style={{ maxHeight: 300, overflowY: 'auto', padding: 3 }}>
         {lots.map((m) => (
           <button
@@ -420,7 +421,21 @@ export function QuantityDialog({ job, onClose, equipment, unit = '개' }: Props 
         ]}
         values={values}
         onChange={setValues}
-      />
+      >
+        {/* 센 수량이 지시와 같을 때 숫자를 하나씩 누르지 않게 한다. 저장은 작업자가 누른다 */}
+        {job.target_quantity !== null && !equipment && (
+          <BigButton
+            wide
+            onClick={() => {
+              const target = plain(job.target_quantity)
+              setValues({ total: target, good: target, defect: '0', pending: '0' })
+            }}
+          >
+            지시 수량 {numberText(job.target_quantity)}
+            {unit} 모두 양품
+          </BigButton>
+        )}
+      </NumberPad>
       {filled && gap !== 0n && (
         <div className="pop-notice" role="status" data-testid="quantity-gap">
           양품 + 불량 + 검사 대기가 총생산보다 {microText(gap < 0n ? -gap : gap)}

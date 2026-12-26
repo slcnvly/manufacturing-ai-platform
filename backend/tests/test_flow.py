@@ -121,6 +121,19 @@ def test_flow_first_step_is_told_before_blocking(
     assert home["work_todo"]["rows"][0]["action"] == "보기"
 
 
+def test_flow_case_is_only_for_site_companies(make_client: MakeClient, test_engine: Engine) -> None:
+    """PRC-01 실패 경로: 현장 단위 구조가 없는 회사에는 여덟 단계가 없고(404), 로그인은 필수."""
+    assert make_client().get("/flow/case", params={"site": 1}).status_code == 401
+    client = admin_client(make_client, test_engine)
+    _customer(test_engine)
+    done = _confirmed(client, "1000", customer_name="가상 거래처")
+    assert client.get("/flow/case", params={"estimate": done["id"]}).status_code == 404
+    # 수주번호를 함께 보내도 공통 방식의 작업지시는 견적번호를 수주번호로 쓴다
+    made = _work(client, done["id"], sales_order_no="SO-없는번호")
+    assert made.status_code == 201
+    assert made.json()["work_orders"][0]["order_no"] == done["estimate_no"]
+
+
 def test_flow_failures(make_client: MakeClient, test_engine: Engine) -> None:
     """QTE-03·PRC-01: 만들 권한이 없는 역할 403, 받는 곳이 거래처가 아니면 409, 앞날 시각 422."""
     client = admin_client(make_client, test_engine)

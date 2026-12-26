@@ -54,7 +54,8 @@ export function LotTracePage() {
   const me = useMe()
   const canOpenQuote = me.permissions.QTE !== undefined
   const [keyword, setKeyword] = useState('')
-  const [key, setKey] = useState('')
+  // 진행 띠의 "LOT 추적 보기"로 오면 주소의 q(제품 LOT·수주번호)로 바로 추적한다
+  const [key, setKey] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
 
   // 화면 위 요약에서 고른 조건(없으면 null). 고르면 그 조건의 출하를 50건까지 보여 준다
   const [focus, setFocus] = useState<string | null>(null)

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App as AntApp, ConfigProvider } from 'antd'
 import koKR from 'antd/locale/ko_KR'
 import dayjs from 'dayjs'
@@ -8,11 +8,16 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import App from './App.tsx'
 import { AuthProvider } from './auth/AuthProvider'
+import { CASE_KEY } from './components/currentCase'
 import { CompanyTitle } from './layout/CompanyBrand'
 
 dayjs.locale('ko')
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  // 무엇이든 저장하면 주문의 진행 띠(components/currentCase.ts)를 다시 읽는다
+  mutationCache: new MutationCache({
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: CASE_KEY }),
+  }),
   defaultOptions: {
     // 401·403은 다시 시도해도 결과가 같으므로 재시도하지 않는다.
     queries: { retry: false, refetchOnWindowFocus: false },

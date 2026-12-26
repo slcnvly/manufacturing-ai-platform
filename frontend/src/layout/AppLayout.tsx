@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { CHANGE_PASSWORD_PATH } from '../auth/RequireAuth'
 import { useAuth, useMe } from '../auth/context'
+import { CaseBar } from '../components/CaseBar'
+import { useVisit } from '../components/currentCase'
 import { MENU_GROUPS } from '../features'
 import { CompanyBrand } from './CompanyBrand'
 import { DataEnvironmentBanner } from './DataEnvironmentBanner'
@@ -17,6 +19,8 @@ export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { message } = App.useApp()
+  // 진행 띠에서 옮길 때마다 바뀐다. 같은 화면으로 가도 주소의 값을 다시 읽도록 새로 그린다
+  const visit = useVisit()
   // 좁은 화면에서는 왼쪽 메뉴를 접는다. 여닫는 단추는 위 머리띠에 둔다
   // (antd 기본 단추는 본문 왼쪽 위에 떠서 화면 제목 글자를 가린다).
   const [narrow, setNarrow] = useState(false)
@@ -142,7 +146,8 @@ export function AppLayout() {
           />
         </Sider>
         <Content style={{ padding: 24 }}>
-          <Outlet />
+          <CaseBar />
+          <Outlet key={visit} />
         </Content>
       </Layout>
     </Layout>

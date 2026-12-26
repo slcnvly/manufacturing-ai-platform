@@ -29,6 +29,7 @@ from app.dsh_timeline import router as dsh_timeline_router
 from app.estimate_api import router as estimate_router
 from app.field_api import router as field_router
 from app.flow_api import router as flow_router
+from app.flow_case import router as flow_case_router
 from app.flow_home import router as flow_home_router
 from app.health import router as health_router
 from app.hub_baseline import router as hub_baseline_router
@@ -173,6 +174,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(prc_orders_router)
     application.include_router(field_router)
     application.include_router(flow_router)
+    application.include_router(flow_case_router)
     application.include_router(flow_home_router)
     application.include_router(list_summary_router)
     application.include_router(prc_results_router)
