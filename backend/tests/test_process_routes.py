@@ -88,6 +88,7 @@ def test_prc01_skipped_process_is_hidden_and_refused(
             assert detail["order"]["process_count"] == len(ALL) - 1
             refused = client.put(f"/prc/orders/{order_id}/processes/005", json=start, headers=CSRF)
             assert refused.status_code == 422 and refused.json()["detail"] == NOT_IN_ROUTE
+            assert ok(open_job(client, order_id, "004"))["process_codes"] == list(WITHOUT_JOIN)
             picked = open_job(client, order_id, "005")
             assert picked.status_code == 409 and picked.json()["detail"] == NOT_IN_ROUTE
         for order_id in (full, plain):
