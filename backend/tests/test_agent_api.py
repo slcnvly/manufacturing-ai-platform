@@ -104,6 +104,8 @@ def test_agt01_disabled_returns_503_and_other_features_work(admin: TestClient) -
         "reason": "disabled",
         "model": None,
         "data_kind": "synthetic",
+        "timeout_seconds": 60,
+        "examples": [],
     }
     assert admin.get("/hub/sales-orders").status_code == 200
     assert admin.get("/mst/items").status_code == 200

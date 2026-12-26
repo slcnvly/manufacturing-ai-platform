@@ -29,8 +29,10 @@ from sqlalchemy.orm import Session, aliased
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
+from app.company import profile_for
 from app.config import Settings, get_settings
 from app.db import get_db
+from app.dsh_charts import date_check_needed
 from app.list_summary import focus_conditions
 from app.models import (
     ACTIVE_IMPORT_STATUSES,
@@ -39,10 +41,20 @@ from app.models import (
     OrderImportBatch,
     OrderImportFile,
     OrderImportRow,
+    ProductionOrder,
     SalesOrder,
     User,
 )
+from app.order_delivery import (
+    existing_errors,
+    is_delivery_row,
+    notices,
+    read_delivery_sheet,
+    validate_delivery_row,
+)
+from app.order_delivery import headers as delivery_headers
 from app.order_excel import (
+    HEADERS,
     FileRejected,
     UploadLimits,
     check_file_name,
@@ -60,13 +72,16 @@ from app.order_import import (
     merge_errors,
     reference_errors,
 )
-from app.permissions import require_action, require_permission
+from app.permissions import can_view_prices, require_action, require_permission
+from app.trace import completed_shipments, local_date
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/hub", tags=["hub"])
 
 MAX_PAGE_SIZE = 200
+# 공통 템플릿에서 금액 권한이 있어야 보이는 열
+PRICE_HEADER = "단가"
 # multipart 경계·필드 등 파일 외 본문 여유분(Content-Length 사전 검사용)
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
@@ -124,6 +139,8 @@ class RowOut(BaseModel):
     row_number: int
     raw_values: dict[str, str]
     errors: list[RowError]
+    # 오류는 아니지만 사람이 볼 것(날짜 확인 필요 등). 확정을 막지 않는다
+    notices: list[str]
     is_valid: bool
 
 
@@ -132,6 +149,11 @@ class RowPage(BaseModel):
     total: int
     page: int
     page_size: int
+    # 이 파일의 양식에 있는 열(화면에 보이는 순서). 단가는 금액 권한이 있을 때만
+    columns: list[str]
+    # 파일 전체에서 "날짜 확인 필요"인 줄 수와 중량 합계(납기·출하일 양식만. 아니면 0·null)
+    date_check_count: int
+    total_weight_kg: Decimal | None
 
 
 class ConfirmRejected(BaseModel):
@@ -158,9 +180,15 @@ class SalesOrderOut(BaseModel):
     remarks: str | None
     batch_id: int
     data_source: str
+    # 이 수주번호의 출하가 모두 나간 날(업무 시간대). 없으면 null
+    shipped_on: date | None
+    # 수주일이 납기나 출하일보다 뒤여서 사람이 확인할 건
+    date_check_needed: bool
 
 
 class SalesOrderPage(BaseModel):
+    # 거짓이면 단가를 볼 수 없는 역할이다(unit_price는 항상 null)
+    prices_visible: bool
     items: list[SalesOrderOut]
     total: int
     page: int
@@ -306,7 +334,9 @@ def upload_order_file(
             )
         limits = _limits(settings)
         inspect_container(content, limits)
-        sheet = read_sheet(content, limits)
+        form = profile_for(settings).delivery_form
+        delivery = None if form is None else read_delivery_sheet(content, form, limits)
+        sheet = delivery or read_sheet(content, limits)
     except FileRejected as exc:
         db.rollback()
         record_audit(
@@ -322,7 +352,11 @@ def upload_order_file(
 
     rows: list[ValidatedRow] = []
     for row_number, cells in sheet.rows:
-        result = validate_row(cells)
+        result = (
+            validate_delivery_row(cells, form)
+            if form is not None and delivery is not None
+            else validate_row(cells)
+        )
         rows.append(ValidatedRow(row_number, result.raw_values, result.values, result.errors))
     merge_errors(
         rows,
@@ -330,6 +364,8 @@ def upload_order_file(
         reference_errors(db, rows, data_source=data_source, lock=False),
         confirmed_key_errors(db, rows),
     )
+    if form is not None and delivery is not None:
+        merge_errors(rows, existing_errors(db, rows, form, data_source=data_source))
     error_rows = sum(1 for r in rows if r.errors)
 
     batch = OrderImportBatch(
@@ -416,8 +452,9 @@ def get_order_import(batch_id: int, _: Reader, db: Db) -> BatchOut:
 @router.get("/order-imports/{batch_id}/rows")
 def list_order_import_rows(
     batch_id: int,
-    _: Reader,
+    current: Reader,
     db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
     errors_only: bool = False,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 50,
@@ -435,23 +472,51 @@ def list_order_import_rows(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
+    everything = db.execute(
+        select(OrderImportRow.raw_values, OrderImportRow.parsed).where(
+            OrderImportRow.batch_id == batch_id
+        )
+    ).all()
+    form = profile_for(settings).delivery_form
+    is_delivery = bool(everything) and is_delivery_row(form, everything[0].raw_values)
+    columns = list(delivery_headers(form)) if form is not None and is_delivery else list(HEADERS)
+    if not can_view_prices(current.user.role):
+        columns = [c for c in columns if c != PRICE_HEADER]
+    parsed = [r.parsed for r in everything if r.parsed is not None] if is_delivery else []
     items = [
         RowOut(
             row_number=r.row_number,
-            raw_values=r.raw_values,
+            raw_values={k: v for k, v in r.raw_values.items() if k in columns},
             errors=[RowError.model_validate(e) for e in r.errors],
+            notices=notices(r.parsed),
             is_valid=r.is_valid,
         )
         for r in rows
     ]
-    return RowPage(items=items, total=total, page=page, page_size=page_size)
+    return RowPage(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        columns=columns,
+        date_check_count=sum(1 for p in parsed if notices(p)),
+        total_weight_kg=sum((Decimal(p["quantity"]) for p in parsed), Decimal(0))
+        if parsed
+        else None,
+    )
 
 
 @router.post(
     "/order-imports/{batch_id}/confirm",
     responses={409: {"model": ConfirmRejected}},
 )
-def confirm_order_import(batch_id: int, request: Request, current: Writer, db: Db) -> Any:
+def confirm_order_import(
+    batch_id: int,
+    request: Request,
+    current: Writer,
+    db: Db,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Any:
     """하나의 transaction에서 재검증 후 저장. 재검증 오류면 409(code=revalidation_failed)."""
     # 확정 작업을 직렬화한다. lock은 이 transaction이 끝날 때 풀린다.
     db.execute(select(func.pg_advisory_xact_lock(ORDER_CONFIRM_LOCK_KEY)))
@@ -463,7 +528,15 @@ def confirm_order_import(batch_id: int, request: Request, current: Writer, db: D
 
     before = _batch_snapshot(batch)
     ctx = AuditContext.from_request(request)
-    result = confirm_batch(db, batch, actor_id=current.user.id)
+    try:
+        result = confirm_batch(
+            db, batch, actor_id=current.user.id, form=profile_for(settings).delivery_form
+        )
+    except IntegrityError:
+        # 납기·출하일 양식은 저장하면서 번호를 매긴다(다른 화면이 같은 번호를 막 쓴 경우)
+        db.rollback()
+        logger.warning("order import confirm conflict: IntegrityError")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CONFLICT_DETAIL) from None
     if not result.confirmed:
         record_audit(
             db,
@@ -531,7 +604,7 @@ def cancel_order_import(batch_id: int, request: Request, current: Writer, db: Db
 
 @router.get("/sales-orders")
 def list_sales_orders(
-    _: Reader,
+    current: Reader,
     db: Db,
     settings: Annotated[Settings, Depends(get_settings)],
     order_date_from: date | None = None,
@@ -571,6 +644,18 @@ def list_sales_orders(
         .limit(page_size)
         .offset((page - 1) * page_size)
     ).all()
+    visible = can_view_prices(current.user.role)
+    done = completed_shipments()
+    shipped: dict[str, date | None] = {
+        order_no: day
+        for order_no, day in db.execute(
+            select(ProductionOrder.order_no, func.max(local_date(done.c.shipped_at)))
+            .outerjoin(done, done.c.production_order_id == ProductionOrder.id)
+            .where(ProductionOrder.order_no.in_({order.order_no for order, _, _ in rows}))
+            .group_by(ProductionOrder.order_no)
+            .having(func.bool_and(done.c.shipped_at.is_not(None)))
+        )
+    }
     items = [
         SalesOrderOut(
             id=order.id,
@@ -583,14 +668,20 @@ def list_sales_orders(
             item_name=item.item_name,
             quantity=order.quantity,
             unit=order.unit,
-            unit_price=order.unit_price,
+            unit_price=order.unit_price if visible else None,
             due_date=order.due_date,
             drawing_no=order.drawing_no,
             quote_no=order.quote_no,
             remarks=order.remarks,
             batch_id=order.batch_id,
             data_source=order.data_source,
+            shipped_on=shipped.get(order.order_no),
+            date_check_needed=date_check_needed(
+                order.order_date, order.due_date, shipped.get(order.order_no)
+            ),
         )
         for order, customer, item in rows
     ]
-    return SalesOrderPage(items=items, total=total, page=page, page_size=page_size)
+    return SalesOrderPage(
+        prices_visible=visible, items=items, total=total, page=page, page_size=page_size
+    )

@@ -431,22 +431,24 @@ function LeadTimeSection({ data }: { data: DashboardData }) {
             />
           </Col>
         ))}
-        <Col xs={24} md={12} lg={8}>
-          <Card
-            size="small"
-            title={
-              <>
-                납기 준수율 <HelpNote label="">계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
-              </>
-            }
-          >
-            <Statistic
-              title={`판단한 출하 ${data.on_time_judged_count}건`}
-              value={data.on_time_rate ?? '값 없음'}
-              suffix={data.on_time_rate === null ? undefined : '%'}
-            />
-          </Card>
-        </Col>
+        {data.delivery_rate_visible && (
+          <Col xs={24} md={12} lg={8}>
+            <Card
+              size="small"
+              title={
+                <>
+                  납기 준수율 <HelpNote label="">계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.</HelpNote>
+                </>
+              }
+            >
+              <Statistic
+                title={`판단한 출하 ${data.on_time_judged_count}건`}
+                value={data.on_time_rate ?? '값 없음'}
+                suffix={data.on_time_rate === null ? undefined : '%'}
+              />
+            </Card>
+          </Col>
+        )}
       </Row>
     </Card>
   )

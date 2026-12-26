@@ -21,6 +21,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.company import CompanyProfile, profile_for, worded
@@ -170,7 +171,7 @@ def _query() -> Select[Any]:
     )
 
 
-def _out(row: Any) -> ShipmentOut:
+def _out(row: Any, rate_visible: bool) -> ShipmentOut:
     shipment: Shipment = row.Shipment
     return ShipmentOut(
         id=shipment.id,
@@ -185,7 +186,8 @@ def _out(row: Any) -> ShipmentOut:
         quantity=shipment.quantity,
         planned_ship_date=shipment.planned_ship_date,
         shipped_at=shipment.shipped_at,
-        on_time=row.on_time,
+        # 납기 비율을 숨기는 환경에서는 건마다의 판단도 보내지 않는다(세어 보면 비율이 된다)
+        on_time=row.on_time if rate_visible else None,
         claim_count=row.claim_count,
         line_count=row.line_count,
         remarks=shipment.remarks,
@@ -194,8 +196,9 @@ def _out(row: Any) -> ShipmentOut:
     )
 
 
-def _one(db: Session, shipment_id: int) -> ShipmentOut:
-    return _out(db.execute(_query().where(Shipment.id == shipment_id)).one())
+def _one(db: Session, settings: Settings, shipment_id: int) -> ShipmentOut:
+    row = db.execute(_query().where(Shipment.id == shipment_id)).one()
+    return _out(row, business_settings.delivery_rate_visible(db, settings))
 
 
 def _snapshot(shipment: Shipment) -> dict[str, Any]:
@@ -265,6 +268,7 @@ def list_shipments(
     elif state == "shipped":
         conditions.append(Shipment.shipped_at.is_not(None))
     base = _query().where(*conditions)
+    rate_visible = business_settings.delivery_rate_visible(db, settings)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.execute(
         base.order_by(Shipment.shipped_at.desc().nulls_first(), Shipment.id.desc())
@@ -277,7 +281,7 @@ def list_shipments(
         required_inspections=[
             RequiredInspection(code=t.code, name=t.name) for t in _required(profile)
         ],
-        items=[_out(row) for row in rows],
+        items=[_out(row, rate_visible) for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -360,7 +364,7 @@ def create_shipment(
         _check_can_ship(db, profile_for(settings), order.id, body.shipped_at)
     shipment = add_shipment(db, settings, body, request, current)
     db.commit()
-    return _one(db, shipment.id)
+    return _one(db, settings, shipment.id)
 
 
 def add_shipment(
@@ -447,7 +451,7 @@ def update_shipment(
         setattr(shipment, name, value or None if name == "remarks" else value)
     if _snapshot(shipment) == before:
         db.rollback()
-        return _one(db, shipment_id)
+        return _one(db, settings, shipment_id)
     shipment.updated_at = func.now()
     db.flush()
     db.refresh(shipment)
@@ -462,4 +466,4 @@ def update_shipment(
         after=_snapshot(shipment),
     )
     db.commit()
-    return _one(db, shipment_id)
+    return _one(db, settings, shipment_id)

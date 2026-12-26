@@ -1,5 +1,6 @@
 // DSH-01 생산현황 · DSH-02 품질현황 · DSH-04 출하현황 분석. 모두 읽기 전용 집계다.
-// 숫자와 표로 보여 준다(차트 없음). 비율은 서버가 계산한 값만 쓰고, 분모가 0이면 "값 없음"이다.
+// 위는 핵심 숫자·요약·그래프(components/StatusCharts.tsx), 아래는 전체 기간의 표다.
+// 비율은 서버가 계산한 값만 쓰고, 분모가 0이면 "값 없음"이다.
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Card, Flex, Spin, Statistic, Table, Tag } from 'antd'
 import type { ReactNode } from 'react'
@@ -8,6 +9,7 @@ import type { ProductionStatus, QualityStatus, ShippingStatus } from '../api/typ
 import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
+import { ProductionChartsView, QualityChartsView, ShippingChartsView } from '../components/StatusCharts'
 
 // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다(수주번호만으로는 구분되지 않는다)
 function workOrderColumn(): { title: string; render: (_: unknown, r: { work_order_no: string | null }) => string }[] {
@@ -16,11 +18,13 @@ function workOrderColumn(): { title: string; render: (_: unknown, r: { work_orde
 
 function Frame({
   note,
+  charts,
   error,
   loading,
   children,
 }: {
   note: string
+  charts: ReactNode
   error: unknown
   loading: boolean
   children: ReactNode
@@ -29,6 +33,7 @@ function Frame({
     <Flex vertical gap={12}>
       <PageTitle />
       <HelpNote>{note}</HelpNote>
+      {charts}
       {error ? <Alert type="error" showIcon title={errorMessage(error)} /> : null}
       {loading && <Spin />}
       {children}
@@ -54,7 +59,8 @@ export function ProductionStatusPage() {
   const data = query.data
   return (
     <Frame
-      note="[가정] 마지막 공정의 종료 시각이 있으면 완료로 봅니다. 설비 가동 상태는 '설비상태 모니터링'에 있습니다. 생산 수량·목표 대비 실적은 자료가 없어 보여 주지 않습니다."
+      note="[가정] 마지막 공정의 종료 시각이 있으면 완료로 봅니다. 생산 수량은 마지막 공정을 마친 건의 양품 수량이고, 적은 것이 없으면 계획 수량입니다. 설비 가동 상태는 '설비상태 모니터링'에 있습니다. 목표 대비 실적은 자료가 없어 보여 주지 않습니다."
+      charts={<ProductionChartsView />}
       error={query.error}
       loading={query.isPending}
     >
@@ -118,7 +124,8 @@ export function QualityStatusPage() {
   const data = query.data
   return (
     <Frame
-      note="[가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상. 검사 항목별 측정값·불량 유형은 자료가 없습니다."
+      note="[가정] 불량률 = 불합격 검사 ÷ 검사 건수(재검사도 1건). 첫 검사 합격률 = 첫 검사에서 합격한 대상 ÷ 검사받은 대상. 불량 유형은 불합격 검사의 내용에 적힌 앞부분의 말로 나눕니다."
+      charts={<QualityChartsView />}
       error={query.error}
       loading={query.isPending}
     >
@@ -185,7 +192,8 @@ export function ShippingStatusPage() {
   const data = query.data
   return (
     <Frame
-      note="[가정] 납기 준수 = 출하 완료일이 납기일 이내. 납기일이 없는 건은 판단에서 뺍니다. 출하 수량·금액은 다루지 않습니다."
+      note="[가정] 납기 준수 = 출하 완료일이 납기일 이내. 납기일이 없는 건은 판단에서 뺍니다. 출하 중량은 출하 줄(길이 × 수량 × 규격 단중)이나 kg 단위 수주 수량으로 셉니다. 둘 다 없으면 중량을 모르는 건입니다. 금액은 다루지 않습니다."
+      charts={<ShippingChartsView />}
       error={query.error}
       loading={query.isPending}
     >
@@ -194,19 +202,23 @@ export function ShippingStatusPage() {
           <Card size="small" title={`출하 (기준일 ${data.today})`}>
             <Flex gap={32} wrap>
               <Statistic title="출하 완료" value={data.shipped_count} suffix="건" />
-              <Statistic title="납기 안" value={data.on_time_count} suffix="건" />
-              <Statistic title="납기 넘김" value={data.late_count} suffix="건" />
-              <Statistic
-                title={
-                  <>
-                    납기 준수율{' '}
-                    <HelpNote label="">
-                      납기 준수 = 출하 완료일이 납기일 이내(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
-                    </HelpNote>
-                  </>
-                }
-                value={rate(data.on_time_rate)}
-              />
+              {data.delivery_rate_visible && (
+                <>
+                  <Statistic title="납기 안" value={data.on_time_count ?? '값 없음'} suffix="건" />
+                  <Statistic title="납기 넘김" value={data.late_count ?? '값 없음'} suffix="건" />
+                  <Statistic
+                    title={
+                      <>
+                        납기 준수율{' '}
+                        <HelpNote label="">
+                          납기 준수 = 출하 완료일이 납기일 이내(납기일이 없는 건은 뺍니다). 계산식은 [가정]입니다. 실제 정의가 확정되면 바뀝니다.
+                        </HelpNote>
+                      </>
+                    }
+                    value={rate(data.on_time_rate)}
+                  />
+                </>
+              )}
               <Statistic title="출하 예정만 등록" value={data.planned_count} suffix="건" />
             </Flex>
           </Card>
@@ -247,8 +259,12 @@ export function ShippingStatusPage() {
               columns={[
                 { title: '월', dataIndex: 'month' },
                 { title: '출하 완료', dataIndex: 'shipped_count', align: 'right' },
-                { title: '납기 안', dataIndex: 'on_time_count', align: 'right' },
-                { title: '납기 넘김', dataIndex: 'late_count', align: 'right' },
+                ...(data.delivery_rate_visible
+                  ? [
+                      { title: '납기 안', dataIndex: 'on_time_count', align: 'right' as const },
+                      { title: '납기 넘김', dataIndex: 'late_count', align: 'right' as const },
+                    ]
+                  : []),
               ]}
             />
           </Card>

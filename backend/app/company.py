@@ -111,6 +111,36 @@ class LeadTimeKpi:
     target_hours: Decimal | None = None
 
 
+@dataclass(frozen=True)
+class DeliveryForm:
+    """납기·출하일 엑셀 양식: 한 줄 = 수주 하나. 값은 모두 그 양식의 머리글 글자다."""
+
+    sheet_name: str
+    order_no: str
+    customer: str
+    site: str
+    due_date: str
+    shipped_on: str
+    weight_kg: str
+    # 양식에 있지만 읽지 않는 열(계산해서 만든 칸 등)
+    ignored: tuple[str, ...] = ()
+    # 확정할 때 수주 줄에 붙일 품목(없으면 만든다). 단위는 kg
+    item_code: str = "PRODUCT"
+    item_name: str = "제품"
+
+
+@dataclass(frozen=True)
+class AgentExample:
+    """통합 AI질의의 추천 질문 하나. menus의 읽기 권한이 모두 있는 사용자에게만 보인다."""
+
+    question: str
+    menus: tuple[str, ...] = ()
+    # 이 질문을 보이는 자료 종류
+    data_kind: Literal["synthetic", "real"] = "synthetic"
+    # 납기를 지킨 비율을 묻는 질문인가(숨기는 동안에는 보이지 않는다)
+    delivery_rate: bool = False
+
+
 # 회사 프로필이 정하지 않았을 때의 중립 기본값 [가정]
 DEFAULT_INSPECTION_TYPES = (
     InspectionType("incoming", "입고검사", "material_lot"),
@@ -352,6 +382,18 @@ class CompanyProfile:
     list_summaries: frozenset[str] = frozenset()
     # 현장 화면(/pop) 설정. 없으면 그 화면과 메뉴가 없고 API는 404다(app/field_api.py)
     field_screens: FieldScreens | None = None
+    # 단가·금액·원가를 볼 수 있는 역할. 비우면 공통 기본값(app/permissions.py PRICE_VIEW_ROLES)
+    price_view_roles: frozenset[str] = frozenset()
+    # 실제 자료 환경에서 납기를 지킨 비율과 납기 차이 분포를 숨기고 시작하는가(ADM-04에서 켠다)
+    hide_real_delivery_rate: bool = False
+    # 통합 AI질의의 추천 질문. 실제 AI로 여러 번 시험해 맞은 것만 적는다
+    agent_examples: tuple[AgentExample, ...] = ()
+    # 실제 자료 환경에서 Agent가 쓸 수 있는 도구. None이면 줄이지 않는다. 정한 회사는 이 도구만 쓰고
+    # 금액 권한이 있는 사용자에게도 금액을 보내지 않는다(app/agent_runner.py)
+    agent_real_tools: frozenset[str] | None = None
+    # 수주 엑셀 올리기(HUB-01)에서 공통 템플릿과 함께 받는 납기·출하일 양식(app/order_delivery.py).
+    # 없으면 공통 템플릿만 받는다
+    delivery_form: DeliveryForm | None = None
 
 
 def collected_equipment(profile: CompanyProfile) -> list[EquipmentConfig]:

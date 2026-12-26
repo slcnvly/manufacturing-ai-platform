@@ -24,6 +24,8 @@ export interface Me {
   final_stage_label: string
   undecided_label: string
   import_forms: string[]
+  // 수주 엑셀 자리에서 함께 받는 납기·출하일 양식의 머리글. 없으면 빈 목록
+  delivery_form_headers: string[]
   // 추적 구조(회사 프로필): 수주 1건에 만드는 일이 여러 건인가, 한 건에 제품 LOT이 여러 개인가
   many_work_orders: boolean
   many_lots: boolean
@@ -328,7 +330,16 @@ export interface ImportRow {
   row_number: number
   raw_values: Record<string, string>
   errors: { field: string | null; message: string }[]
+  // 오류는 아니지만 사람이 볼 것(날짜 확인 필요 등)
+  notices: string[]
   is_valid: boolean
+}
+
+export interface ImportRowPage extends Page<ImportRow> {
+  // 이 파일의 양식에 있는 열(보이는 순서)
+  columns: string[]
+  date_check_count: number
+  total_weight_kg: string | null
 }
 
 // HUB-02. 수량·단가는 Decimal 문자열(부동소수점으로 바꾸지 않고 그대로 표시)
@@ -350,6 +361,12 @@ export interface SalesOrderRow {
   remarks: string | null
   batch_id: number
   data_source: DataKind
+  shipped_on: string | null
+  date_check_needed: boolean
+}
+
+export interface SalesOrderPage extends Page<SalesOrderRow> {
+  prices_visible: boolean
 }
 
 // AGT-01, AGT-05
@@ -360,6 +377,10 @@ export interface AgentStatus {
   reason: AgentDisabledReason | null
   model: string | null
   data_kind: DataKind
+  // 답을 기다리는 최대 시간(초)
+  timeout_seconds: number
+  // 통합 AI질의의 추천 질문(회사 설정, 이 사용자가 볼 수 있는 것만)
+  examples: string[]
 }
 
 export type AgentQuestionStatus = 'running' | 'completed' | 'failed' | 'aborted'
@@ -373,7 +394,7 @@ export interface AgentToolCall {
   result_count: number | null
   total_count: number | null
   truncated: boolean
-  evidence: { kind: string; ids: (number | string)[]; [key: string]: unknown } | null
+  evidence: { kind: string; ids?: (number | string)[]; [key: string]: unknown } | null
 }
 
 export interface AgentQuestionSummary {
@@ -970,6 +991,7 @@ export interface DashboardData {
   }
   // 리드타임 KPI 요약(KPI-01과 같은 계산)
   lead_times: LeadTimeBrief[]
+  delivery_rate_visible: boolean
   on_time_rate: string | null
   on_time_judged_count: number
   // 데이터 유효성 지표(회사 프로필에 목표가 있는 회사만. 없으면 빈 목록)
@@ -1022,11 +1044,16 @@ export interface LeadTimesData {
   date_to: string | null
   lead_times: LeadTimeKpi[]
   delivery: {
+    // 거짓이면 납기를 지킨 비율을 숨기는 환경이다(건수·비율이 null)
+    visible: boolean
     shipped_count: number
-    on_time_count: number
-    late_count: number
+    on_time_count: number | null
+    late_count: number | null
     no_due_date_count: number
     on_time_rate: string | null
+    baseline: string | null
+    target: string | null
+    monthly: { month: string; judged_count: number; on_time_rate: string }[]
   }
 }
 
@@ -1557,7 +1584,8 @@ export interface EditableSetting {
   key: string
   label: string
   description: string
-  kind: 'int' | 'decimal'
+  // bool의 값은 "1"(켜짐)과 "0"(꺼짐)이다
+  kind: 'int' | 'decimal' | 'bool'
   minimum: string
   maximum: string
   unit: string
@@ -1718,6 +1746,7 @@ export interface RateKpi {
   baseline: string | null
   target: string | null
   direction: 'lower' | 'higher'
+  monthly: { month: string; value: string; denominator: number }[]
 }
 
 export interface QualityKpis {
@@ -1821,9 +1850,11 @@ export interface ShippingStatus {
   data_kind: DataKind
   today: string
   soon_days: number
+  // 거짓이면 납기 안·넘김·준수율이 null이다
+  delivery_rate_visible: boolean
   shipped_count: number
-  on_time_count: number
-  late_count: number
+  on_time_count: number | null
+  late_count: number | null
   no_due_date_shipped_count: number
   on_time_rate: string | null
   planned_count: number
@@ -1831,7 +1862,7 @@ export interface ShippingStatus {
   overdue_count: number
   due_soon_count: number
   no_due_date_unshipped_count: number
-  monthly: { month: string; shipped_count: number; on_time_count: number; late_count: number }[]
+  monthly: { month: string; shipped_count: number; on_time_count: number | null; late_count: number | null }[]
   pending: {
     order_id: number
     order_no: string
@@ -1843,6 +1874,159 @@ export interface ShippingStatus {
     planned_ship_date: string | null
     packed: boolean
   }[]
+}
+
+// 현황 화면의 핵심 숫자·한 줄 요약·그래프 (backend/app/dsh_charts.py, dsh_timeline.py)
+// 자료가 없는 값은 null이다(0이 아니다). 금액은 없다.
+export interface ChartBasis {
+  date_from: string | null
+  date_to: string | null
+  count: number
+}
+
+export type ChartOrderState = 'not_started' | 'in_progress' | 'completed'
+
+export interface ProductionChartRow {
+  order_id: number
+  order_no: string
+  work_order_no: string | null
+  product_name: string
+  customer_name: string
+  status: ChartOrderState
+  due_date: string | null
+  overdue: boolean
+  process_code: string | null
+  process_name: string | null
+  done_process_codes: string[]
+  finished_on: string | null
+  quantity: string | null
+}
+
+export interface ProductionCharts {
+  days: number
+  date_from: string
+  date_to: string
+  summary: string
+  not_started_count: number
+  in_progress_count: number
+  completed_count: number
+  overdue_count: number
+  finished_count: number
+  finished_quantity: string | null
+  processes: { process_code: string; process_name: string; running_count: number; done_count: number }[]
+  daily: { day: string; finished_count: number; quantity: string | null }[]
+  rows: ProductionChartRow[]
+  row_total: number
+  basis: ChartBasis
+}
+
+export interface QualityChartRow {
+  inspection_id: number
+  inspected_on: string
+  week_start: string
+  inspection_code: string
+  inspection_name: string
+  target_no: string
+  defect_type: string
+  details: string | null
+}
+
+export interface QualityCharts {
+  days: number
+  date_from: string
+  date_to: string
+  summary: string
+  inspection_count: number
+  fail_count: number
+  fail_rate: string | null
+  blocked_order_count: number
+  open_claim_count: number
+  inspections: {
+    code: string
+    name: string
+    inspection_count: number
+    fail_count: number
+    fail_rate: string | null
+    target: string | null
+    points: { week_start: string; inspection_count: number; fail_count: number; fail_rate: string }[]
+  }[]
+  defects: { name: string; count: number; cumulative_percent: string }[]
+  rows: QualityChartRow[]
+  basis: ChartBasis
+}
+
+export interface ShippingChartRow {
+  shipment_id: number
+  shipment_no: string
+  order_no: string
+  work_order_no: string | null
+  product_name: string
+  customer_name: string
+  due_date: string | null
+  shipped_on: string
+  weight_kg: string | null
+  delay_days: number | null
+  delay_code: string | null
+  date_check_needed: boolean
+}
+
+export interface ShippingCharts {
+  days: number
+  date_from: string
+  date_to: string
+  summary: string
+  shipped_count: number
+  weight_kg: string | null
+  weighed_count: number
+  overdue_count: number
+  due_soon_count: number
+  soon_days: number
+  delivery_rate_visible: boolean
+  on_time_count: number | null
+  judged_count: number | null
+  on_time_rate: string | null
+  average_delay_days: string | null
+  median_delay_days: string | null
+  date_check_count: number
+  daily: { day: string; shipped_count: number; weight_kg: string | null }[]
+  customers: { customer_name: string; shipped_count: number; weight_kg: string | null }[]
+  delays: { code: string; name: string; count: number }[]
+  rows: ShippingChartRow[]
+  basis: ChartBasis
+}
+
+export type TimelineState = 'RUN' | 'IDLE' | 'STOP' | 'ALARM' | 'DISCONNECTED'
+
+export interface TimelineSegment {
+  state: TimelineState
+  state_name: string
+  started_at: string
+  ended_at: string
+}
+
+export interface EquipmentTimeline {
+  equipment_code: string
+  name: string
+  state: TimelineState
+  state_name: string
+  last_seen_at: string | null
+  availability_percent: string | null
+  alarm_count: number
+  segments: TimelineSegment[]
+  speeds: { at: string; speed: string }[]
+}
+
+export interface EquipmentCharts {
+  window_minutes: number
+  started_at: string
+  ended_at: string
+  summary: string
+  running_count: number
+  alarm_count: number
+  disconnected_count: number
+  availability_percent: string | null
+  lines: EquipmentTimeline[]
+  never_connected: string[]
 }
 
 // SHP-04 클레임분석 (backend/app/shp_claims.py)

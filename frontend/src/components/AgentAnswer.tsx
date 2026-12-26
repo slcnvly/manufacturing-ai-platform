@@ -12,6 +12,18 @@ const TOOL_LABELS: Record<string, string> = {
   get_import_batch_errors: '업로드 오류 요약',
   lookup_master: '기준정보 조회',
   search_documents: '문서 검색',
+  search_claims: '클레임 조회',
+  summarize_claims: '클레임 집계',
+  trace_lot: '제품 LOT 추적',
+  trace_material_lot: '자재 LOT 추적',
+  list_delivery_risks: '납기 위험 조회',
+  get_quote_breakdown: '견적 구성 조회',
+  get_lead_time_kpis: '걸린 시간 KPI 조회',
+  get_production_status: '생산현황 조회',
+  get_quality_status: '품질현황 조회',
+  get_equipment_status: '설비상태 조회',
+  get_shipping_status: '출하현황 조회',
+  list_estimates: '견적 목록 조회',
 }
 
 const TOOL_STATUS: Record<string, { text: string; color: string }> = {
@@ -30,6 +42,10 @@ const EVIDENCE_KINDS: Record<string, string> = {
   item: '품목 ID',
   customer: '거래처 ID',
   document: '문서 부분 ID',
+  claim: '클레임',
+  production_order: '작업지시',
+  material_lot: '자재 LOT',
+  quote_document: '견적번호',
 }
 
 const ARG_LABELS: Record<string, string> = {
@@ -45,6 +61,11 @@ const ARG_LABELS: Record<string, string> = {
   kind: '종류',
   query: '검색어',
   include_previous_month: '직전 월 포함',
+  days: '최근 며칠',
+  window_minutes: '최근 몇 분',
+  date_from: '기간 시작',
+  date_to: '기간 끝',
+  number: '번호',
 }
 
 function conditions(args: Record<string, unknown> | null): string {
@@ -69,6 +90,10 @@ function evidence(call: AgentToolCall): string {
   if (call.evidence === null) {
     return '-'
   }
+  // 집계 도구는 행 번호 없이 어느 집계인지만 준다
+  if (call.evidence.ids === undefined) {
+    return `${TOOL_LABELS[call.tool_name] ?? call.tool_name} 결과(집계)`
+  }
   const label = EVIDENCE_KINDS[call.evidence.kind] ?? call.evidence.kind
   const batch = typeof call.evidence.batch_id === 'number' ? `배치 #${call.evidence.batch_id} ` : ''
   const ids = call.evidence.ids.length > 0 ? call.evidence.ids.join(', ') : '없음'
@@ -91,6 +116,13 @@ const TOOL_COLUMNS: TableColumnsType<AgentToolCall> = [
   { title: '근거 행(최대 20개)', key: 'evidence', render: (_, call) => evidence(call) },
 ]
 
+// 모델이 강조로 쓴 **글자**를 별표 대신 굵은 글자로 보여 준다. 다른 꾸밈은 그대로 둔다
+function withBold(answer: string) {
+  return answer
+    .split(/\*\*([^*\n]+)\*\*/)
+    .map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part))
+}
+
 export function AgentAnswer({ question }: { question: AgentQuestion }) {
   const status = QUESTION_STATUS[question.status]
   return (
@@ -101,7 +133,9 @@ export function AgentAnswer({ question }: { question: AgentQuestion }) {
         {question.needs_evidence_check && <Tag color="red">근거 확인 필요</Tag>}
       </Flex>
       {question.status === 'completed' && (
-        <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>{question.answer}</Typography.Paragraph>
+        <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
+          {withBold(question.answer ?? '')}
+        </Typography.Paragraph>
       )}
       {question.status !== 'completed' && question.message && (
         <Alert type={question.status === 'failed' ? 'error' : 'warning'} showIcon title={question.message} />

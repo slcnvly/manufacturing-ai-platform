@@ -21,25 +21,12 @@ import dayjs from 'dayjs'
 import { useState } from 'react'
 import { accountName } from '../api/account'
 import { apiFetch, errorMessage } from '../api/client'
-import type { ImportBatch, ImportRow, ImportStatus, Page } from '../api/types'
+import type { ImportBatch, ImportRow, ImportRowPage, ImportStatus, Page } from '../api/types'
 import { useMe } from '../auth/context'
+import { numberText } from '../components/chartFormat'
 
-// 템플릿 헤더(backend/app/order_excel.py COLUMNS와 같은 순서) [가정]
-const HEADERS = [
-  '수주번호',
-  '행번호',
-  '수주일자',
-  '거래처코드',
-  '품목코드',
-  '수량',
-  '단위',
-  '단가',
-  '납기일',
-  '도면번호',
-  '견적번호',
-  '비고',
-] as const
-const REQUIRED = new Set(['수주번호', '행번호', '수주일자', '거래처코드', '품목코드', '수량'])
+// 수주 엑셀의 필수 열(backend/app/order_excel.py REQUIRED_HEADERS) [가정]. 표의 열은 서버가 양식을 보고 보낸다
+const REQUIRED = ['수주번호', '행번호', '수주일자', '거래처코드', '품목코드', '수량']
 
 const STATUS: Record<ImportStatus, { text: string; color: string }> = {
   validating: { text: '검증 중', color: 'processing' },
@@ -84,9 +71,14 @@ function UploadCard({ onUploaded }: { onUploaded: (batch: ImportBatch) => void }
     <Card size="small" title="수주 엑셀 업로드">
       <Flex vertical gap={8}>
         <Typography.Text type="secondary">
-          .xlsx만 올릴 수 있습니다. 필수 컬럼: {[...REQUIRED].join(', ')}. 코드 열은 텍스트 형식, 날짜는 엑셀 날짜
+          .xlsx만 올릴 수 있습니다. 필수 컬럼: {REQUIRED.join(', ')}. 코드 열은 텍스트 형식, 날짜는 엑셀 날짜
           또는 YYYY-MM-DD.
         </Typography.Text>
+        {me.delivery_form_headers.length > 0 && (
+          <Typography.Text type="secondary">
+            납기·출하일 엑셀도 여기에 그대로 올리면 됩니다(머리글: {me.delivery_form_headers.join(', ')}).
+          </Typography.Text>
+        )}
         <Flex gap={8} wrap align="center">
           <Upload
             accept=".xlsx"
@@ -138,7 +130,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
   const rowQuery = { errors_only: errorsOnly ? 'true' : undefined, page, page_size: pageSize }
   const rows = useQuery({
     queryKey: [...HISTORY_KEY, batchId, 'rows', rowQuery],
-    queryFn: () => apiFetch<Page<ImportRow>>(`/hub/order-imports/${batchId}/rows`, { query: rowQuery }),
+    queryFn: () => apiFetch<ImportRowPage>(`/hub/order-imports/${batchId}/rows`, { query: rowQuery }),
     placeholderData: keepPreviousData,
   })
   const refresh = () => void queryClient.invalidateQueries({ queryKey: HISTORY_KEY })
@@ -148,6 +140,9 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
     onSuccess: () => {
       message.success('확정했습니다. 수주 조회 화면에서 볼 수 있습니다.')
       void queryClient.invalidateQueries({ queryKey: ['hub', 'sales-orders'] })
+      // 납기·출하일을 확정하면 출하현황과 KPI도 달라진다
+      void queryClient.invalidateQueries({ queryKey: ['dsh'] })
+      void queryClient.invalidateQueries({ queryKey: ['kpi'] })
     },
     // 재검증 실패(409)여도 서버가 오류 행을 기록했으므로 목록을 다시 읽는다.
     onSettled: () => {
@@ -180,7 +175,14 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
       fixed: 'left',
       render: (_, r) =>
         r.is_valid ? (
-          <Tag color="green">정상</Tag>
+          <Flex gap={4} wrap>
+            <Tag color="green">정상</Tag>
+            {r.notices.map((notice) => (
+              <Tag key={notice} color="orange">
+                {notice}
+              </Tag>
+            ))}
+          </Flex>
         ) : (
           <Flex vertical gap={2}>
             {r.errors.map((e, i) => (
@@ -192,7 +194,7 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
           </Flex>
         ),
     },
-    ...HEADERS.map((header) => ({
+    ...(rows.data?.columns ?? []).map((header) => ({
       title: header,
       key: header,
       render: (_: unknown, r: ImportRow) => {
@@ -244,6 +246,9 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
               label: '행 수',
               children: `전체 ${b.total_rows} / 정상 ${b.valid_rows} / 오류 ${b.error_rows}`,
             },
+            ...(rows.data && rows.data.total_weight_kg !== null
+              ? [{ key: 'weight', label: '중량 합계', children: `${numberText(rows.data.total_weight_kg)}kg` }]
+              : []),
             { key: 'sha', label: 'SHA-256', children: <Typography.Text code>{b.file_sha256.slice(0, 16)}…</Typography.Text> },
             { key: 'uploaded', label: '업로드', children: `${accountName(b.uploaded_by_login_id ?? '-')} · ${formatTime(b.uploaded_at)}` },
             {
@@ -263,6 +268,13 @@ function BatchDetail({ batchId, canWrite }: { batchId: number; canWrite: boolean
             type="warning"
             showIcon
             title={`오류 행 ${b.error_rows}건이 있어 확정할 수 없습니다. 엑셀을 고친 뒤 이 업로드를 취소하고 다시 올려 주세요.`}
+          />
+        )}
+        {rows.data !== undefined && rows.data.date_check_count > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            title={`날짜 확인 필요 ${rows.data.date_check_count}건: 수주일이 납기나 출하일보다 뒤입니다. 값은 그대로 저장하고, 수주부터 출하까지 걸린 날 계산에서는 뺍니다.`}
           />
         )}
         {confirm.isError && <Alert type="error" showIcon title={errorMessage(confirm.error)} />}
