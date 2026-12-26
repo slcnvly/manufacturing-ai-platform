@@ -57,7 +57,8 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
   const choosing = picking ?? (wanted !== null && linked.data?.length === 1 ? linked.data[0] : null)
   const closeChoosing = () => {
     setChoosing(null)
-    if (wanted !== null) setParams({ process }, { replace: true })
+    // 작업을 열어 이미 그 작업의 화면으로 옮겨 간 뒤에도 불린다. 그때 주소를 고치면 이 화면으로 되돌아온다
+    if (wanted !== null && window.location.pathname === '/pop') setParams({ process }, { replace: true })
   }
   const query = useQuery({
     queryKey: ['field', 'today', process],

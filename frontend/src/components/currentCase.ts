@@ -2,7 +2,7 @@
 // - 현장 단위 견적 구조를 쓰는 회사에서만 쓴다(me.site_quotes). 단계와 다음 할 일은 서버(/flow/case)가 정한다.
 // - 주소에 현장·견적·수주번호가 있으면 그 주문을 고른다. 주소에 없는 화면(수주 엑셀, 입고 등)으로 옮겨도
 //   같은 주문을 이어 보도록 현장 번호를 이 탭에만 기억한다.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { apiFetch } from '../api/client'
@@ -145,9 +145,13 @@ export function useCurrentCase(): { data: OrderCase | undefined; close: () => vo
   const ref = closed === address ? null : refOf(pathname, search)
   const byAddress = useCase(ref)
   const byPicked = useCase(ref === null || byAddress.isError ? (site === null ? null : { site }) : null)
-  const found = byAddress.data?.site_id
+  const client = useQueryClient()
+  const found = byAddress.data
   useEffect(() => {
-    if (found !== undefined) pickCase(found)
-  }, [found])
+    if (found === undefined) return
+    pickCase(found.site_id)
+    // 주소에 번호가 없는 화면으로 옮기면 현장 번호로 읽는다. 옛 단계가 잠깐 보이지 않게 지금 것을 넣어 둔다
+    client.setQueryData([...CASE_KEY, { site: found.site_id }], found)
+  }, [client, found])
   return { data: byAddress.data ?? byPicked.data, close: () => closeCase(address) }
 }
