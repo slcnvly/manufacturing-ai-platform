@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app import permissions
+from app.agent_numbers import Evidence, unverified_numbers
 from app.agent_tools import (
     FORBIDDEN_OUTPUT,
     TOOL_DEFINITIONS,
@@ -547,6 +548,17 @@ def test_agt01_tool_blocked_without_data_menu_permission(
         _run(test_engine, hub_user, "lookup_master", {"kind": "item", "query": "A"}).status
         == "forbidden"
     )
+
+
+def test_agt01_lot_number_list_and_site_name_are_codes() -> None:
+    """답에 옮긴 제품 LOT 번호와 현장 이름은 대조에서 빼고, 없는 번호와 틀린 건수는 그대로 잡는다."""
+    evidence = Evidence()
+    row = {"site_name": "3공장 증축", "product_lot_nos": ["FG-261227-004"], "planned_quantity": 30}
+    evidence.add_tool_output({"count": 2, "rows": [row]})
+    assert unverified_numbers("3공장 증축: 2건, FG-261227-004, 30개", evidence) == []
+    # 실패 경로: 결과에 없는 번호, 번호에 든 숫자를 건수로 쓴 답
+    assert unverified_numbers("FG-261227-009", evidence) == ["261227", "9"]
+    assert unverified_numbers("모두 4건입니다", evidence) == ["4"]
 
 
 def test_agt01_inactive_or_role_changed_user_blocked(
