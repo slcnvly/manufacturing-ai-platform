@@ -95,10 +95,12 @@ def _text(doc: Drawing, text: str, x: float, y: float) -> None:
     doc.modelspace().add_text(text, dxfattribs={"height": TEXT_HEIGHT}).set_placement((x, y))
 
 
-def table_document(members: tuple[SiteMember, ...] = DEMO_MEMBERS) -> Drawing:
+def table_document(
+    members: tuple[SiteMember, ...] = DEMO_MEMBERS, title: str = TABLE_TITLE
+) -> Drawing:
     """부재표 방식: 한 줄에 기호 · 규격 · 길이 · 수량."""
     doc = _document()
-    _text(doc, TABLE_TITLE, 0, 900)
+    _text(doc, title, 0, 900)
     for x, head in ((0, "기호"), (1000, "규격"), (4000, "길이"), (5500, "수량")):
         _text(doc, head, x, 400)
     for row, member in enumerate(members):
