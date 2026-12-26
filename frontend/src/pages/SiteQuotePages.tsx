@@ -757,7 +757,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
               onConfirm={() => confirm.mutate()}
               disabled={dirty}
             >
-              <Button disabled={dirty} loading={confirm.isPending}>
+              <Button type={dirty ? 'default' : 'primary'} disabled={dirty} loading={confirm.isPending}>
                 확정
               </Button>
             </Popconfirm>
