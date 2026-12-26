@@ -293,6 +293,13 @@ def _trace_lot(db: Session, args: Any, ctx: ToolContext) -> ToolOutcome:
     order.pop("quote_amount_visible")
     order.pop("drawing_file_id")
     order.pop("quote_document_id")
+    order.pop("site_id")
+    estimate_amount = order.pop("estimate_total_amount")
+    if order.pop("estimate_id") is not None:
+        if visible:
+            order["estimate_total_amount"] = estimate_amount
+        else:
+            order["prices_hidden"] = True
     if order["quote_cost_status"] is not None:
         if visible:
             order["quote_total_amount"] = amount
