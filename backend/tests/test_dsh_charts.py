@@ -379,7 +379,6 @@ def test_agt01_status_tools_give_the_same_numbers_as_screens(
         call("get_shipping_status", {"days": None}),
         call("get_equipment_status", {"window_minutes": None}),
         call("list_estimates", {}),
-        call("get_lead_time_kpis", {"date_from": None, "date_to": None}),
         answer("확인했습니다."),
     ]
     with fake_agent(steps, company=company) as fake:
@@ -390,8 +389,22 @@ def test_agt01_status_tools_give_the_same_numbers_as_screens(
     assert sent[2]["shipped_count"] == screens[2]["shipped_count"]
     assert sent[3]["count"] == 0
     assert Decimal(sent[4]["rows"][0]["total_amount_won"]) == SECRET_AMOUNT
-    # 걸린 날은 도구가 계산해서 준다(모델이 나누지 않는다)
-    measured = [k for k in sent[5]["lead_times"] if k["average_hours"] is not None]
+
+
+def test_agt01_lead_time_tool_gives_days_so_the_model_does_not_divide(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """걸린 날 수를 도구가 계산해 준다(24시간 = 1일, KPI-01)."""
+    seed_generated(test_engine)
+    client = admin_client(make_client, test_engine)
+    steps = [
+        call("get_lead_time_kpis", {"date_from": None, "date_to": None}),
+        answer("확인했습니다."),
+    ]
+    with fake_agent(steps, company=scenario_company()) as fake:
+        ask(client, "평균 며칠 걸렸어?")
+    kpis = fake.outputs_sent(-1)[0]["lead_times"]
+    measured = [k for k in kpis if k["average_hours"] is not None]
     assert measured
     for kpi in measured:
         assert abs(Decimal(kpi["average_days"]) * 24 - Decimal(kpi["average_hours"])) <= 2
