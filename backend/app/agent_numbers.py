@@ -105,6 +105,8 @@ CODE_KEYS = frozenset(
         # 현황·견적 목록 도구의 번호와 이름(agent_tools_status.py)
         "estimate_no",
         "target_no",
+        "product_lot_nos",
+        "site_name",
         "defect_type",
         "date_check_needed_orders",
     }
