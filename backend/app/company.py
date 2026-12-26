@@ -45,6 +45,16 @@ class StandardProcess:
 
 
 @dataclass(frozen=True)
+class ProcessRoute:
+    """제품에 따라 다른 공정 순서(app/process_routes.py). 표준 공정 가운데 거치는 것만 순서대로."""
+
+    process_codes: tuple[str, ...]
+    # 부재 규격의 모양(member_specs.shape). 규격이 없는 건은 제품 이름에 words가 들었는지 본다.
+    shapes: tuple[str, ...] = ()
+    words: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class InspectionType:
     """검사 종류. target = 검사 대상(원자재 LOT 또는 제작 건)."""
 
@@ -289,6 +299,8 @@ class CompanyProfile:
     display_name: str
     # 회사 표준 공정. 비어 있으면 공정 대응을 하지 않는다(양식 공정코드를 그대로 쓴다).
     standard_processes: tuple[StandardProcess, ...] = ()
+    # 제품마다 거치는 공정이 다르면 여기에 둔다. 맞는 것이 없는 제품은 표준 공정을 모두 거친다.
+    process_routes: tuple[ProcessRoute, ...] = ()
     # 양식 공정코드 → 표준 공정 코드. None = "대응 없음"(현업 확인 항목)
     form_process_map: Mapping[str, str | None] = field(default_factory=dict)
     # 대응표 기본값 가운데 현업 확인 전에 임시로 이어 둔 양식 공정코드 [가정].

@@ -354,7 +354,7 @@ export function TrendLine<T>({
     <ResponsiveContainer width="100%" height={height ?? HEIGHT}>
       <LineChart
         data={rows.map((row) => ({ label: label(row), value: value(row) }))}
-        margin={{ ...MARGIN, right: limits.length > 0 ? 96 : 16 }}
+        margin={{ ...MARGIN, right: limits.length > 0 ? 96 : 32 }}
         onClick={(state) => {
           const index = picked(state)
           if (index !== null && rows[index]) onPick?.(rows[index])

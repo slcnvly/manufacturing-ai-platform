@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { EquipmentCharts, EquipmentTimeline, TimelineState } from '../api/types'
-import { REFRESH_MS, formatDuration, formatTime } from '../pages/equipmentFormat'
+import { REFRESH_MS, clock, formatDuration, formatTime, stripPieces } from '../pages/equipmentFormat'
 import { STATE_COLORS } from './chartFormat'
 import { ChartCard, KpiTiles, PickedTag, SummaryBar, TrendLine } from './charts'
 
@@ -18,10 +18,6 @@ const STATES: { key: TimelineState; name: string; tag: string }[] = [
   { key: 'DISCONNECTED', name: '통신 끊김', tag: 'volcano' },
 ]
 const TAG_COLOR = Object.fromEntries(STATES.map((s) => [s.key, s.tag]))
-
-function clock(value: string | number): string {
-  return new Date(value).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-}
 
 function seconds(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / 1000)
@@ -38,11 +34,13 @@ function Strip({ line, from, to, onPick }: { line: EquipmentTimeline; from: numb
   const width = to - from
   return (
     <div style={{ position: 'relative', height: 26, background: '#f5f5f5', borderRadius: 4, overflow: 'hidden' }}>
-      {line.segments.map((s) => {
-        const text = `${line.name} ${s.state_name} ${clock(s.started_at)}~${clock(s.ended_at)} (${formatDuration(seconds(s.started_at, s.ended_at))})`
+      {stripPieces(line.segments, width).map((s) => {
+        const length = formatDuration(Math.round((s.end - s.start) / 1000))
+        const many = s.count > 1 ? `, 이 사이 상태 기록 ${s.count}건` : ''
+        const text = `${line.name} ${s.state_name} ${clock(s.start)}~${clock(s.end)} (${length}${many})`
         return (
           <button
-            key={s.started_at}
+            key={s.start}
             type="button"
             title={text}
             aria-label={text}
@@ -51,8 +49,8 @@ function Strip({ line, from, to, onPick }: { line: EquipmentTimeline; from: numb
               position: 'absolute',
               top: 0,
               bottom: 0,
-              left: `${((Date.parse(s.started_at) - from) * 100) / width}%`,
-              width: `${((Date.parse(s.ended_at) - Date.parse(s.started_at)) * 100) / width}%`,
+              left: `${((s.start - from) * 100) / width}%`,
+              width: `${((s.end - s.start) * 100) / width}%`,
               minWidth: 2,
               border: 0,
               padding: 0,
@@ -87,7 +85,7 @@ function SegmentTable({ lines, selection, onClear }: { lines: EquipmentTimeline[
     .filter((l) => selection === null || l.equipment_code === selection.code)
     .flatMap((l) => l.segments.map((s) => ({ ...s, key: `${l.equipment_code}-${s.started_at}`, name: l.name })))
     .filter((s) => selection === null || selection.state === null || s.state === selection.state)
-    .sort((a, b) => b.started_at.localeCompare(a.started_at))
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
   const label =
     selection === null ? null : `${selection.name}${selection.state === null ? '' : ` ${STATES.find((s) => s.key === selection.state)?.name ?? ''}`}`
   return (
