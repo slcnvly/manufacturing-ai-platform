@@ -309,7 +309,7 @@ PROFILE = CompanyProfile(
         ),
         AgentExample("최근 90일 불량률은 얼마이고 가장 많은 불량 유형은 무엇인가요?", ("DSH",)),
         AgentExample("최근 8시간 동안 설비별 가동률과 알람 횟수를 알려 주세요.", ("DSH",)),
-        AgentExample("최근 30일 동안 출하한 중량과 가장 많이 나간 거래처를 알려 주세요.", ("DSH",)),
+        AgentExample("최근 30일 동안 출하한 중량과 중량이 가장 많은 거래처를 알려 주세요.", ("DSH",)),
         AgentExample(
             "납기가 지났는데 아직 출하하지 않은 작업지시를 납기가 이른 순서로 알려 주세요.",
             ("SHP",),
