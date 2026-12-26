@@ -33,10 +33,12 @@ class Walk {
   private shots = 0
   private step = ''
 
-  constructor(
-    private readonly page: Page,
-    private readonly dir: string,
-  ) {
+  private readonly page: Page
+  private readonly dir: string
+
+  constructor(page: Page, dir: string) {
+    this.page = page
+    this.dir = dir
     mkdirSync(dir, { recursive: true })
   }
 
