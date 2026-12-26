@@ -300,7 +300,9 @@ export async function makeWorkOrdersFromTodo(page: Page, title: string, shot: st
   await chain.getByRole('button', { name: '작업지시 만들기' }).click()
   await page.locator('.ant-modal-footer button.ant-btn-primary').click()
   await expect(toast(page, /작업지시 \d+건을 만들었습니다\./)).toBeVisible()
-  await expect(chain).toContainText('다음 할 일: 생산·출하 등록')
+  // 현장 단위 견적을 쓰는 회사는 여덟 단계를 보여 주고, 바로 다음 일이 원자재 입고다
+  const next = (await chain.getByLabel('이 주문의 단계').count()) > 0 ? '원자재(코일) 입고' : '생산·출하 등록'
+  await expect(chain).toContainText(`다음 할 일: ${next}`)
   await expect(chain.locator('tr.ant-table-row').first()).toBeVisible()
   await expect(chain.getByRole('link', { name: '작업지시·공정 실적' })).toBeVisible()
   await page.screenshot({ path: join(OUT, `${shot}-3-work-orders.png`), fullPage: true })
