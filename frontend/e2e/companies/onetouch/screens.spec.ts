@@ -323,6 +323,8 @@ test.describe('관리자', () => {
     expect(await pieces.count()).toBeLessThanOrEqual(302)
     const alarm = page.getByTestId('state-strips').getByRole('button', { name: / 알람 / })
     await expect(alarm).toHaveCount(1)
+    // 알람은 제 길이의 가는 선이다. 묶인 칸 전체를 알람 색으로 칠하면 알람이 부풀려 보인다
+    expect((await alarm.boundingBox())?.width ?? 99).toBeLessThanOrEqual(2.5)
     await expect(page.getByTestId('picked-list')).toContainText('상태가 바뀐 기록 2,000건')
     await alarm.click()
     await expect(page.getByTestId('picked-list')).toContainText('상태가 바뀐 기록 1건')
