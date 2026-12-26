@@ -32,7 +32,12 @@ export function NotificationSettingsPage() {
   const data = rules.data
   const columns: TableColumnsType<NotificationRule> = [
     { title: '알림 규칙', dataIndex: 'name' },
-    { title: '언제 알리나', dataIndex: 'description' },
+    // 세로 패드에서도 켜고 끄는 칸이 보이게 긴 설명은 줄을 바꾼다
+    {
+      title: '언제 알리나',
+      dataIndex: 'description',
+      render: (text: string) => <div style={{ width: 'clamp(200px, 26vw, 520px)', whiteSpace: 'normal', wordBreak: 'keep-all' }}>{text}</div>,
+    },
     {
       title: '사용',
       render: (_, r) => (
