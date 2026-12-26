@@ -358,7 +358,14 @@ def get_case(
     )
     tail = f"?q={_q(order_no)}" if order_no is not None else ""
     facts: list[tuple[str, str, bool, str, str]] = [
-        ("drawing", "도면", bool(drawings), f"{drawings}장" if drawings else "", "/qte-01"),
+        (
+            "drawing",
+            "도면",
+            # 도면 없이 부재 목록을 손으로 넣어 확정했으면 도면을 다시 요구하지 않는다
+            bool(drawings) or (members is not None and members.status == "confirmed"),
+            f"{drawings}장" if drawings else "",
+            "/qte-01",
+        ),
         (
             "members",
             "부재 목록",
