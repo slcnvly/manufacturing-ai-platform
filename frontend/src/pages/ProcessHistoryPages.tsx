@@ -7,7 +7,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { ProcessAnalysis, ProcessHistory, ProcessStat } from '../api/types'
-import { word } from '../auth/companyWords'
+import { dueDatesHidden, word } from '../auth/companyWords'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
@@ -159,8 +159,8 @@ export function ProcessHistoryPage() {
                   {STATE[item.order.state]}
                 </Tag>
                 <Typography.Text>
-                  작업지시 {item.order.work_order_no ?? '없음'} (확정 {dateTime(item.order.work_order_confirmed_at)}) · 납기{' '}
-                  {item.order.due_date ?? '없음'} · 제품 LOT {item.product_lot_no ?? '출하 전'} · 출하 완료 {dateTime(item.shipped_at)}
+                  작업지시 {item.order.work_order_no ?? '없음'} (확정 {dateTime(item.order.work_order_confirmed_at)})
+                  {!dueDatesHidden() && ` · 납기 ${item.order.due_date ?? '없음'}`} · 제품 LOT {item.product_lot_no ?? '출하 전'} · 출하 완료 {dateTime(item.shipped_at)}
                 </Typography.Text>
                 {item.claim_count > 0 && <Tag color="red">클레임 {item.claim_count}건</Tag>}
                 <Typography.Text type="secondary">

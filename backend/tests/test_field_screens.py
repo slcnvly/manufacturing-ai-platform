@@ -437,6 +437,9 @@ def test_shp01_quantity_and_lot_on_close(
     use_profile(monkeypatch, field_screens=screens, lots_per_work_order="many")
     admin = admin_client(make_client, test_engine)
     order_id = make_order(test_engine, work_order_no="WO-1")
+    other_order = make_order(
+        test_engine, "VSO-T-0002", work_order_no="WO-2", planned_quantity=Decimal(5)
+    )
     with Session(test_engine) as db, db.begin():
         line = WorkOrderLine(
             production_order_id=order_id,
@@ -446,16 +449,27 @@ def test_shp01_quantity_and_lot_on_close(
             quantity=Decimal(98),
         )
         location = Location(location_code="S-1", location_name="1번 자리", data_source="synthetic")
-        db.add_all([line, location])
+        other = WorkOrderLine(
+            production_order_id=other_order,
+            line_no=1,
+            name="B1",
+            length_mm=Decimal(3000),
+            quantity=Decimal(5),
+        )
+        db.add_all([line, location, other])
         db.flush()
-        line_id, location_id = line.id, location.id
+        line_id, location_id, other_id = line.id, location.id, other.id
     with override_settings(company="testplant"):
-        assert open_job(admin, order_id, "007").status_code == 422  # 줄을 골라야 한다
+        # 줄을 고르지 않으면 작업지시의 줄 전체가 한 작업이다. 줄마다 여는 방식과 섞을 수 없다
+        whole = ok(open_job(admin, other_order, "007"))
+        assert whole["line"] is None and Decimal(whole["target_quantity"]) == 5
+        assert open_job(admin, other_order, "007", work_order_line_id=other_id).status_code == 409
         assert open_job(admin, order_id, "007", work_order_line_id=9999).status_code == 422
         assert open_job(admin, order_id, "007", part="동체").status_code == 422
         job = ok(open_job(admin, order_id, "007", work_order_line_id=line_id))
         job_id = job["id"]
         assert Decimal(job["target_quantity"]) == 98 and job["line"]["name"] == "A1"
+        assert open_job(admin, order_id, "007").status_code == 409
         approve(admin, order_id)
         ok(check(admin, job_id, "standard"))
         ok(check(admin, job_id, "license"))
@@ -502,7 +516,9 @@ def test_shp01_quantity_and_lot_on_close(
             "/field/lookup", params={"no": closed["lot"]["product_lot_no"], "process_code": "007"}
         ).json()
         assert [f["order_id"] for f in found] == [order_id]
-    assert scalar(test_engine, "SELECT is_produced FROM work_order_lines") is True
+    made = "SELECT is_produced FROM work_order_lines WHERE id = :id"
+    assert scalar(test_engine, made, id=line_id) is True
+    assert scalar(test_engine, made, id=other_id) is not True
 
 
 def test_shp01_close_without_registered_locations(

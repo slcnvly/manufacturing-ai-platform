@@ -10,7 +10,7 @@ from sqlalchemy import Engine
 from app.config import get_settings
 from app.trace import TIME_ZONE
 from simulator import demo_reset
-from simulator.onetouch import demo
+from simulator.onetouch import demo, demo_files
 from tests.flow_helpers import ClientCaller
 from tests.helpers import CSRF
 from tests.order_helpers import admin_client, override_settings
@@ -36,6 +36,20 @@ def test_adm04_demo_has_sites_to_try_and_recommendations(
             results.append((made, demo_reset.report(test_engine, settings)))
         assert results[0] == results[1]
         assert results[0][1][1] == "납기 지난 수주: 2건"
+        # 이미 출하까지 끝난 예시 한 건: 여덟 단계가 모두 끝났고 수주번호로 이어진다(PRC-01, SHP-01)
+        example = demo_files.EXAMPLE
+        case = client.get("/flow/case", params={"order": example.order_no}).json()
+        assert case["title"] == example.site and case["next"] is None
+        assert [s["state"] for s in case["steps"]] == ["done"] * 8
+        trace = client.get(
+            "/shp/lot-trace", params={"q": case["orders"][0]["product_lot_no"]}
+        ).json()
+        assert trace["order"]["estimate_id"] and trace["order"]["drawing_no"] == example.drawing_no
+        assert [m["lot_no"] for m in trace["materials"]]
+        # 시연 세 벌이 쓸 코일이 오늘 들어올 것에 있고, 적재 위치가 등록돼 있다(INB-01)
+        plans = client.get("/inb/inbound-plans").json()["items"]
+        assert {d.coil_lot for d in demo_files.SETS} <= {p["plan_no"] for p in plans}
+        assert client.get("/field/setup").json()["locations"]
         # 현황 그래프(DSH-02, DSH-04, KPI-02): 출하 중량, 불량 유형, 목표값이 비어 있지 않다
         shipping = client.get("/dsh/shipping-charts").json()
         assert shipping["shipped_count"] == shipping["weighed_count"] > 0

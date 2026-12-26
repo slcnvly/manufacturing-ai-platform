@@ -497,6 +497,7 @@ def to_work(request: WorkRequest) -> Sequence[Any]:
         request.due_date,
         request.planned_ship_date,
         estimate_id=estimate.id,
+        sales_order_no=request.sales_order_no,
     )
     return orders
 

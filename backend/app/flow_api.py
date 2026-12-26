@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -26,7 +26,7 @@ from app.db import get_db
 from app.estimate import EstimateKit, WorkError, WorkRequest, kit_for
 from app.estimate_api import FirstStepOut, first_step_out
 from app.models import Customer, Estimate, ProductionOrder, Shipment
-from app.numbering import next_day_number
+from app.numbering import number_work_order
 from app.permissions import has_permission, require_permission
 from app.trace import local_date
 
@@ -39,7 +39,6 @@ ALREADY_MADE = "이 견적의 작업지시가 이미 있습니다."
 NEED_CUSTOMER = "받는 곳이 거래처 기준정보에 없습니다. 견적서의 받는 곳을 거래처로 골라 주세요."
 FUTURE = "수주 확정 시각이 지금보다 뒤입니다."
 NUMBER_FAILED = "작업지시번호를 만들지 못했습니다. 다시 시도해 주세요."
-NUMBER_TRIES = 5
 TODO_LIMIT = 100
 
 PrcWrite = Annotated[CurrentUser, Depends(require_permission("PRC", "write"))]
@@ -279,6 +278,8 @@ class WorkIn(BaseModel):
     order_confirmed_at: AwareDatetime
     due_date: date | None = None
     planned_ship_date: date | None = None
+    # 이 건의 수주번호(엑셀로 올린 수주). 현장 단위 회사만 쓴다. 없으면 현장 번호가 수주번호 자리다
+    sales_order_no: str | None = Field(default=None, max_length=50)
 
 
 def _one_order(request: WorkRequest) -> list[Any]:
@@ -316,17 +317,9 @@ def _one_order(request: WorkRequest) -> list[Any]:
     except IntegrityError:
         raise WorkError(ALREADY_MADE) from None
     day: date = db.scalar(select(local_date(request.order_confirmed_at)))  # type: ignore[assignment]
-    for attempt in range(NUMBER_TRIES):
-        order.work_order_no = next_day_number(
-            db, ProductionOrder.work_order_no, settings.work_order_prefix, day, attempt
-        )
-        try:
-            with db.begin_nested():
-                db.flush()
-        except IntegrityError:
-            continue
-        return [order]
-    raise WorkError(NUMBER_FAILED)
+    if not number_work_order(db, order, settings.work_order_prefix, day):
+        raise WorkError(NUMBER_FAILED)
+    return [order]
 
 
 @router.post("/estimates/{estimate_id}/work-orders", status_code=status.HTTP_201_CREATED)
@@ -354,6 +347,7 @@ def make_work_orders(
         order_confirmed_at=body.order_confirmed_at,
         due_date=body.due_date,
         planned_ship_date=body.planned_ship_date,
+        sales_order_no=body.sales_order_no or None,
     )
     try:
         orders = (kit.to_work or _one_order)(work)

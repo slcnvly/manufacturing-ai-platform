@@ -1,6 +1,7 @@
 // 마감·적재: 수량을 확인하고 마감한다. 묶음·포장을 마감하면 양품 수량으로 제품 LOT이 생긴다(PRC-01, SHP-01).
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
+import { pickCase, useCase, useGo } from '../../../components/currentCase'
 import { ChecksDialog, CloseDialog, QuantityDialog } from '../../../field/dialogs'
 import { numberText } from '../../../field/format'
 import { BigButton, Card, FieldScreen } from '../../../field/ui'
@@ -17,6 +18,17 @@ export function FinishPage({ job, setup }: JobPageProps) {
   const converted = goodLength(job)
   const makesLot = job.card.process_code === setup.lot_process
   const back = `/pop?process=${job.card.process_code}`
+  // 마감한 뒤 이 주문에서 이어서 할 일(서버가 정한다). 없거나 권한이 없으면 오늘 작업으로 간다
+  const goTo = useGo()
+  const go = (link: string) => {
+    if (orderCase) pickCase(orderCase.site_id)
+    goTo(link)
+  }
+  const orderNo = job.card.work_order_no
+  const orderCase = useCase(closed && orderNo ? { order: orderNo } : null).data
+  const next = orderCase?.next
+  // 절단을 따로 적지 않고 묶음·포장부터 하는 길(있을 때만)
+  const other = orderCase?.also.find((link) => link.can_act)
   const cards = [
     { title: '총생산', value: job.total_qty, note: `${job.card.process_name} 공정 기준` },
     { title: '양품 판정', value: job.good_qty, note: '작업자가 확인한 수량' },
@@ -35,8 +47,16 @@ export function FinishPage({ job, setup }: JobPageProps) {
         </>
       }
       notice={!closed && left.length > 0 && `마감 전에 할 일 ${left.length}건: ${left.map((r) => r.label).join(', ')}`}
-      footerColumns="1fr 1fr 2.2fr"
+      footerColumns={closed && next?.can_act ? (other ? '1fr 1fr' : '1fr') : '1fr 1fr 2.2fr'}
       footer={
+        closed && next?.can_act ? (
+          <>
+            {other && <BigButton onClick={() => go(other.link)}>{other.label}</BigButton>}
+            <BigButton kind="main" onClick={() => go(next.link)}>
+              다음: {next.label} →
+            </BigButton>
+          </>
+        ) : (
         <>
           <BigButton disabled={!setup.can_write || closed} onClick={() => setOpen('quantity')}>
             수량 수정
@@ -54,6 +74,7 @@ export function FinishPage({ job, setup }: JobPageProps) {
             </BigButton>
           )}
         </>
+        )
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -70,12 +91,18 @@ export function FinishPage({ job, setup }: JobPageProps) {
             {converted ? (
               <>
                 <div className="pop-big">
-                  {numberText(job.good_qty)} × {lengthText(job)} = {converted.meters} m
+                  {job.line ? `${numberText(job.good_qty)} × ${lengthText(job)}` : lengthText(job)} = {converted.meters} m
                 </div>
                 <div className="pop-muted">{converted.kilograms ? `단위중량 ${numberText(job.spec?.unit_weight_kg_per_m, 'kg/m')} → ${converted.kilograms} kg` : '등록된 단위중량이 없어 kg은 내지 않습니다'}</div>
               </>
             ) : (
-              <div className="pop-muted">{job.line ? '양품 수량을 넣으면 환산합니다' : '작업지시에 길이가 없어 환산하지 않습니다'}</div>
+              <div className="pop-muted">
+                {job.line || (job.order_lines.length > 0 && job.good_qty === null)
+                  ? '양품 수량을 넣으면 환산합니다'
+                  : job.order_lines.length > 0
+                    ? '양품이 지시 수량과 달라 길이 합계를 내지 않습니다'
+                    : '작업지시에 길이가 없어 환산하지 않습니다'}
+</div>
             )}
           </Card>
           <Card title="적재 · 출하" testId="stacking">

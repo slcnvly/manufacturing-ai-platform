@@ -6,10 +6,10 @@ from simulator.estimate_history import main_with
 
 # (묶음, 칸) → 없음 칸에 넣을 가상 값
 VALUES: dict[tuple[str, str], Decimal] = {
-    ("members", "unit_price"): Decimal("1500"),
+    ("members", "unit_price"): Decimal("1440"),
     ("bolts", "quantity"): Decimal("200"),
     ("bolts", "unit_price"): Decimal("300"),
-    ("transport", "price"): Decimal("400000"),
+    ("transport", "price"): Decimal("420000"),
 }
 
 

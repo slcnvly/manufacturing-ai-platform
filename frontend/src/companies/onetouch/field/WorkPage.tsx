@@ -45,7 +45,7 @@ export function WorkPage({ job, setup }: JobPageProps) {
       void navigate(`/pop/jobs/${job.id}/finish`)
     })
   const limits = measured ? limitText({ ...measured, criterion: measured.criterion }) : ''
-  const todo = [job.total_qty === null ? '생산 · 불량 수량 입력' : '', measured || !job.line ? '' : '초품 길이 측정'].filter(Boolean)
+  const todo = [job.total_qty === null ? '생산 · 불량 수량 입력' : '', measured || (!job.line && job.order_lines.length === 0) ? '' : '초품 길이 측정'].filter(Boolean)
   return (
     <FieldScreen
       name={job.card.process_name}
