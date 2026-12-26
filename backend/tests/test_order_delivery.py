@@ -49,7 +49,9 @@ def number(day: date, seq: int) -> str:
     return f"{day:%Y%m%d}-{seq:04d}"
 
 
-def book(data: list[list[Any]], header: list[str] | None = None, sheet: str = "시험 납기표") -> bytes:
+def book(
+    data: list[list[Any]], header: list[str] | None = None, sheet: str = "시험 납기표"
+) -> bytes:
     workbook = Workbook()
     page = workbook.create_sheet(sheet, 0)
     page.append(["2026년 납기와 출하"])
@@ -65,12 +67,16 @@ def book(data: list[list[Any]], header: list[str] | None = None, sheet: str = "�
 
 def good(today: date) -> list[list[Any]]:
     ordered = today - timedelta(days=20)
+
+    def ago(days: int) -> date:
+        return today - timedelta(days=days)
+
     return [
-        [number(ordered, 1), "가나상사", "첫째 현장", today - timedelta(days=5), today - timedelta(days=5), 0, 1000],
-        [number(ordered, 2), "가나상사", "둘째 현장", today - timedelta(days=9), today - timedelta(days=2), 7, 250.5],
+        [number(ordered, 1), "가나상사", "첫째 현장", ago(5), ago(5), 0, 1000],
+        [number(ordered, 2), "가나상사", "둘째 현장", ago(9), ago(2), 7, 250.5],
         # 수주일이 납기와 출하일보다 늦다: 고치지 않고 알리기만 한다
-        [number(today, 3), "다라산업", "셋째 현장", today - timedelta(days=4), today - timedelta(days=3), 1, 49.5],
-    ]  # fmt: skip
+        [number(today, 3), "다라산업", "셋째 현장", ago(4), ago(3), 1, 49.5],
+    ]
 
 
 def test_hub01_delivery_form_preview_and_confirm_fill_all_screens(
@@ -126,9 +132,7 @@ def test_hub01_delivery_form_due_before_order_is_excluded_even_if_shipped_later(
     batch = upload_ok(admin, book([line]))
     assert confirm(admin, batch["id"]).status_code == 200
     lead = next(
-        k
-        for k in admin.get("/kpi/lead-times").json()["lead_times"]
-        if k["code"] == "order_to_ship"
+        k for k in admin.get("/kpi/lead-times").json()["lead_times"] if k["code"] == "order_to_ship"
     )
     assert (lead["count"], lead["excluded_invalid"], lead["average_hours"]) == (0, 1, None)
 
@@ -137,7 +141,7 @@ def test_hub01_delivery_form_row_errors_block_confirm(
     admin: TestClient, test_engine: Engine, today: date
 ) -> None:
     make_order(test_engine, number(today, 9))
-    lines = [
+    lines: list[list[Any]] = [
         ["2026-1", "가나상사", "현장", today, today, 0, 10],
         [number(today, 2), None, "현장", today, today, 0, 10],
         [number(today, 3), "가나상사", "현장", "언젠가", today, 0, 10],

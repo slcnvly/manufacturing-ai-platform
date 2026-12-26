@@ -46,7 +46,8 @@ function AskError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
     return <Alert type="info" showIcon title="기다리기를 멈췄습니다. 질문은 그대로 남아 있습니다." />
   }
   const slow = error instanceof StoppedWaiting
-  const offline = !slow && !(error instanceof ApiError)
+  // 연결이 끊겼거나, 앞단이 서버의 답을 받지 못했다(502·504)
+  const offline = !slow && (!(error instanceof ApiError) || error.status === 502 || error.status === 504)
   return (
     <Alert
       type="error"
