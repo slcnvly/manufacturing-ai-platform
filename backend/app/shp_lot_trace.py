@@ -25,6 +25,7 @@ from app.db import get_db
 from app.models import (
     Claim,
     Customer,
+    Estimate,
     Inspection,
     MaterialLot,
     MaterialUsage,
@@ -78,6 +79,11 @@ class TraceOrder(BaseModel):
     # 견적 금액은 금액 열람 권한이 있는 역할에게만(아니면 null이고 quote_amount_visible = false)
     quote_total_amount: Decimal | None
     quote_amount_visible: bool
+    # 견적 작성 화면에서 만든 견적(작업지시를 만들 때 이어진 것). 금액은 위와 같은 권한을 따른다
+    estimate_id: int | None = None
+    estimate_total_amount: Decimal | None = None
+    # 현장 단위 회사: 도면이 이 현장에 있다
+    site_id: int | None = None
 
 
 class TraceShipment(BaseModel):
@@ -203,6 +209,7 @@ def build_lot_trace(
         return None
     linked = linked_documents(db, found[1])
     matched_by, order, shipment = found
+    estimate = db.get(Estimate, order.estimate_id) if order.estimate_id is not None else None
     profile = profile_for(settings)
     process_names = {p.code: p.name for p in profile.standard_processes}
     position = {p.code: i for i, p in enumerate(profile.standard_processes)}
@@ -285,6 +292,11 @@ def build_lot_trace(
             quote_cost_status=linked.quote_cost_status,
             quote_total_amount=linked.quote_total_amount if amount_visible else None,
             quote_amount_visible=amount_visible,
+            estimate_id=estimate.id if estimate is not None else None,
+            estimate_total_amount=(
+                estimate.total_amount if estimate is not None and amount_visible else None
+            ),
+            site_id=order.site_id,
         ),
         shipment=(
             None

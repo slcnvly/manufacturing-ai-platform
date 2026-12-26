@@ -7,6 +7,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { SalesOrderPage, SalesOrderRow } from '../api/types'
+import { dueDatesHidden } from '../auth/companyWords'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
@@ -82,7 +83,7 @@ export function SalesOrdersPage() {
     ...(orders.data?.prices_visible
       ? [{ title: '단가', dataIndex: 'unit_price', align: 'right' as const, render: (v: string | null) => v ?? '-' }]
       : []),
-    { title: '납기일', dataIndex: 'due_date', render: (v: string | null) => v ?? '-' },
+    { title: '납기일', dataIndex: 'due_date', hidden: dueDatesHidden(), render: (v: string | null) => v ?? '-' },
     { title: '출하일', dataIndex: 'shipped_on', render: (v: string | null) => v ?? '-' },
     { title: '도면번호', dataIndex: 'drawing_no', render: (v: string | null) => v ?? '-' },
     { title: '견적번호', dataIndex: 'quote_no', render: (v: string | null) => v ?? '-' },

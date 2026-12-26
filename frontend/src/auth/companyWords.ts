@@ -14,9 +14,13 @@ interface CompanyWords {
   manyLots: boolean
   shipmentColumns: [string, string][]
   shipmentLineColumns: [string, string][]
+  dueDatesVisible: boolean
+  productLabel: string
 }
 
 const EMPTY: CompanyWords = {
+  dueDatesVisible: true,
+  productLabel: '제품',
   shipmentColumns: [],
   shipmentLineColumns: [],
   terms: {},
@@ -43,7 +47,19 @@ export function setCompanyWords(me: Me | null): void {
           manyLots: me.many_lots,
           shipmentColumns: me.shipment_columns,
           shipmentLineColumns: me.shipment_line_columns,
+          dueDatesVisible: me.due_dates_visible,
+          productLabel: me.product_label,
         }
+}
+
+// 납기 비율을 숨긴 환경에서는 건마다의 납기와 늦은 날수도 보이지 않는다(출하일과 견주면 비율이 된다)
+export function dueDatesHidden(): boolean {
+  return !current.dueDatesVisible
+}
+
+// 건의 이름(product_name) 칸의 머리글. 보통 "제품", 그 칸에 현장 이름이 든 환경은 "현장"
+export function productLabel(): string {
+  return current.productLabel
 }
 
 // 회사별 말 하나. 회사 프로필에 없으면 서버가 "… 계획서 기준 미정"을 준다.

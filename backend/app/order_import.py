@@ -20,7 +20,7 @@ from sqlalchemy import func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.company import DeliveryForm
-from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder
+from app.models import Customer, Item, OrderImportBatch, OrderImportRow, SalesOrder, Site
 
 # 수주 확정을 직렬화하는 advisory lock 번호(이 용도 전용 고정값. 7_310_001은 관리자 보호용).
 ORDER_CONFIRM_LOCK_KEY = 7_310_002
@@ -251,6 +251,7 @@ def confirm_batch(
                 for r in rows
             ],
         )
+        _link_sites(db, batch)
     db.execute(
         update(OrderImportBatch)
         .where(OrderImportBatch.id == batch.id)
@@ -258,6 +259,37 @@ def confirm_batch(
         .execution_options(synchronize_session="fetch")
     )
     return ConfirmResult(confirmed=True, saved_rows=len(rows), new_error_rows=0)
+
+
+def _link_sites(db: Session, batch: OrderImportBatch) -> None:
+    """비고 칸이 같은 거래처의 현장 이름과 똑같으면 그 현장의 수주로 표시한다.
+
+    [가정] 양식에 현장 칸이 따로 없어 비고를 본다. 이름이 같은 현장이 여럿이면 잇지 않는다
+    (작업지시를 만들 때 사람이 고른다).
+    """
+    pairs = {
+        (order.customer_id, order.remarks)
+        for order in db.scalars(select(SalesOrder).where(SalesOrder.batch_id == batch.id))
+        if order.remarks
+    }
+    for customer_id, name in pairs:
+        sites = db.scalars(
+            select(Site.id).where(
+                Site.customer_id == customer_id,
+                Site.name == name,
+                Site.data_source == batch.data_source,
+            )
+        ).all()
+        if len(sites) == 1:
+            db.execute(
+                update(SalesOrder)
+                .where(
+                    SalesOrder.batch_id == batch.id,
+                    SalesOrder.customer_id == customer_id,
+                    SalesOrder.remarks == name,
+                )
+                .values(site_id=sites[0])
+            )
 
 
 def _decimal_or_none(value: str | None) -> Decimal | None:

@@ -152,6 +152,8 @@ export interface JobDetail {
   // 이 제품이 거치는 공정(순서대로). 이름은 setup.processes에서 찾는다
   process_codes: string[]
   line: FieldLine | null
+  // 전체 줄을 한 번에 하는 작업이면 그 작업지시의 줄(줄을 골라 연 작업이면 빈 목록)
+  order_lines: FieldLine[]
   target_quantity: string | null
   drawing: {
     cad_file_id: number | null

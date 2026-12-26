@@ -2,11 +2,13 @@
 
 from collections import Counter
 from collections.abc import Callable
+from decimal import Decimal
 
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app.company import load_profile
+from tests.helpers import execute
 from tests.order_helpers import admin_client, override_settings, role_client
 from tests.test_eto_simulator import scenario_company
 from tests.trace_helpers import make_order, seed_generated
@@ -50,6 +52,38 @@ def test_shp02_product_lot_traces_back_to_material_lots(
     assert [c["claim_no"] for c in body["claims"]] == [source.claim_no]
     assert body["claims"][0]["claim_type_name"] == profile.claim_types[source.claim_type or ""]
     assert "unit_price" not in response.text and "price" not in response.text
+
+
+def test_shp02_links_the_estimate_and_hides_its_amount(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """SHP-02·QTE-03: 견적 작성 화면의 견적이 이어지고, 금액은 권한이 있는 역할에만 간다."""
+    client = admin_client(make_client, test_engine)
+    order_id = make_order(test_engine, "VSO-T-0001")
+    before = client.get("/shp/lot-trace", params={"q": "VSO-T-0001"}).json()["order"]
+    assert (before["estimate_id"], before["estimate_total_amount"], before["site_id"]) == (
+        None,
+        None,
+        None,
+    )
+    execute(
+        test_engine,
+        "INSERT INTO estimates (estimate_no, source_type, title, customer_name, quote_date,"
+        " total_amount, data_source, created_by)"
+        " SELECT 'ES-T-1', 'manual', '시험', '가상 고객사 T1', current_date, 1984900,"
+        " 'synthetic', min(id) FROM users",
+    )
+    execute(
+        test_engine,
+        "UPDATE production_orders SET estimate_id = (SELECT max(id) FROM estimates) WHERE id = :id",
+        id=order_id,
+    )
+    seen = client.get("/shp/lot-trace", params={"q": "VSO-T-0001"}).json()["order"]
+    assert seen["estimate_id"] and Decimal(seen["estimate_total_amount"]) == 1984900
+    viewer = role_client(make_client, test_engine, "view1", "viewer")
+    hidden = viewer.get("/shp/lot-trace", params={"q": "VSO-T-0001"})
+    assert hidden.json()["order"]["estimate_total_amount"] is None
+    assert "1984900" not in hidden.text
 
 
 def test_shp02_order_without_shipment_and_unknown_key(

@@ -24,6 +24,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_equipment_status: '설비상태 조회',
   get_shipping_status: '출하현황 조회',
   list_estimates: '견적 목록 조회',
+  get_order_status: '주문 한 건의 상태 조회',
 }
 
 const TOOL_STATUS: Record<string, { text: string; color: string }> = {

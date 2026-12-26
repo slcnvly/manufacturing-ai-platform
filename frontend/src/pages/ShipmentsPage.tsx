@@ -9,7 +9,8 @@ import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
-import { manyLots, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { dueDatesHidden, manyLots, productLabel, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { useCurrentCase } from '../components/currentCase'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
 import { LateSplit } from '../components/LateSplit'
@@ -38,8 +39,9 @@ function dateTime(value: string | null): string {
 
 function OnTimeTag({ shipment }: { shipment: Shipment }) {
   if (shipment.shipped_at === null) return <Tag color="blue">출하 전</Tag>
-  // 납기일이 있는데 판단이 없으면 납기 지킨 비율을 숨기는 환경이다(ADM-04)
-  if (shipment.on_time === null) return <Tag>{shipment.due_date === null ? '납기일 없음' : '출하 완료'}</Tag>
+  // 납기 비율을 숨긴 환경에서는 서버가 납기와 판단을 보내지 않는다(ADM-04)
+  if (dueDatesHidden()) return <Tag color="green">출하 완료</Tag>
+  if (shipment.on_time === null) return <Tag>납기일 없음</Tag>
   return shipment.on_time ? <Tag color="green">납기 안</Tag> : <Tag color="red">납기 넘김</Tag>
 }
 
@@ -106,9 +108,14 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
     onError: (error, row) => setBlocked((before) => ({ ...before, [row.id]: errorMessage(error) })),
   })
-  const rows = (planned.data?.items ?? [])
-    .filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today)
-    // 오늘 예정이 맨 위, 지난 것은 가까운 날부터
+  // 진행 띠에서 고른 주문에 나갈 것이 남아 있으면 그 주문만 보인다(예정일이 없거나 뒤여도).
+  // 다른 주문의 "출하 완료"를 잘못 누르지 않게 한다. 띠를 닫으면 모두 보인다
+  const { data: orderCase } = useCurrentCase()
+  const ids = new Set(orderCase?.orders.map((order) => order.id))
+  const all = planned.data?.items ?? []
+  const mine = all.filter((row) => ids.has(row.production_order_id))
+  const rows = (mine.length > 0 ? mine : all.filter((row) => row.planned_ship_date !== null && row.planned_ship_date <= today))
+    // 오늘 예정이 먼저, 지난 것은 가까운 날부터
     .sort((a, b) => (b.planned_ship_date ?? '').localeCompare(a.planned_ship_date ?? ''))
   // 칸의 순서와 머리글은 회사 프로필이 정한다(회사가 쓰는 출하 서류의 순서와 말)
   const cells: Record<string, TableColumnType<Shipment>> = {
@@ -140,7 +147,7 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
   ]
   return (
-    <Card size="small" title={`오늘 나갈 것 ${rows.length}건`} aria-label="오늘 나갈 것">
+    <Card size="small" title={mine.length > 0 ? `이 주문에서 나갈 것 ${rows.length}건` : `오늘 나갈 것 ${rows.length}건`} aria-label="오늘 나갈 것">
       {rows.length === 0 ? (
         <Typography.Text type="secondary">오늘까지 나갈 출하 예정이 없습니다.</Typography.Text>
       ) : (
@@ -248,12 +255,12 @@ export function ShipmentsPage() {
           { title: '수량', align: 'right' as const, render: (_: unknown, r: Shipment) => r.quantity ?? '-' },
         ]
       : []),
-    { title: '제품', dataIndex: 'product_name' },
+    { title: productLabel(), dataIndex: 'product_name' },
     { title: '고객사', dataIndex: 'customer_name' },
-    { title: '납기', dataIndex: 'due_date', render: (_, r) => r.due_date ?? '없음', ...oneLine },
+    { title: '납기', dataIndex: 'due_date', hidden: dueDatesHidden(), render: (_, r) => r.due_date ?? '없음', ...oneLine },
     { title: '출하 예정일', dataIndex: 'planned_ship_date', render: (_, r) => r.planned_ship_date ?? '-', ...oneLine },
     { title: '출하 완료 시각', render: (_, r) => dateTime(r.shipped_at), ...oneLine },
-    { title: '납기 준수', render: (_, r) => <OnTimeTag shipment={r} />, ...oneLine },
+    { title: dueDatesHidden() ? '상태' : '납기 준수', render: (_, r) => <OnTimeTag shipment={r} />, ...oneLine },
     {
       title: '클레임',
       dataIndex: 'claim_count',
@@ -333,8 +340,8 @@ export function ShipmentsPage() {
       </Flex>
       {required.length > 0 && (
         <HelpNote>
-          [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 {word('production_order')}만 넣을 수 있습니다. 납기 준수는
-          출하 완료일이 납기일 이내인지로 봅니다.
+          [가정] 출하 완료는 {required.map((r) => r.name).join(', ')}에 합격한 {word('production_order')}만 넣을 수 있습니다.
+          {!dueDatesHidden() && ' 납기 준수는 출하 완료일이 납기일 이내인지로 봅니다.'}
         </HelpNote>
       )}
       {shipments.isError && <Alert type="error" showIcon title={errorMessage(shipments.error)} />}

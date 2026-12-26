@@ -7,17 +7,18 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import type { DeliveryRiskRow, DeliveryRisks } from '../api/types'
-import { finalStageLabel, manyWorkOrders, orderRowKey, word } from '../auth/companyWords'
+import { dueDatesHidden, finalStageLabel, manyWorkOrders, orderRowKey, productLabel, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
 import { PageTitle } from '../components/PageTitle'
 
-const COLUMNS: TableColumnsType<DeliveryRiskRow> = [
+const riskColumns = (): TableColumnsType<DeliveryRiskRow> => [
   { title: '수주번호', dataIndex: 'order_no' },
   { title: '고객사', dataIndex: 'customer_name' },
-  { title: '제품', dataIndex: 'product_name' },
-  { title: '납기', dataIndex: 'due_date' },
+  { title: productLabel(), dataIndex: 'product_name' },
+  { title: '납기', dataIndex: 'due_date', hidden: dueDatesHidden() },
   {
     title: '남은 날',
+    hidden: dueDatesHidden(),
     align: 'right',
     render: (_, r) => (r.days_to_due < 0 ? <Tag color="red">{`${-r.days_to_due}일 지남`}</Tag> : `${r.days_to_due}일`),
   },
@@ -73,8 +74,8 @@ export function DecisionSupportPage() {
             columns={
               // 수주 1건에 만드는 일이 여러 건인 회사만 작업지시번호 열을 보인다
               manyWorkOrders()
-                ? [COLUMNS[0], { title: '작업지시', render: (_, r) => r.work_order_no ?? '없음' }, ...COLUMNS.slice(1)]
-                : COLUMNS
+                ? [riskColumns()[0], { title: '작업지시', render: (_, r) => r.work_order_no ?? '없음' }, ...riskColumns().slice(1)]
+                : riskColumns()
             }
             pagination={{ pageSize: 20, showSizeChanger: false, showTotal: (total) => `총 ${total}건` }}
             scroll={{ x: 'max-content' }}
