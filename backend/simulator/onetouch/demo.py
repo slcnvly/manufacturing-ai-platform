@@ -4,15 +4,19 @@ simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값�
 - 해 볼 현장 4곳: 도면에서 읽은 부재 목록이 초안이다. 목록 확정 → 견적 → 작업지시를 직접 해 본다.
 - 지난 현장 3곳: 부재 목록과 견적까지 확정했다. 새 견적의 추천값은 여기서 나온다. 그 가운데 한 곳은
   작업지시까지 만들어 현장 화면에서 절단 길이와 지시 수량이 보인다.
+- 현황 그래프(DSH-02, DSH-04, KPI-01, KPI-02): 출하마다 줄 하나(규격·길이·수량), 불합격 검사의 불량 내용,
+  아무도 정하지 않은 KPI의 기준값·목표값. 모두 시연용 예시다.
 설비 상태 자료(REQ-IOT)는 건드리지 않는다.
 """
 
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, exists, select
+from sqlalchemy.orm import Session
 
 from app.config import Settings
+from app.models import Inspection, MemberSpec, ProductionOrder, Shipment, ShipmentLine
 from simulator import estimate_history
 from simulator.flow_api import Caller, FlowError, process_queued_jobs
 from simulator.onetouch import site_cad, site_flow
@@ -114,11 +118,85 @@ def _work_orders(api: Caller, now: datetime) -> int:
     return len(chain["work_orders"])
 
 
+# 불합격 검사에 적을 내용(검사 종류 → 앞에서부터 돌려 쓴다). 앞의 말이 불량 유형이 된다
+DEFECTS: dict[str, tuple[str, ...]] = {
+    "incoming": ("표면 녹: 코일 바깥쪽", "두께 벗어남: 코일 끝부분"),
+    "vision": (
+        "치수 벗어남: 길이",
+        "타공 위치 어긋남: 첫 구멍",
+        "치수 벗어남: 폭",
+        "표면 흠집: 옆면",
+        "치수 벗어남: 길이",
+        "타공 위치 어긋남: 끝 구멍",
+        "휨: 가운데",
+    ),
+    "weight": ("중량 미달", "중량 초과", "중량 미달"),
+}
+# 품목 코드 → 출하 줄의 규격. 각관만 각관 규격이고 나머지는 얇은 C형강 규격이다
+_TUBE_ITEM = "각관"
+# KPI 묶음·방향 → (기준값, 목표값). 시연용 예시이고 정해진 값이 아니다
+EXAMPLE_TARGETS = {
+    ("lead_time", "lower"): ("240", "168"),
+    ("delivery", "higher"): ("80", "95"),
+    ("quality", "lower"): ("8", "3"),
+    ("quality", "higher"): ("90", "97"),
+}
+
+
+def _chart_material(api: Caller, engine: Engine) -> None:
+    """현황 그래프가 쓰는 자료. 번호 순서로 골라 몇 번 넣어도 같다."""
+    with Session(engine) as db, db.begin():
+        specs = {
+            code: db.scalars(select(MemberSpec.id).where(MemberSpec.spec_code == code)).one()
+            for code in (site_flow.SPECS[1][0], site_flow.SPECS[2][0])
+        }
+        thin, tube = specs[site_flow.SPECS[1][0]], specs[site_flow.SPECS[2][0]]
+        found = db.execute(
+            select(Shipment, ProductionOrder.product_name)
+            .join(ProductionOrder, ProductionOrder.id == Shipment.production_order_id)
+            .where(
+                Shipment.quantity.is_not(None),
+                ~exists().where(ShipmentLine.shipment_id == Shipment.id),
+            )
+            .order_by(Shipment.shipment_no)
+        )
+        for index, (shipment, product) in enumerate(found.all()):
+            db.add(
+                ShipmentLine(
+                    shipment_id=shipment.id,
+                    line_no=1,
+                    name=product,
+                    spec_id=tube if _TUBE_ITEM in product else thin,
+                    length_mm=400 + 100 * (index * 7 % 9),
+                    quantity=shipment.quantity,
+                )
+            )
+        for kind, texts in DEFECTS.items():
+            fails = db.scalars(
+                select(Inspection)
+                .where(
+                    Inspection.inspection_type == kind,
+                    Inspection.result == "fail",
+                    Inspection.details.is_(None),
+                )
+                .order_by(Inspection.inspected_at, Inspection.id)
+            )
+            for index, inspection in enumerate(fails):
+                inspection.details = texts[index % len(texts)]
+    # 사람이 정한 값이 있는 KPI는 건드리지 않는다
+    for item in api.call("GET", "/kpi/targets")[1]["items"]:
+        values = EXAMPLE_TARGETS.get((item["group"], item["direction"]))
+        if values and item["baseline"] is None and item["target"] is None:
+            body = {"baseline": values[0], "target": values[1], "note": "시연용 예시"}
+            api.call("PUT", f"/kpi/targets/{item['code']}", body)
+
+
 def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list[str]:
     today = now.date()
     _, specs = api.call("GET", "/qte/member-specs")
     if not any(spec["spec_code"] == site_flow.QUOTE_SPEC for spec in specs["items"]):
         site_flow.seed_masters(api)
+    _chart_material(api, engine)
     past = today - timedelta(days=120)
     for name, customer_code, rows in PAST_SITES:
         _confirmed_site(api, name, customer_code, past, rows)

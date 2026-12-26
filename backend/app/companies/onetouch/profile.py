@@ -12,6 +12,7 @@ from app.companies.onetouch.ext_status import SIGNAL_LABELS
 from app.company import (
     CompanyProfile,
     DataQualityTarget,
+    DeliveryForm,
     EquipmentSpec,
     ExtStatusLine,
     FieldCheckItem,
@@ -190,6 +191,18 @@ DATA_QUALITY_TARGETS = (
     ),
 )
 
+# 받은 "납기·출하일" 엑셀의 머리글 그대로(2026-12-26 회신). 차이(일)는 엑셀이 계산한 칸이라 읽지 않는다
+DELIVERY_FORM = DeliveryForm(
+    sheet_name="납기·출하일",
+    order_no="수주번호",
+    customer="거래처",
+    site="현장",
+    due_date="처음 잡은 납기",
+    shipped_on="실제 출하일",
+    weight_kg="중량(kg)",
+    ignored=("차이(일)",),
+)
+
 _CLOSED_PREDICTION = (
     "원터치에서는 견적이 식으로 계산되어 금액 예측을 쓰지 않습니다. "
     "협의 단가 추천으로 재정의할 예정입니다."
@@ -278,6 +291,13 @@ PROFILE = CompanyProfile(
     # 개발 컴퓨터에서 켜려면 이 한 줄을 그 컴퓨터의 이름으로 바꾼다(그러면 시연 서버는 뜨지 않는다).
     ext_status_collector_place="demo-server",
     data_quality_targets=DATA_QUALITY_TARGETS,
+    # 단가·원가는 대표와 견적 담당만 본다(2026-12-26 회신 13번). 대표는 관리자 역할로 본다 [가정]
+    price_view_roles=frozenset({"admin", "estimator"}),
+    # 실제 자료에서 납기 지킨 비율과 납기 차이 분포는 숨기고 시작한다(사용자 지시 2026-12-26, ADM-04)
+    hide_real_delivery_rate=True,
+    # 실제 자료에서 Agent가 읽는 것은 납기와 출하뿐이다(사용자 지시 2026-12-26)
+    agent_real_tools=frozenset({"get_shipping_status", "get_lead_time_kpis", "list_delivery_risks"}),
+    delivery_form=DELIVERY_FORM,
     terms={
         # 16쪽 "작업지시 및 공정 진행 데이터(Job/LOT 기반)", 17쪽 "작업지시 확인"
         # ("건"을 붙인 것은 문장의 조사 때문이다 [가정])
