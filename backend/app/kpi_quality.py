@@ -8,18 +8,19 @@ KPI-03: KPI 목록의 기준값·목표값을 정하고 이력을 본다. 줄을
 권한: 조회는 KPI 읽기, 설정은 KPI 쓰기(관리자). 금액은 다루지 않는다.
 """
 
-from datetime import date, datetime
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
-from app.company import profile_for
+from app.company import CompanyProfile, profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.kpi_targets import (
@@ -31,9 +32,10 @@ from app.kpi_targets import (
     fail_rate_code,
     first_pass_rate_code,
 )
-from app.models import Claim, KpiTarget, User
+from app.models import Claim, Inspection, KpiTarget, Shipment, User
 from app.permissions import has_permission, require_permission
 from app.quality_stats import claim_stat, inspection_stats
+from app.trace import local_date
 
 router = APIRouter(prefix="/kpi", tags=["kpi"])
 
@@ -45,10 +47,17 @@ AppSettings = Annotated[Settings, Depends(get_settings)]
 Value = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 UNDECIDED = "미정"
+MAX_MONTHS = 12
 
 PERIOD_DETAIL = "기간의 시작일이 종료일보다 뒤입니다."
 UNKNOWN_KPI_DETAIL = "이 회사의 KPI 목록에 없는 코드입니다."
 PERCENT_DETAIL = "비율(%) KPI의 값은 100을 넘을 수 없습니다."
+
+
+class MonthlyRate(BaseModel):
+    month: str
+    value: Decimal
+    denominator: int
 
 
 class RateKpi(BaseModel):
@@ -63,6 +72,8 @@ class RateKpi(BaseModel):
     target: Decimal | None
     # lower = 낮을수록 좋다, higher = 높을수록 좋다
     direction: str
+    # 월별 값(업무 시간대). 그 달의 분모가 0이면 그 달은 없다
+    monthly: list[MonthlyRate] = []
 
 
 class InspectionKpi(BaseModel):
@@ -130,7 +141,12 @@ class HistoryRow(BaseModel):
 
 
 def _rate(
-    definition: KpiDefinition, value: Decimal | None, part: int, total: int, current: KpiValue
+    definition: KpiDefinition,
+    value: Decimal | None,
+    part: int,
+    total: int,
+    current: KpiValue,
+    monthly: list[MonthlyRate],
 ) -> RateKpi:
     return RateKpi(
         code=definition.code,
@@ -141,6 +157,7 @@ def _rate(
         baseline=current.baseline,
         target=current.target,
         direction=definition.direction,
+        monthly=monthly,
     )
 
 
@@ -159,6 +176,47 @@ def _target_out(definition: KpiDefinition, current: KpiValue) -> TargetOut:
     )
 
 
+def _monthly(
+    db: Session, profile: CompanyProfile, date_from: date | None, date_to: date | None
+) -> dict[str, list[MonthlyRate]]:
+    """KPI 코드 → 월별 값. 화면 전체 값과 같은 함수로 달마다 센다(최근 MAX_MONTHS달까지)."""
+    days = [
+        db.execute(select(func.min(column), func.max(column))).one()
+        for column in (
+            local_date(Inspection.inspected_at),
+            local_date(Shipment.shipped_at),
+            Claim.received_on,
+        )
+    ]
+    firsts = [row[0] for row in days if row[0] is not None]
+    lasts = [row[1] for row in days if row[1] is not None]
+    result: dict[str, list[MonthlyRate]] = defaultdict(list)
+    if not firsts:
+        return result
+    first, last = max([min(firsts), *([date_from] if date_from else [])]), max(lasts)
+    if date_to is not None:
+        last = min(last, date_to)
+    month = last.replace(day=1)
+    spans: list[tuple[date, date]] = []
+    while month >= first.replace(day=1) and len(spans) < MAX_MONTHS:
+        following = (month + timedelta(days=32)).replace(day=1)
+        spans.append((max(month, first), min(following - timedelta(days=1), last)))
+        month = (month - timedelta(days=1)).replace(day=1)
+    for start, end in reversed(spans):
+        found: list[tuple[str, Decimal | None, int]] = []
+        for stat in inspection_stats(db, profile, start, end):
+            found.append((fail_rate_code(stat.code), stat.fail_rate, stat.inspection_count))
+            found.append((first_pass_rate_code(stat.code), stat.first_pass_rate, stat.target_count))
+        claims = claim_stat(db, start, end)
+        found.append((CLAIM_RATE, claims.claim_rate, claims.shipped_count))
+        for code, value, denominator in found:
+            if value is not None:
+                result[code].append(
+                    MonthlyRate(month=f"{start:%Y-%m}", value=value, denominator=denominator)
+                )
+    return result
+
+
 @router.get("/quality")
 def get_quality_kpis(
     _: Reader,
@@ -173,6 +231,7 @@ def get_quality_kpis(
     profile = profile_for(settings)
     definitions = {d.code: d for d in catalog(profile)}
     targets = effective(db, profile)
+    monthly = _monthly(db, profile, date_from, date_to)
     inspections = []
     for stat in inspection_stats(db, profile, date_from, date_to):
         fail_code, pass_code = fail_rate_code(stat.code), first_pass_rate_code(stat.code)
@@ -189,6 +248,7 @@ def get_quality_kpis(
                     stat.fail_count,
                     stat.inspection_count,
                     targets[fail_code],
+                    monthly[fail_code],
                 ),
                 first_pass_rate=_rate(
                     definitions[pass_code],
@@ -196,6 +256,7 @@ def get_quality_kpis(
                     stat.first_pass_count,
                     stat.target_count,
                     targets[pass_code],
+                    monthly[pass_code],
                 ),
             )
         )
@@ -226,6 +287,7 @@ def get_quality_kpis(
             claims.claimed_shipment_count,
             claims.shipped_count,
             targets[CLAIM_RATE],
+            monthly[CLAIM_RATE],
         ),
         claim_count=claims.claim_count,
         defect_types_available=False,

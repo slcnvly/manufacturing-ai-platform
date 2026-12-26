@@ -36,6 +36,15 @@ def test_adm04_demo_has_sites_to_try_and_recommendations(
             results.append((made, demo_reset.report(test_engine, settings)))
         assert results[0] == results[1]
         assert results[0][1][1] == "납기 지난 수주: 2건"
+        # 현황 그래프(DSH-02, DSH-04, KPI-02): 출하 중량, 불량 유형, 목표값이 비어 있지 않다
+        shipping = client.get("/dsh/shipping-charts").json()
+        assert shipping["shipped_count"] == shipping["weighed_count"] > 0
+        assert 0 < shipping["on_time_count"] < shipping["judged_count"]
+        assert len([b for b in shipping["delays"] if b["count"]]) >= 4
+        quality = client.get("/dsh/quality-charts?days=90").json()
+        assert len(quality["defects"]) >= 3
+        assert "유형 안 적음" not in {d["name"] for d in quality["defects"]}
+        assert all(i["target"] is not None for i in quality["inspections"])
         params = {"source_type": "member_list"}
         sources = client.get("/qte/estimate-sources", params=params).json()["items"]
         blocked = [s for s in sources if s["first_step"]]

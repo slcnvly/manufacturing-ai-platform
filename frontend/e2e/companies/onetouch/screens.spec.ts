@@ -188,9 +188,75 @@ test.describe('관리자', () => {
     for (const name of Object.values(ctx.processNames)) {
       await expect(page.locator('tr.ant-table-row').filter({ hasText: name }).first()).toBeVisible()
     }
+    // 위쪽: 핵심 숫자 4개, 계산한 한 줄 요약, 그래프 3개. 상태를 누르면 목록이 걸러지고 다시 풀 수 있다
+    await expect(page.getByTestId('kpi-tiles').locator('.ant-card')).toHaveCount(4)
+    await expect(page.getByTestId('chart-summary')).toContainText(/만들고 있습니다/)
+    for (const title of ['공정별 진행량', '날짜별 생산량', '상태별 비율']) {
+      await expect(page.locator('.ant-card').filter({ hasText: title }).first()).toBeVisible()
+    }
+    const list = page.getByTestId('picked-list')
+    await page.getByRole('button', { name: /^진행 중 \d/ }).first().click()
+    await expect(list.getByTestId('picked')).toContainText('진행 중')
+    await expect(list.locator('tr.ant-table-row').first()).toContainText('진행 중')
+    await expect(list.locator('tr.ant-table-row').filter({ hasText: '시작 전' })).toHaveCount(0)
+    await list.getByRole('button', { name: '전체 보기' }).click()
+    await expect(list.getByTestId('picked')).toHaveCount(0)
+    // 화면에 맞는 질문이 Agent 입력 칸으로 넘어간다(자동으로 보내지 않는다)
+    await page.getByRole('button', { name: 'AI에게 물어보기' }).click()
+    await expect(page.getByRole('heading', { name: '통합 AI질의' })).toBeVisible()
+    await expect(page.locator('textarea').first()).toHaveValue(/생산 현황을 알려 줘/)
   })
 
-  test('04b 설비상태 모니터링 — 라인 상태 묶음: 상태 꼬리표, 가공 중인 값, 알람 이력 (DSH-03, REQ-IOT)', async ({ page }) => {
+  test('04a 품질·출하현황과 KPI 그래프 — 그래프를 누르면 목록이 걸러진다 (DSH-02, DSH-04, KPI-01, KPI-02)', async ({ page }) => {
+    await open(page, '/dsh-02', '품질현황 분석')
+    const list = page.getByTestId('picked-list')
+    await expect(page.getByTestId('chart-summary')).toContainText(/불량률 \d/)
+    await expect(page.locator('.ant-card').filter({ hasText: '주별 불량률 추이' }).first().locator('svg.recharts-surface').first()).toBeVisible()
+    await page.locator('.ant-card').filter({ hasText: '불량 유형(많은 순서와 누적 비율)' }).locator('.recharts-bar-rectangle').first().click()
+    await expect(list.getByTestId('picked')).toBeVisible()
+    await expect(list.locator('tr.ant-table-row').first()).toBeVisible()
+
+    await open(page, '/dsh-04', '출하현황 분석')
+    await expect(page.getByTestId('chart-summary')).toContainText(/출하했습니다/)
+    await expect(page.getByText('납기보다 며칠 빠르거나 늦었나')).toBeVisible()
+    await page.locator('.ant-card').filter({ hasText: /거래처별 출하/ }).locator('.recharts-bar-rectangle').first().click()
+    await expect(list.getByTestId('picked')).toBeVisible()
+    await expect(list.locator('tr.ant-table-row').first()).toBeVisible()
+    await expectNoSyntheticWords(page)
+
+    await open(page, '/kpi-01', '생산성 KPI 조회')
+    const kpi = page.getByTestId('kpi-compare').filter({ hasText: '수주출하 리드타임' })
+    for (const word of ['기준값', '현재값(평균)', '목표값']) await expect(kpi).toContainText(word)
+    await expect(kpi.getByTestId('kpi-gap')).toBeVisible()
+    await open(page, '/kpi-02', '품질 KPI 조회')
+    await expect(page.getByTestId('kpi-compare').first()).toBeVisible()
+  })
+
+  test('04c Agent가 늦거나 끊겨도 화면이 멈추지 않는다 (AGT-01)', async ({ page, watch }) => {
+    // 실제 AI는 부르지 않는다. 켜진 상태, 답이 오지 않는 질문, 서버가 답하지 못하는 질문을 흉내 낸다
+    watch.allow(504)
+    await page.route('**/api/agt/status', (route) =>
+      route.fulfill({ json: { enabled: true, reason: null, model: 'test', data_kind: 'synthetic', timeout_seconds: 60, examples: ['추천 질문입니다'] } }),
+    )
+    let mode: 'hang' | 'gateway' = 'hang'
+    await page.route('**/api/agt/questions', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      if (mode === 'gateway') return route.fulfill({ status: 504, contentType: 'text/html', body: '<html></html>' })
+    })
+    await open(page, '/agt-01', '통합 AI질의')
+    await page.getByRole('button', { name: '추천 질문입니다' }).click()
+    await page.getByRole('button', { name: '질문하기' }).click()
+    await expect(page.getByTestId('agent-waiting')).toBeVisible()
+    await page.getByRole('button', { name: '그만 기다리기' }).click()
+    await expect(page.getByText('기다리기를 멈췄습니다')).toBeVisible()
+    await expect(page.locator('textarea').first()).toHaveValue('추천 질문입니다')
+    mode = 'gateway'
+    await page.getByRole('button', { name: '질문하기' }).click()
+    await expect(page.getByTestId('agent-error')).toContainText('다시 물어 주세요')
+    await expect(page.getByRole('button', { name: '질문하기' })).toBeEnabled()
+  })
+
+  test('04b설비상태 모니터링 — 라인 상태 묶음: 상태 꼬리표, 가공 중인 값, 알람 이력 (DSH-03, REQ-IOT)', async ({ page }) => {
     // 자료: scripts/dev.sh e2e가 먼저 돌리는 현장 흐름(simulator.site_flow)이 라인 상태 흉내 자료도 넣는다
     // (지어낸 비트표 + 최근 60분의 스냅샷). 수집기는 돌지 않으므로 넣은 뒤 30초가 지나면 "통신 끊김"이 된다.
     await open(page, '/dsh-03', '설비상태 모니터링')
@@ -210,7 +276,14 @@ test.describe('관리자', () => {
       await expect(card).toContainText(/작업지시서 번호\s*VWO-\d+/)
       await expect(card).toContainText(/코일 코드\s*VCOIL-\d+/)
     }
-    // 값을 받은 적이 없는 라인(수집 시각이 비어 있고 비트표에도 없다): 상태만 보이고 값은 "-"다
+    // 위쪽 그래프: 신호가 온 라인마다 띠가 하나, 띠를 누르면 그 라인의 기록만 남는다
+    const strips = page.getByTestId('state-strips')
+    await expect(strips).toBeVisible()
+    await strips.getByRole('button').first().click()
+    await expect(page.getByTestId('picked-list').getByTestId('picked')).toBeVisible()
+    // 값을 받은 적이 없는 라인(수집 시각이 비어 있고 비트표에도 없다)은 접혀 있다. 펼치면 상태만 보이고 값은 "-"다
+    await expect(page.getByTestId('ext-line-조관2호')).toHaveCount(0)
+    await page.getByTestId('ext-lines-never').getByText(/아직 신호가 없는 라인 1대/).click()
     const empty = page.getByTestId('ext-line-조관2호')
     await expect(empty.locator('.ant-tag').first()).toHaveText('통신 끊김')
     await expect(empty).toContainText(/가공 중인 파일\s*-/)

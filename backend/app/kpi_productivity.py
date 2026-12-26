@@ -12,11 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app import business_settings
 from app.auth_deps import CurrentUser
 from app.company import profile_for
 from app.config import DataKind, Settings, get_settings
 from app.db import get_db
 from app.kpi_lead_time import DeliveryResult, LeadTimeResult, lead_times
+from app.kpi_targets import ON_TIME_RATE, KpiValue, effective
 from app.permissions import require_permission
 
 router = APIRouter(prefix="/kpi", tags=["kpi"])
@@ -49,12 +51,23 @@ class LeadTimeOut(BaseModel):
     monthly: list[MonthlyOut]
 
 
+class MonthlyDeliveryOut(BaseModel):
+    month: str
+    judged_count: int
+    on_time_rate: Decimal
+
+
 class DeliveryOut(BaseModel):
+    # 거짓이면 납기를 지킨 비율을 숨기는 환경이다(ADM-04). 건수·비율은 null, 월별은 빈 목록
+    visible: bool
     shipped_count: int
-    on_time_count: int
-    late_count: int
+    on_time_count: int | None
+    late_count: int | None
     no_due_date_count: int
     on_time_rate: Decimal | None
+    baseline: Decimal | None
+    target: Decimal | None
+    monthly: list[MonthlyDeliveryOut]
 
 
 class LeadTimesOut(BaseModel):
@@ -83,13 +96,24 @@ def lead_time_out(result: LeadTimeResult) -> LeadTimeOut:
     )
 
 
-def delivery_out(result: DeliveryResult) -> DeliveryOut:
+def delivery_out(result: DeliveryResult, goal: KpiValue, visible: bool) -> DeliveryOut:
     return DeliveryOut(
+        visible=visible,
         shipped_count=result.shipped_count,
-        on_time_count=result.on_time_count,
-        late_count=result.late_count,
+        on_time_count=result.on_time_count if visible else None,
+        late_count=result.late_count if visible else None,
         no_due_date_count=result.no_due_date_count,
-        on_time_rate=result.on_time_rate,
+        on_time_rate=result.on_time_rate if visible else None,
+        baseline=goal.baseline if visible else None,
+        target=goal.target if visible else None,
+        monthly=[
+            MonthlyDeliveryOut(
+                month=m.month, judged_count=m.judged_count, on_time_rate=m.on_time_rate
+            )
+            for m in result.monthly
+        ]
+        if visible
+        else [],
     )
 
 
@@ -104,11 +128,16 @@ def get_lead_times(
     """리드타임 KPI와 납기 준수율. 기간은 끝 시각(없으면 출하 완료 시각)의 날짜로 거른다."""
     if date_from and date_to and date_from > date_to:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, PERIOD_DETAIL)
-    results, delivery = lead_times(db, profile_for(settings), date_from, date_to)
+    profile = profile_for(settings)
+    results, delivery = lead_times(db, profile, date_from, date_to)
     return LeadTimesOut(
         data_kind=settings.data_kind,
         date_from=date_from,
         date_to=date_to,
         lead_times=[lead_time_out(r) for r in results],
-        delivery=delivery_out(delivery),
+        delivery=delivery_out(
+            delivery,
+            effective(db, profile)[ON_TIME_RATE],
+            business_settings.delivery_rate_visible(db, settings),
+        ),
     )

@@ -40,8 +40,9 @@ LIST_LIMIT = 15
 class MonthlyShipments(BaseModel):
     month: str
     shipped_count: int
-    on_time_count: int
-    late_count: int
+    # 납기 비율을 숨기는 환경이면 null
+    on_time_count: int | None
+    late_count: int | None
 
 
 class PendingOrder(BaseModel):
@@ -63,8 +64,10 @@ class ShippingStatus(BaseModel):
     today: date
     soon_days: int
     shipped_count: int
-    on_time_count: int
-    late_count: int
+    # 거짓이면 납기를 지킨 비율을 숨기는 환경이다(아래 세 값과 월별 값이 null)
+    delivery_rate_visible: bool
+    on_time_count: int | None
+    late_count: int | None
     no_due_date_shipped_count: int
     on_time_rate: Decimal | None
     # 출하 예정만 등록된 출하 수
@@ -94,6 +97,7 @@ def shipping_status(
         if soon_days is None
         else soon_days
     )
+    visible = business_settings.delivery_rate_visible(db, settings)
     today: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
     shipped_rows = db.execute(
         select(local_date(Shipment.shipped_at), ProductionOrder.due_date)
@@ -170,17 +174,23 @@ def shipping_status(
         today=today,
         soon_days=soon,
         shipped_count=len(shipped_rows),
-        on_time_count=on_time,
-        late_count=late,
+        delivery_rate_visible=visible,
+        on_time_count=on_time if visible else None,
+        late_count=late if visible else None,
         no_due_date_shipped_count=no_due,
-        on_time_rate=percent(on_time, on_time + late),
+        on_time_rate=percent(on_time, on_time + late) if visible else None,
         planned_count=planned_count,
         unshipped_order_count=len(unshipped),
         overdue_count=overdue,
         due_soon_count=due_soon,
         no_due_date_unshipped_count=unshipped_no_due,
         monthly=[
-            MonthlyShipments(month=m, shipped_count=v[0], on_time_count=v[1], late_count=v[2])
+            MonthlyShipments(
+                month=m,
+                shipped_count=v[0],
+                on_time_count=v[1] if visible else None,
+                late_count=v[2] if visible else None,
+            )
             for m, v in sorted(months.items())
         ],
         pending=pending[:limit],

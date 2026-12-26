@@ -1,12 +1,12 @@
 // HUB-02 데이터조회(V0.5): 확정된 수주 조회. 필터(수주일자 기간·거래처·품목·업로드 배치), 서버 페이지네이션.
 // 수량·단가는 서버가 준 Decimal 문자열을 그대로 표시한다(부동소수점 변환 없음).
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Alert, Collapse, DatePicker, Flex, Input, InputNumber, Table } from 'antd'
+import { Alert, Collapse, DatePicker, Flex, Input, InputNumber, Table, Tag } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
-import type { Page, SalesOrderRow } from '../api/types'
+import type { SalesOrderPage, SalesOrderRow } from '../api/types'
 import { ListSummary } from '../components/ListSummary'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
@@ -52,12 +52,22 @@ export function SalesOrdersPage() {
   }
   const orders = useQuery({
     queryKey: ['hub', 'sales-orders', query],
-    queryFn: () => apiFetch<Page<SalesOrderRow>>('/hub/sales-orders', { query }),
+    queryFn: () => apiFetch<SalesOrderPage>('/hub/sales-orders', { query }),
     placeholderData: keepPreviousData,
   })
 
   const columns: TableColumnsType<SalesOrderRow> = [
-    { title: '수주번호', dataIndex: 'order_no', fixed: 'left' },
+    {
+      title: '수주번호',
+      dataIndex: 'order_no',
+      fixed: 'left',
+      render: (value: string, r) => (
+        <Flex gap={6}>
+          {value}
+          {r.date_check_needed && <Tag color="orange">날짜 확인 필요</Tag>}
+        </Flex>
+      ),
+    },
     { title: '행', dataIndex: 'line_no', width: 50 },
     { title: '수주일자', dataIndex: 'order_date' },
     {
@@ -68,10 +78,15 @@ export function SalesOrdersPage() {
     { title: '품목', key: 'item', render: (_, r) => `${r.item_name} (${r.item_code})` },
     { title: '수량', dataIndex: 'quantity', align: 'right' },
     { title: '단위', dataIndex: 'unit' },
-    { title: '단가', dataIndex: 'unit_price', align: 'right', render: (v: string | null) => v ?? '-' },
+    // 금액을 볼 수 없는 역할에는 단가 열이 없다(서버도 값을 보내지 않는다)
+    ...(orders.data?.prices_visible
+      ? [{ title: '단가', dataIndex: 'unit_price', align: 'right' as const, render: (v: string | null) => v ?? '-' }]
+      : []),
     { title: '납기일', dataIndex: 'due_date', render: (v: string | null) => v ?? '-' },
+    { title: '출하일', dataIndex: 'shipped_on', render: (v: string | null) => v ?? '-' },
     { title: '도면번호', dataIndex: 'drawing_no', render: (v: string | null) => v ?? '-' },
     { title: '견적번호', dataIndex: 'quote_no', render: (v: string | null) => v ?? '-' },
+    { title: '비고', dataIndex: 'remarks', render: (v: string | null) => v ?? '-' },
     { title: '배치', dataIndex: 'batch_id', render: (v: number) => `#${v}` },
   ]
 

@@ -102,6 +102,11 @@ CODE_KEYS = frozenset(
         "doc_type_name",
         "title",
         "section",
+        # 현황·견적 목록 도구의 번호와 이름(agent_tools_status.py)
+        "estimate_no",
+        "target_no",
+        "defect_type",
+        "date_check_needed_orders",
     }
 )
 # 절 제목은 "문서 제목 › 1. 절 제목"처럼 이어 붙인 글자라, 답변이 한 토막만 옮겨도 대조에서 빼도록
