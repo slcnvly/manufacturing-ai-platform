@@ -7,7 +7,8 @@
 - 01: 거래처 도면(DXF, 부재표 6줄: C형강 3줄, 각관 3줄)
 - 02: 수주 엑셀(품목 2줄: C형강, 각관). 비고 칸의 현장 이름으로 그 현장의 견적과 이어진다
 - 03: 화면에 손으로 넣을 값(글자 파일). 복사해서 붙인다
-이름, 번호, 치수, 수량은 모두 지은 것이다. 읽기, 계산, 저장은 실제 기능이 한다(답을 넣어 두지 않는다).
+이름, 번호, 치수, 수량은 모두 지은 것이다. 읽기, 계산, 저장은 실제 기능이 한다
+(답을 넣어 두지 않는다).
 """
 
 import argparse
@@ -106,6 +107,20 @@ SETS = (
 )
 
 
+# 이미 출하까지 끝난 건(파일로 내보내지 않는다). 시연 자료를 다시 넣을 때 같은 길로 끝까지 만든다
+EXAMPLE = DemoSet(
+    "예시",
+    "한여울 조립공장 신축",
+    "DM-2612-00",
+    "HY-001",
+    "DMC-2612-00",
+    _members((4000, 12), (3000, 10), (2000, 16), (3300, 8), (2700, 8), (1300, 12)),
+)
+COIL_GRADE, COIL_SPEC, COIL_KG = "SGHC", "COIL 3.0T x 320W", "2000"
+VALIDITY = "견적일로부터 30일"
+REVISION = "A"
+
+
 def drawing_bytes(demo: DemoSet) -> bytes:
     """부재표 도면 한 장. 읽는 규칙이 보는 글자는 표의 줄뿐이고, 테두리와 머리글은 보기용이다."""
     doc = site_cad.table_document(demo.members, title=f"{demo.site}   DWG NO. {demo.drawing_no}")
@@ -120,18 +135,18 @@ def drawing_bytes(demo: DemoSet) -> bytes:
     return stream.getvalue().encode("utf-8")
 
 
-def order_bytes(demo: DemoSet) -> bytes:
+def order_bytes(demo: DemoSet, order_day: date = ORDER_DAY, due_day: date = DUE_DAY) -> bytes:
     rows = [
         [
             demo.order_no,
             line_no,
-            ORDER_DAY,
+            order_day,
             CUSTOMER_CODE,
             item[0],
             demo.quantity(spec),
             item[2],
             None,
-            DUE_DAY,
+            due_day,
             demo.drawing_no,
             None,
             demo.site,
@@ -145,16 +160,12 @@ def order_bytes(demo: DemoSet) -> bytes:
 
 def values_text(demo: DemoSet) -> str:
     rows = (
-        ("현장 이름", demo.site),
         ("거래처 코드", CUSTOMER_CODE),
-        ("견적 유효기간", "견적일로부터 30일"),
-        ("원자재 LOT 번호", demo.coil_lot),
-        ("재질", "SGHC"),
-        ("규격", "COIL 3.0T x 320W"),
-        ("중량(kg)", "2000"),
-        ("도면번호", demo.drawing_no),
-        ("C형강 수량", str(demo.quantity(CHANNEL))),
-        ("각관 수량", str(demo.quantity(TUBE))),
+        ("현장 이름", demo.site),
+        ("견적 유효기간", VALIDITY),
+        ("입고 예정 번호(이 줄의 입고 등록을 누름)", demo.coil_lot),
+        ("도면 개정", REVISION),
+        ("초품 길이(mm)", str(demo.lines(CHANNEL)[0].length_mm)),
     )
     lines = [f"[{demo.name}] 화면에 넣을 값", ""]
     lines += [f"{name}: {value}" for name, value in rows]

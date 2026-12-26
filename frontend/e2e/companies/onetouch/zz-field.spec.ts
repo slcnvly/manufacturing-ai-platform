@@ -106,7 +106,8 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   const lines = modal(page).locator('.pop-pick')
   const hasLine = (await lines.count()) > 0
   if (hasLine) {
-    await expect(button(page, '이 작업 열기 →')).toBeDisabled()
+    // 처음에는 전체 줄을 한 번에 하는 것으로 골라져 있다. 여기서는 한 줄만 고른다
+    await expect(button(page, '이 작업 열기 →')).toBeEnabled()
     await lines.first().click()
   }
   await button(page, '이 작업 열기 →').click()

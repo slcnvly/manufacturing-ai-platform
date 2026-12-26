@@ -4,12 +4,15 @@ simulator/demo_reset.py가 업무 자료를 비운 뒤 부른다. 이름과 값�
 - 해 볼 현장 4곳: 도면에서 읽은 부재 목록이 초안이다. 목록 확정 → 견적 → 작업지시를 직접 해 본다.
 - 지난 현장 3곳: 부재 목록과 견적까지 확정했다. 새 견적의 추천값은 여기서 나온다. 그 가운데 한 곳은
   작업지시까지 만들어 현장 화면에서 절단 길이와 지시 수량이 보인다.
+- 주문 한 건을 도면부터 출하까지 눌러 보는 시연(demo_files.py)이 쓰는 수주 품목·단가·코일 입고 예정과,
+  같은 길로 이미 출하까지 끝난 예시 한 건(HUB-01, INB-01, SHP-01).
 - 현황 그래프(DSH-02, DSH-04, KPI-01, KPI-02): 출하마다 줄 하나(규격·길이·수량), 불합격 검사의
   불량 내용, 늦게 나간 수주의 납기, 아무도 정하지 않은 KPI의 기준값·목표값. 모두 시연용 예시다.
 설비 상태 자료(REQ-IOT)는 건드리지 않는다.
 """
 
-from datetime import date, datetime, timedelta
+import time
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Engine, exists, func, select
@@ -17,14 +20,24 @@ from sqlalchemy.orm import Session
 
 from app.company import final_process_code, profile_for
 from app.config import Settings
-from app.models import Inspection, MemberSpec, ProductionOrder, Shipment, ShipmentLine
+from app.models import (
+    InboundPlan,
+    Inspection,
+    Item,
+    MaterialLot,
+    MemberSpec,
+    ProductionOrder,
+    Shipment,
+    ShipmentLine,
+)
 from app.trace import local_date, order_finished
 from simulator import estimate_history
 from simulator.flow_api import Caller, FlowError, process_queued_jobs
-from simulator.onetouch import site_cad, site_flow
+from simulator.onetouch import demo_files, site_cad, site_flow
 from simulator.onetouch.estimate_history import VALUES
 from simulator.orders import CUSTOMERS
 
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _C, _THIN, _TUBE = site_cad.CHANNEL, site_cad.CHANNEL_THIN, site_cad.TUBE
 
 
@@ -118,6 +131,156 @@ def _work_orders(api: Caller, now: datetime) -> int:
     }
     _, chain = api.call("POST", f"/flow/estimates/{estimate['id']}/work-orders", body)
     return len(chain["work_orders"])
+
+
+def _walk_masters(api: Caller, engine: Engine, today: date) -> None:
+    """주문 한 건을 눌러 보는 시연(demo_files.py)이 쓰는 수주 품목, 3.0t 단가, 코일 입고 예정."""
+    with Session(engine) as db, db.begin():
+        for code, name, unit in demo_files.ITEMS:
+            if db.scalar(select(Item.id).where(Item.item_code == code)) is None:
+                db.add(
+                    Item(item_code=code, item_name=name, default_unit=unit, data_source="synthetic")
+                )
+        supplier = db.scalar(
+            select(MaterialLot.supplier_id).order_by(MaterialLot.id.desc()).limit(1)
+        )
+        if supplier is None:
+            raise FlowError("입고 예정을 넣을 공급처가 없습니다.")
+        for demo in demo_files.SETS:
+            db.add(
+                InboundPlan(
+                    plan_no=demo.coil_lot,
+                    expected_on=today,
+                    supplier_id=supplier,
+                    material_grade=demo_files.COIL_GRADE,
+                    spec=demo_files.COIL_SPEC,
+                    weight_kg=demo_files.COIL_KG,
+                    remarks=demo.site,
+                    data_source="synthetic",
+                )
+            )
+    channel = site_flow.SPECS[0][0]
+    _, rates = api.call("GET", "/qte/weight-rates")
+    if not any(r["spec_code"] == channel and r["customer_code"] is None for r in rates["items"]):
+        rate = {
+            "spec_code": channel,
+            "valid_from": "2026-01-01",
+            "material_cost_per_kg": "1000",
+            "processing_cost_per_kg": "300",
+        }
+        api.call("POST", "/qte/weight-rates", rate)
+
+
+def _field_job(api: Caller, order_id: int, process: str, quantity: str, lot_no: str) -> None:
+    """현장 화면의 작업 하나를 고르기부터 마감까지 한다(작업지시 전체 줄을 한 번에)."""
+    body = {"production_order_id": order_id, "process_code": process}
+    _, job = api.call("POST", "/field/jobs", body)
+    url = f"/field/jobs/{job['id']}"
+    if not job["materials"]:
+        api.call("POST", f"{url}/materials", {"lot_no": lot_no})
+    for check in job["checks"]:
+        api.call("PUT", f"{url}/checks/{check['code']}", {"result": "ok"})
+    api.call("POST", f"{url}/start")
+    amounts = {"total_qty": quantity, "good_qty": quantity, "defect_qty": "0", "pending_qty": "0"}
+    api.call("PUT", f"{url}/quantity", amounts)
+    api.call("POST", f"{url}/stop")
+    _, setup = api.call("GET", "/field/setup")
+    places = setup["locations"] if process == setup["lot_process"] else []
+    done = {"process_done": True, "location_id": places[0]["id"] if places else None}
+    api.call("POST", f"{url}/close", done)
+
+
+def finished_example(api: Caller, engine: Engine, settings: Settings, now: datetime) -> str:
+    """도면부터 출하까지 끝난 주문 한 건. 발표 중에 막히면 이 건을 열어 이어서 설명한다."""
+    demo = demo_files.EXAMPLE
+    day = now.date() - timedelta(days=9)
+    site_body = {
+        "customer_code": demo_files.CUSTOMER_CODE,
+        "name": demo.site,
+        "first_seen_on": day.isoformat(),
+    }
+    _, site = api.call("POST", "/qte/sites", site_body)
+    drawing = (demo.drawing_file, demo_files.drawing_bytes(demo), "application/octet-stream")
+    api.call(
+        "POST",
+        f"/qte/sites/{site['id']}/drawings",
+        files={"file": drawing},
+        fields={"kind": "original"},
+    )
+    for _ in range(site_flow.WAIT_TRIES):
+        process_queued_jobs(engine, settings)
+        _, lists = api.call("GET", f"/qte/sites/{site['id']}/member-lists")
+        if lists["items"]:
+            break
+        time.sleep(site_flow.WAIT_SECONDS)
+    if not lists["items"] or lists["items"][0]["line_count"] != len(demo.members):
+        raise FlowError("출하까지 끝난 예시의 도면을 읽지 못했습니다.")
+    list_id = lists["items"][0]["id"]
+    api.call("POST", f"/qte/member-lists/{list_id}/confirm")
+    source = {"source_type": "member_list", "source_id": list_id, "quote_date": day.isoformat()}
+    _, estimate = api.call("POST", "/qte/estimates", source)
+    url = f"/qte/estimates/{estimate['id']}"
+    api.call("PATCH", url, {"validity": demo_files.VALIDITY})
+    api.call("POST", f"{url}/accept-estimated")
+    api.call("POST", f"{url}/confirm")
+    due = now.date() + timedelta(days=2)
+    _, batch = api.call(
+        "POST",
+        "/hub/order-imports",
+        files={"file": (demo.order_file, demo_files.order_bytes(demo, day, due), XLSX)},
+        fields={"data_source": settings.data_kind},
+    )
+    api.call("POST", f"/hub/order-imports/{batch['id']}/confirm")
+    work = {
+        "order_confirmed_at": (now - timedelta(days=9)).isoformat(),
+        "due_date": due.isoformat(),
+        "planned_ship_date": now.date().isoformat(),
+        "sales_order_no": demo.order_no,
+    }
+    _, chain = api.call("POST", f"/flow/estimates/{estimate['id']}/work-orders", work)
+    _, suppliers = api.call("GET", "/inb/suppliers")
+    lot = {
+        "lot_no": demo.coil_lot,
+        "received_on": now.date().isoformat(),
+        "supplier_id": suppliers[0]["id"],
+        "material_grade": demo_files.COIL_GRADE,
+        "spec": demo_files.COIL_SPEC,
+        "weight_kg": demo_files.COIL_KG,
+    }
+    api.call("POST", "/inb/material-lots", lot)
+
+    def inspect(kind: str, target: str) -> None:
+        body = {
+            "inspection_type": kind,
+            "target_no": target,
+            "result": "pass",
+            "inspected_at": datetime.now(UTC).isoformat(),
+        }
+        api.call("POST", "/shp/inspections", body)
+
+    types = profile_for(settings).inspection_types
+    for kind in types:
+        if kind.target == "material_lot":
+            inspect(kind.code, demo.coil_lot)
+    screens = profile_for(settings).field_screens
+    assert screens is not None
+    for order in chain["work_orders"]:
+        drawing_body = {"drawing_no": demo.drawing_no, "revision": demo_files.REVISION}
+        api.call("POST", f"/field/orders/{order['id']}/drawing", drawing_body)
+        for process in (screens.default_process, screens.lot_process):
+            _field_job(api, order["id"], process, order["planned_quantity"], demo.coil_lot)
+        for kind in types:
+            if kind.target == "production_order" and kind.required_for_shipment:
+                inspect(kind.code, order["work_order_no"])
+    _, chain = api.call("GET", f"/flow/estimates/{estimate['id']}/chain")
+    for shipment in chain["shipments"]:
+        shipped = {
+            "planned_ship_date": shipment["planned_ship_date"],
+            "shipped_at": datetime.now(UTC).isoformat(),
+            "remarks": None,
+        }
+        api.call("PATCH", f"/shp/shipments/{shipment['id']}", shipped)
+    return f"출하까지 끝난 예시 {demo.order_no}({demo.site}) 출하 {len(chain['shipments'])}건"
 
 
 # 불합격 검사에 적을 내용(검사 종류 → 앞에서부터 돌려 쓴다). 앞의 말이 불량 유형이 된다
@@ -243,6 +406,8 @@ def fill(api: Caller, engine: Engine, settings: Settings, now: datetime) -> list
     site_flow.run_large(api, past)
     lines = estimate_history.run(api, VALUES, today, count=len(PAST_SITES) + 1)
     lines.append(f"작업지시 {_work_orders(api, now)}건({WORKED_SITE})")
+    _walk_masters(api, engine, today)
+    lines.append(finished_example(api, engine, settings, now))
     for index, (name, customer_code, members) in enumerate(DRAFT_SITES):
         seen = today - timedelta(days=9 - 2 * index)
         lines.append(
