@@ -268,8 +268,9 @@ test.describe('관리자', () => {
       await expect(card).toBeVisible()
       // 상태 꼬리표는 색만이 아니라 글자로 보인다: 가동·대기·알람·통신 끊김 가운데 하나
       await expect(card.locator('.ant-tag').first()).toHaveText(/^(가동|대기|알람|통신 끊김)$/)
-      // 가공 중인 파일·제품 길이·제품 수량·생산 속도·작업지시서 번호·코일 코드가 채워져 있다
-      await expect(card).toContainText(/가공 중인 파일\s*\S+\.csv/)
+      // 제품 길이·제품 수량·생산 속도·작업지시서 번호·코일 코드가 채워져 있다. 파일 이름은 나오지 않는다
+      await expect(card).toContainText(/작업\s*(가공 중|-)\s*제품 길이/)
+      await expect(card).not.toContainText('.csv')
       await expect(card).toContainText(/제품 길이\s*\d+(\.\d+)?/)
       await expect(card).toContainText(/제품 수량\s*\d+/)
       await expect(card).toContainText(/생산 속도\s*\d+(\.\d+)?/)
@@ -279,6 +280,11 @@ test.describe('관리자', () => {
     // 위쪽 그래프: 신호가 온 라인마다 띠가 하나, 띠를 누르면 그 라인의 기록만 남는다
     const strips = page.getByTestId('state-strips')
     await expect(strips).toBeVisible()
+    // 라인 카드가 맨 위다. 기록이 없는 시간은 띠와 범례에 "기록 없음"으로 나온다(자료는 최근 60분뿐이다)
+    const top = async (target: typeof strips) => (await target.boundingBox())?.y ?? Number.NaN
+    expect(await top(panel)).toBeLessThan(await top(strips))
+    await expect(strips.getByText('기록 없음', { exact: true })).toBeVisible()
+    await expect(strips.getByRole('button', { name: / 기록 없음 / }).first()).toBeVisible()
     await strips.getByRole('button').first().click()
     await expect(page.getByTestId('picked-list').getByTestId('picked')).toBeVisible()
     // 값을 받은 적이 없는 라인(수집 시각이 비어 있고 비트표에도 없다)은 접혀 있다. 펼치면 상태만 보이고 값은 "-"다
@@ -286,10 +292,10 @@ test.describe('관리자', () => {
     await page.getByTestId('ext-lines-never').getByText(/아직 신호가 없는 라인 1대/).click()
     const empty = page.getByTestId('ext-line-조관2호')
     await expect(empty.locator('.ant-tag').first()).toHaveText('통신 끊김')
-    await expect(empty).toContainText(/가공 중인 파일\s*-/)
+    await expect(empty).toContainText(/작업\s*-\s*제품 길이/)
     await expect(empty).toContainText(/수집 시각\s*-/)
     // 알람 이력 표: 비트의 이름(라인별 비트표)과 시작·끝·길이
-    const alarms = panel.locator('.ant-card').filter({ hasText: '알람 이력' })
+    const alarms = page.locator('.ant-card').filter({ hasText: '알람 이력' })
     for (const column of ['라인', '알람', '설명', '시작', '끝', '길이']) {
       await expect(alarms.getByRole('columnheader', { name: column, exact: true })).toBeVisible()
     }

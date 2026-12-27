@@ -114,7 +114,7 @@ def test_real_source_collects_into_status_database_only(
     empty = next(line for line in page["lines"] if line["line_code"] == LINE_EMPTY)
     assert (empty["status"], empty["collected_at"]) == ("disconnected", None)
     first = next(line for line in page["lines"] if line["line_code"] == LINE_1)
-    assert first["status"] == "running" and first["file_name"] is not None
+    assert first["status"] == "running" and first["processing"] is True
     # 수집을 끄면 받아 둔 값이 있어도 "아직 연결되지 않음"이다(오류가 아니다)
     with override_settings(**{**wanted, "ext_status_enabled": False}):
         off = viewer.get(LINES)

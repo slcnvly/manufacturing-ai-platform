@@ -78,7 +78,7 @@ async function mockLine(page: Page, collectedAt: () => string | null, connected 
         lines: [
           {
             line_code: 'L1', line_name: null, equipment_code: 'PUNCH-01', status: 'running', raw_state: 'RUN',
-            file_name: null, length_mm: '2000', quantity: '100', speed: '12.5', job_no: target.work_order_no,
+            processing: true, length_mm: '2000', quantity: '100', speed: '12.5', job_no: target.work_order_no,
             order_no: null, product_name: null, coil_code: 'C-77', material_lot_no: null,
             collected_at: collectedAt(), halted: false, halt_reason: null, last_success_at: null,
           },

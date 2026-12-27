@@ -111,8 +111,10 @@ def test_lines_and_alarms_api_show_what_the_lines_are_doing(
             "RUN",
             "조관 1호기",
         )
-        assert (first["file_name"], first["length_mm"], first["quantity"]) == (
-            "SQ-80x80x3.0_2400.csv",
+        # 파일 이름은 응답에 없다. 가동 중이면 "가공 중"만 알 수 있다
+        assert ".csv" not in str(page) and "file_name" not in first
+        assert (first["processing"], first["length_mm"], first["quantity"]) == (
+            True,
             "2400.0",
             "2",
         )
@@ -128,7 +130,7 @@ def test_lines_and_alarms_api_show_what_the_lines_are_doing(
         # 수집이 끊긴 라인: 통신 끊김. 값은 마지막으로 받은(수집지연 아닌) 스냅샷의 것
         gap = lines[LINE_4]
         assert (gap["status"], gap["raw_state"]) == ("disconnected", "RUN")
-        assert gap["file_name"] == "C-120x60x2.6_2400.csv"
+        assert gap["processing"] is False and gap["length_mm"] == "2400.0"
         assert str(gap["collected_at"]).startswith("2026-12-20T00:01:35")
         assert lines[LINE_2]["order_no"] is None and lines[LINE_2]["job_no"] == "VWO-2025443"
 
@@ -272,10 +274,10 @@ def test_seed_fills_line_status_for_the_screen(
     # 값을 받은 적이 없는 라인: 통신 끊김, 값 칸은 비어 있다
     empty = next(line for line in page["lines"] if line["line_code"] == LINE_EMPTY)
     assert empty["status"] == "disconnected" and empty["line_name"] == "조관 2호기"
-    assert empty["collected_at"] is None and empty["file_name"] is None
+    assert empty["collected_at"] is None and empty["processing"] is False
     for line in (line for line in page["lines"] if line is not empty):
         assert line["status"] in ("running", "idle", "alarm", "disconnected")
-        for key in ("file_name", "length_mm", "quantity", "speed", "job_no", "coil_code"):
+        for key in ("length_mm", "quantity", "speed", "job_no", "coil_code"):
             assert line[key], key
         assert line["line_name"] and line["collected_at"]
     assert alarms and all(a["code_name"] and a["description"] for a in alarms)

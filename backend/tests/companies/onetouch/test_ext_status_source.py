@@ -209,6 +209,10 @@ def test_current_keeps_lines_without_collected_time() -> None:
     raw = _raw(server)
     fresh = to_current(raw, TIME_ZONE)
     assert fresh is not None and fresh.stale is False and fresh.collected_at == T0
+    # 이력과 같은 번호다(지금 상태로 상태 이력을 남길 때 쓴다). 형식이 틀리면 비운다
+    assert fresh.snapshot_id == raw["스냅샷ID"]
+    odd = to_current({**raw, "스냅샷ID": "abc"}, TIME_ZONE)
+    assert odd is not None and odd.snapshot_id is None
     # 수집지연이 거짓이라고 와도 시각이 없으면 지금 값으로 보지 않는다. 받은 상태 글자는 남긴다
     for blank in (None, "", "모름"):
         line = to_current({**raw, "수집시각": blank, "스냅샷ID": None}, TIME_ZONE)

@@ -1,6 +1,10 @@
 """바깥 상태 서버의 라인 상태 조회 API 테스트 (DSH-03, REQ-IOT). 테스트 전용 회사의 가짜 원본."""
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +21,7 @@ from tests.trace_helpers import make_order
 MakeClient = Callable[[], TestClient]
 LINES = "/dsh/ext-status/lines"
 ALARMS = "/dsh/ext-status/alarms"
+CHARTS = "/dsh/equipment-charts"
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +68,7 @@ def test_lines_before_any_collection(make_client: MakeClient, test_engine: Engin
     assert body["halted"] is False and body["halt_reason"] is None
     first = body["lines"][0]
     assert first["status"] == "unknown" and first["raw_state"] is None
-    assert first["file_name"] is None and first["collected_at"] is None
+    assert first["processing"] is False and first["collected_at"] is None
     assert first["last_success_at"] is None
 
 
@@ -89,8 +94,8 @@ def test_lines_show_latest_values_and_links(make_client: MakeClient, test_engine
         line = _line(viewer)
         other = _line(viewer, "L2")
     assert line["line_name"] == "시험 라인"
-    assert (line["file_name"], line["length_mm"], line["quantity"], line["speed"]) == (
-        "part-a.nc",
+    assert (line["processing"], line["length_mm"], line["quantity"], line["speed"]) == (
+        False,
         "1200",
         "30",
         "12.5",
@@ -106,7 +111,7 @@ def test_lines_show_latest_values_and_links(make_client: MakeClient, test_engine
     assert line["status"] == "disconnected" and line["raw_state"] == "RUN"
     # 이어지는 작업지시·LOT이 없으면 번호만 보이고, 원본 줄이 없으면 값은 null
     assert (other["job_no"], other["order_no"], other["material_lot_no"]) == ("NO-SUCH", None, None)
-    assert other["file_name"] is None and other["status"] == "running"
+    assert other["processing"] is False and other["status"] == "running"
     # 원자재 사용 기록을 자동으로 만들지 않는다
     with test_engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT count(*) FROM material_usages").scalar() == 0
@@ -163,7 +168,75 @@ def test_line_without_collected_time_is_shown_as_disconnected(
         assert _line(viewer)["status"] == "running"
         assert viewer.get(ALARMS).status_code == 200
     assert (line["status"], line["collected_at"], line["halted"]) == ("disconnected", None, False)
-    assert line["job_no"] is None and line["file_name"] is None
+    assert line["job_no"] is None and line["processing"] is False
+
+
+def test_file_name_never_leaves_the_server(make_client: MakeClient, test_engine: Engine) -> None:
+    """DSH-03: 파일 이름(현장 이름일 수 있다)은 응답에 없다. 가동 중일 때만 "가공 중"이다."""
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    put(snap("L1", 1, state="RUN"), snap("L2", 1, state="IDLE"))
+    run(test_engine)
+    with override_settings(company=COMPANY):
+        replies = [viewer.get(path) for path in (LINES, ALARMS, CHARTS, "/dsh/equipment-status")]
+        lines = replies[0].json()["lines"]
+    assert all(r.status_code == 200 and "part-a" not in r.text for r in replies)
+    assert all("file_name" not in line for line in lines)
+    # 대기 중인 라인은 파일이 있어도 "가공 중"이 아니다
+    assert [(line["status"], line["processing"]) for line in lines] == [
+        ("running", True),
+        ("idle", False),
+    ]
+
+
+def _charts(client: TestClient) -> dict[str, Any]:
+    body: dict[str, Any] = client.get(CHARTS, params={"window_minutes": 60}).json()
+    return body
+
+
+def test_state_history_and_no_record(make_client: MakeClient, test_engine: Engine) -> None:
+    """DSH-03: 지금 상태로 쌓은 이력이 띠에 나오고, 기록이 없는 시간은 모두 "기록 없음"이다."""
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    now = datetime.now(UTC)
+    ago = [1200, 1190, 1180, 20, 10, 0]
+    for number, seconds in enumerate(ago, start=1):
+        shot = snap("L1", number, state="", at=now - timedelta(seconds=seconds))
+        put(shot)
+        FAKE.current_snapshots = [replace(shot, line_state="IDLE" if seconds else "RUN")]
+        run(test_engine, now=now)
+    with override_settings(company=COMPANY):
+        body = _charts(viewer)
+    [line] = body["lines"]
+    assert [s["state_name"] for s in line["segments"]][:4] == [
+        "기록 없음",
+        "대기",
+        "기록 없음",
+        "대기",
+    ]
+    assert "DISCONNECTED" not in {s["state"] for s in line["segments"]}
+    assert line["segments"][0]["started_at"] == body["started_at"]
+    assert (line["state"], body["running_count"]) == ("RUN", 1)
+    # 기록이 없는 약 59분은 가동률의 분모에 넣지 않는다(대기 약 40초)
+    assert Decimal(line["availability_percent"]) < 50
+
+
+def test_line_with_values_but_no_state_is_no_record(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """DSH-03 실패 경로: 값은 왔지만 상태를 받지 못한 라인은 추측하지 않고 "기록 없음"이다."""
+    viewer = role_client(make_client, test_engine, "viewer1", "viewer")
+    put(snap("L1", 1, state=""), snap("L2", 1, state=""))
+    FAKE.current_snapshots = [
+        snap("L1", 1, state="IDLE", stale=True),
+        snap("L2", 1, state=""),
+    ]
+    run(test_engine)
+    with override_settings(company=COMPANY):
+        body = _charts(viewer)
+    assert [x["state_name"] for x in body["lines"]] == ["통신 끊김", "기록 없음"]
+    for line in body["lines"]:
+        assert [s["state"] for s in line["segments"]] == ["NO_RECORD"]
+        assert line["availability_percent"] is None
+    assert (body["running_count"], body["disconnected_count"]) == (0, 1)
 
 
 def test_halted_collector_is_shown_without_secrets(
@@ -183,7 +256,7 @@ def test_halted_collector_is_shown_without_secrets(
     assert body["halted"] is True and "ext-status resume" in body["halt_reason"]
     line = body["lines"][0]
     assert line["status"] == "disconnected" and line["halted"] is True
-    assert line["last_success_at"] is not None and line["file_name"] == "part-a.nc"
+    assert line["last_success_at"] is not None and line["length_mm"] == "1200"
     assert TEST_SECRET not in response.text and TEST_SECRET not in me
 
 

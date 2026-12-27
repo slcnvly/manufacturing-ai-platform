@@ -6,7 +6,9 @@
   1. 라인마다 이력을 받는다. 받은 것이 없던 라인은 처음 한 번만 첫 수집 범위만큼 과거부터,
      그 뒤는 마지막 스냅샷 번호 다음부터. 받은 수가 상한과 같으면 같은 바퀴에서 이어 받는다.
   2. 받은 묶음마다 한 트랜잭션: 원본 저장 → 상태 행(equipment_telemetry) → 알람 구간 → 커서.
-  3. 지금 상태를 한 번 읽어 커서 표의 current_* 를 갱신한다.
+  3. 지금 상태를 한 번 읽어 커서 표의 current_* 를 갱신한다. 이력에 상태가 비어 오는 라인은
+     이때 받은 상태와 시각으로 상태 행을 만든다(더 조회하지 않는다). 수집지연이거나 시각이 없거나
+     모르는 상태면 만들지 않는다: 그 시간은 "기록 없음"으로 남는다.
 
 - 수집기는 한 곳에서만 돈다(바깥 서버는 한 계정이 한 곳에서만 접속할 수 있다): 실행 환경의 이름
   (EXT_STATUS_PLACE)이 회사 프로필의 이름과 같을 때만 뜨고, 같은 DB에서 두 개가 돌지 않게
@@ -286,6 +288,10 @@ def _snapshot_row(settings: Settings, snap: Snapshot) -> dict[str, Any]:
     }
 
 
+def _message_id(line_code: str, snapshot_id: int) -> str:
+    return str(uuid.uuid5(TELEMETRY_NAMESPACE, f"{line_code}:{snapshot_id}"))
+
+
 def _telemetry_row(
     settings: Settings, line: ExtStatusLine, snap: Snapshot, result: RoundResult
 ) -> dict[str, Any] | None:
@@ -299,7 +305,7 @@ def _telemetry_row(
         result.invalid_values += 1
         return None
     return {
-        "message_id": str(uuid.uuid5(TELEMETRY_NAMESPACE, f"{snap.line_code}:{snap.snapshot_id}")),
+        "message_id": _message_id(snap.line_code, snap.snapshot_id),
         "equipment_code": line.equipment_code,
         "seq": snap.snapshot_id,
         "equipment_time": _utc(snap.collected_at),
@@ -466,8 +472,61 @@ def _collect_line(
         _mark_success(db, line.line_code)
 
 
-def _update_current(engine: Engine, profile: CompanyProfile, lines: Sequence[CurrentLine]) -> None:
-    known = set(_line_codes(profile))
+def _store_current_state(
+    db: Session, settings: Settings, equipment_code: str, snap: CurrentLine, collected_at: datetime
+) -> int:
+    """지금 상태를 상태 행으로 남긴다(이력에 상태가 비어 오는 라인만). 돌려주는 값: 만든 행 수.
+
+    같은 스냅샷 번호는 한 번만 저장한다(이력에서 만드는 행과 같은 message_id). 이력에 상태가 오는
+    라인은 이력이 측정값까지 갖고 있으므로 여기서 만들지 않는다.
+    """
+    state = STATE_MAP.get(snap.line_state.strip().upper())
+    if state is None:
+        return 0
+    latest = db.scalar(
+        select(ExtStatusSnapshot.line_state)
+        .where(ExtStatusSnapshot.line_code == snap.line_code)
+        .order_by(ExtStatusSnapshot.snapshot_id.desc())
+        .limit(1)
+    )
+    # 받은 이력이 없으면(또는 이번 바퀴에 저장하지 못했으면) 상태가 비어 오는 라인인지 알 수 없다
+    if latest is None or latest.strip():
+        return 0
+    snapshot_id = snap.snapshot_id
+    if snapshot_id is None:
+        # 지금 상태에 번호가 없는 원본: 같은 시각의 받은 스냅샷에서 찾는다
+        snapshot_id = db.scalar(
+            select(func.max(ExtStatusSnapshot.snapshot_id)).where(
+                ExtStatusSnapshot.line_code == snap.line_code,
+                ExtStatusSnapshot.collected_at == collected_at,
+            )
+        )
+    if snapshot_id is None or snapshot_id < 0:
+        return 0
+    made = db.scalars(
+        insert(EquipmentTelemetry)
+        .values(
+            message_id=_message_id(snap.line_code, snapshot_id),
+            equipment_code=equipment_code,
+            seq=snapshot_id,
+            equipment_time=collected_at,
+            state=state,
+            # 지금 상태 조회에서는 상태와 시각만 쓴다(수량은 비울 수 없는 칸이라 0)
+            produced_count=0,
+            data_source=status_kind(settings),
+        )
+        .on_conflict_do_nothing(index_elements=["message_id"])
+        .returning(EquipmentTelemetry.id)
+    ).all()
+    return len(made)
+
+
+def _update_current(
+    engine: Engine, settings: Settings, profile: CompanyProfile, lines: Sequence[CurrentLine]
+) -> int:
+    """커서의 지금 상태를 갱신한다. 돌려주는 값: 지금 상태로 만든 상태 행 수."""
+    known = {line.line_code: line.equipment_code for line in profile.ext_status_lines}
+    states = 0
     with Session(engine) as db, db.begin():
         for snap in lines:
             if snap.line_code not in known:
@@ -492,6 +551,11 @@ def _update_current(engine: Engine, profile: CompanyProfile, lines: Sequence[Cur
                 .where(ExtStatusCursor.line_code == snap.line_code)
                 .values(**values)
             )
+            if collected_at is not None and not snap.stale:
+                states += _store_current_state(
+                    db, settings, known[snap.line_code], snap, collected_at
+                )
+    return states
 
 
 def run_once(
@@ -528,7 +592,7 @@ def run_once(
                 logger.error("라인 %s 저장 실패(%s).", line.line_code, type(exc).__name__)
                 result.line_errors[line.line_code] = "internal"
                 _mark_error(engine, [line.line_code], "internal")
-        _update_current(engine, profile, caller.call(source.current))
+        result.states += _update_current(engine, settings, profile, caller.call(source.current))
     except _Halt as halt:
         _mark_halted(engine, profile, halt.code)
         result.outcome = "halted"
