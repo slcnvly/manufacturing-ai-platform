@@ -1103,8 +1103,9 @@ export interface ExtStatusLine {
   status: ExtLineState
   // 받은 상태 원문(한 번도 확인하지 못했으면 null)
   raw_state: string | null
+  // 지금 가동 중이고 가공하는 파일이 있는가(파일 이름은 응답에 없다)
+  processing: boolean
   // 가장 최근 스냅샷의 값(원본 값을 글자로). 없으면 null
-  file_name: string | null
   length_mm: string | null
   quantity: string | null
   speed: string | null
@@ -1998,7 +1999,7 @@ export interface ShippingCharts {
   basis: ChartBasis
 }
 
-export type TimelineState = 'RUN' | 'IDLE' | 'STOP' | 'ALARM' | 'DISCONNECTED'
+export type TimelineState = 'RUN' | 'IDLE' | 'STOP' | 'ALARM' | 'DISCONNECTED' | 'NO_RECORD'
 
 export interface TimelineSegment {
   state: TimelineState

@@ -88,6 +88,7 @@ class FakeSource:
                 collected_at=snap.collected_at,
                 item_count=len(snap.items),
                 line_name=snap.line_name,
+                snapshot_id=snap.snapshot_id,
             )
             for snap in found
         ]
