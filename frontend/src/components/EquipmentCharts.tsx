@@ -16,6 +16,7 @@ const STATES: { key: TimelineState; name: string; tag: string }[] = [
   { key: 'STOP', name: '정지', tag: 'default' },
   { key: 'ALARM', name: '알람', tag: 'red' },
   { key: 'DISCONNECTED', name: '통신 끊김', tag: 'volcano' },
+  { key: 'NO_RECORD', name: '기록 없음', tag: 'default' },
 ]
 const TAG_COLOR = Object.fromEntries(STATES.map((s) => [s.key, s.tag]))
 
@@ -64,10 +65,13 @@ function Strip({ line, from, to, onPick }: { line: EquipmentTimeline; from: numb
   )
 }
 
-function Legend() {
+function Legend({ lines }: { lines: EquipmentTimeline[] }) {
+  // 값이 없는 시간은 설비에 따라 "통신 끊김"이거나 "기록 없음"이다. "기록 없음"은 띠에 있을 때만 적는다
+  const used = new Set(lines.flatMap((l) => l.segments.map((s) => s.state)))
+  const hidden: TimelineState | null = !used.has('NO_RECORD') ? 'NO_RECORD' : used.has('DISCONNECTED') ? null : 'DISCONNECTED'
   return (
     <Flex gap={16} wrap>
-      {STATES.map((s) => (
+      {STATES.filter((s) => s.key !== hidden).map((s) => (
         <Flex key={s.key} gap={6} align="center">
           <span
             aria-hidden
@@ -133,6 +137,31 @@ export function EquipmentChartsView({ windowMinutes, controls }: { windowMinutes
   const to = Date.parse(data.ended_at)
   const none = data.lines.length === 0
   const withSpeed = data.lines.filter((l) => l.speeds.length > 0)
+  const noRecord = data.lines.some((l) => l.segments.some((s) => s.state === 'NO_RECORD'))
+  const speedCard = (
+    <Card size="small" title="생산속도 추이">
+      {withSpeed.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="자료 없음" />
+      ) : (
+        <Row gutter={[16, 16]}>
+          {withSpeed.map((line) => (
+            <Col key={line.equipment_code} xs={24} md={12} xl={8}>
+              <Typography.Text strong>{line.name}</Typography.Text>
+              <TrendLine
+                rows={line.speeds}
+                label={(p) => clock(p.at)}
+                value={(p) => Number(p.speed)}
+                name="생산속도"
+                unit=""
+                dots={false}
+                height={170}
+              />
+            </Col>
+          ))}
+        </Row>
+      )}
+    </Card>
+  )
   return (
     <Flex vertical gap={12}>
       <KpiTiles
@@ -153,10 +182,10 @@ export function EquipmentChartsView({ windowMinutes, controls }: { windowMinutes
       <ChartCard
         title="라인별 상태(시간대별)"
         empty={none}
-        hint="띠를 누르면 그 라인의 같은 상태만 아래 기록에 나옵니다. 통신 끊김은 설비가 멈춘 것이 아니라 값을 받지 못한 시간입니다."
+        hint={`띠를 누르면 그 라인의 같은 상태만 아래 기록에 나옵니다. ${noRecord ? '기록 없음' : '통신 끊김'}은 설비가 멈춘 것이 아니라 값을 받지 못한 시간입니다.`}
       >
         <Flex vertical gap={12} data-testid="state-strips">
-          <Legend />
+          <Legend lines={data.lines} />
           {data.lines.map((line) => (
             <Row key={line.equipment_code} gutter={[12, 4]} align="middle">
               <Col xs={24} md={6} xl={4}>
@@ -193,29 +222,10 @@ export function EquipmentChartsView({ windowMinutes, controls }: { windowMinutes
           </Row>
         </Flex>
       </ChartCard>
-      <Card size="small" title="생산속도 추이">
-        {withSpeed.length === 0 ? (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="자료 없음" />
-        ) : (
-          <Row gutter={[16, 16]}>
-            {withSpeed.map((line) => (
-              <Col key={line.equipment_code} xs={24} md={12} xl={8}>
-                <Typography.Text strong>{line.name}</Typography.Text>
-                <TrendLine
-                  rows={line.speeds}
-                  label={(p) => clock(p.at)}
-                  value={(p) => Number(p.speed)}
-                  name="생산속도"
-                  unit=""
-                  dots={false}
-                  height={170}
-                />
-              </Col>
-            ))}
-          </Row>
-        )}
-      </Card>
+      {withSpeed.length > 0 && speedCard}
       {!none && <SegmentTable lines={data.lines} selection={selection} onClear={() => setSelection(null)} />}
+      {/* 자료가 없는 칸은 자료가 있는 칸 아래로 내린다 */}
+      {withSpeed.length === 0 && speedCard}
       {data.never_connected.length > 0 && (
         <Collapse
           size="small"

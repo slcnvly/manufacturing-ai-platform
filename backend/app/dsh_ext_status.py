@@ -4,8 +4,9 @@
 
 - 화면 상태: 지금 상태가 수집지연이거나, 마지막 확인이 iot_stale_after_seconds보다 오래됐거나,
   수집기가 멈췄으면(halted) "통신 끊김"(disconnected). 한 번도 확인하지 못했으면 unknown.
-- 라인의 값(가공 중인 파일·길이·수량·속도)은 가장 최근의 수집지연 아닌 스냅샷의 첫 줄에서 꺼낸다.
+- 라인의 값(길이·수량·속도)은 가장 최근의 수집지연 아닌 스냅샷의 첫 줄에서 꺼낸다.
   어느 키인지는 회사의 상태 원본 모듈(DISPLAY_FIELDS)이 정한다. 없으면 그 칸은 null.
+  가공하는 파일은 이름을 주지 않고, 가동 중일 때 파일이 있는지만 준다(processing).
 - 작업지시 번호 ↔ 우리 작업지시, 코일 코드 ↔ 원자재 LOT은 조회할 때 글자로만 이어 본다
   (앞뒤 빈칸 제거, 대소문자 무시). 원자재 사용 기록을 만들지 않는다.
 - 설비 상태 표는 설비 상태 쪽 DB에서 읽는다(app/iot/ext_status/store.py: 가상 데이터 환경이면
@@ -77,8 +78,10 @@ class ExtLineOut(BaseModel):
     status: LineStatus
     # 받은 상태 원문(지금 상태 조회 결과). 한 번도 확인하지 못했으면 null
     raw_state: str | None
+    # 지금 가동 중이고 가공하는 파일이 있는가. 파일 이름에는 현장 이름이 들어 있을 수 있어
+    # 이름은 응답에 넣지 않는다(사용자 지시 2026-12-27)
+    processing: bool
     # 가장 최근의 수집지연 아닌 스냅샷의 값(원본 줄의 값을 글자로). 없으면 null
-    file_name: str | None
     length_mm: str | None
     quantity: str | None
     speed: str | None
@@ -209,6 +212,8 @@ def ext_status_lines(
         shown = {
             key: _text(first.get(fields[key])) if key in fields else None for key in DISPLAY_KEYS
         }
+        has_file = shown.pop("file_name") is not None
+        line_status = _status(cursor, now, settings.iot_stale_after_seconds)
         job_key = _norm(latest.job_no) if latest is not None and latest.job_no else ""
         coil_key = _norm(latest.coil_code) if latest is not None and latest.coil_code else ""
         order = None
@@ -230,8 +235,9 @@ def ext_status_lines(
                 line_code=line.line_code,
                 line_name=cursor.line_name if cursor else None,
                 equipment_code=line.equipment_code,
-                status=_status(cursor, now, settings.iot_stale_after_seconds),
+                status=line_status,
                 raw_state=cursor.current_state if cursor else None,
+                processing=has_file and line_status == "running",
                 **shown,
                 job_no=latest.job_no if latest else None,
                 order_no=order.order_no if order else None,

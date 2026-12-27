@@ -43,7 +43,12 @@ SUMMARIZE = f"""
 WITH {_LINES},
 src AS (
   SELECT s.line_code, date_trunc('minute', s.collected_at) AS minute_at, s.snapshot_id, s.stale,
-         s.line_state, s.job_no, s.coil_code, s.data_source, t.produced_count, t.signals
+         -- 이력에 상태가 비어 온 스냅샷: 지금 상태로 남긴 상태 행이 있으면 그 상태를 쓴다
+         -- (그 행의 수량은 받은 값이 아니므로 쓰지 않는다)
+         COALESCE(NULLIF(btrim(s.line_state), ''), t.state, '') AS line_state,
+         s.job_no, s.coil_code, s.data_source,
+         CASE WHEN btrim(s.line_state) <> '' THEN t.produced_count END AS produced_count,
+         t.signals
     FROM ext_status_snapshots s
     LEFT JOIN lines l ON l.line_code = s.line_code
     LEFT JOIN equipment_telemetry t

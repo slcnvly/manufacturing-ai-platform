@@ -19,6 +19,8 @@ export const STATE_COLORS: Record<string, string> = {
   ALARM: '#dc3c3d',
   // 통신 끊김은 색 대신 빗금으로 구분한다(설비가 멈춘 것과 다르다)
   DISCONNECTED: 'repeating-linear-gradient(135deg, #ffffff 0 4px, #c2c2c2 4px 7px)',
+  // 기록 없음은 띠의 바탕과 거의 같은 옅은 색(상태가 아니다)
+  NO_RECORD: '#ececec',
 }
 
 export const AXIS = {
