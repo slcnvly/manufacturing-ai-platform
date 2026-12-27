@@ -404,6 +404,60 @@ def test_current_state_is_kept_even_without_history(test_engine: Engine) -> None
     assert count(test_engine, "ext_status_cursors") == 2
 
 
+def _state_rows(engine: Engine) -> list[tuple[str, int, str]]:
+    found = rows(engine, f"SELECT equipment_code, seq, state FROM {STATES} ORDER BY id")
+    return [(r["equipment_code"], r["seq"], r["state"]) for r in found]
+
+
+def test_current_state_becomes_history_when_snapshots_have_no_state(test_engine: Engine) -> None:
+    """DSH-03, REQ-IOT: 이력에 상태가 비어 오면 지금 상태와 그 시각을 저장한다(조회 수는 그대로)."""
+    put(snap("L1", 1, state=""), snap("L1", 2, state=""))
+    FAKE.current_snapshots = [snap("L1", 2, state="IDLE")]
+    first = run(test_engine)
+    assert (first.outcome, first.snapshots, first.states) == ("ok", 2, 1)
+    assert _state_rows(test_engine) == [("PRESS-01", 2, "IDLE")]
+    [row] = rows(test_engine, f"SELECT equipment_time, signals, data_source FROM {STATES}")
+    assert row == {
+        "equipment_time": BASE_TIME + timedelta(seconds=10),
+        "signals": None,
+        "data_source": "synthetic",
+    }
+    # 받은 원본은 고치지 않는다
+    assert {r["line_state"] for r in rows(test_engine, f"SELECT line_state FROM {RAW}")} == {""}
+    # 바퀴마다 지금 상태 한 번, 이력은 라인마다 한 번(더 묻지 않는다)
+    assert (FAKE.count("current"), FAKE.count("history")) == (1, 2)
+
+    # 같은 값은 다시 저장하지 않고, 새 값은 이어서 저장한다. 번호가 없으면 시각으로 찾는다
+    assert run(test_engine).states == 0
+    put(snap("L1", 3, state=""))
+    at = BASE_TIME + timedelta(seconds=15)
+    FAKE.current_snapshots = [CurrentLine("L1", "run", stale=False, collected_at=at)]
+    assert run(test_engine).states == 1
+    assert _state_rows(test_engine) == [("PRESS-01", 2, "IDLE"), ("PRESS-01", 3, "RUN")]
+
+
+def test_current_state_is_not_guessed_into_history(test_engine: Engine) -> None:
+    """DSH-03 실패 경로: 수집지연·시각 없음·모르는 상태·찾을 수 없는 번호면 상태를 남기지 않는다."""
+    put(snap("L1", 1, state=""), snap("L2", 1, state=""))
+    late = BASE_TIME + timedelta(minutes=5)
+    for current in (
+        snap("L1", 1, state="IDLE", stale=True),
+        CurrentLine("L1", "IDLE", stale=False, collected_at=None, snapshot_id=1),
+        snap("L1", 1, state="WARMUP"),
+        snap("L1", 1, state=""),
+        CurrentLine("L1", "IDLE", stale=False, collected_at=late),
+    ):
+        FAKE.current_snapshots = [current]
+        assert run(test_engine).outcome == "ok"
+    assert count(test_engine, STATES) == 0
+
+    # 이력에 상태가 오는 라인은 이력이 측정값까지 갖고 있다: 지금 상태로 먼저 만들지 않는다
+    put(snap("L2", 2, state="RUN"))
+    FAKE.current_snapshots = [snap("L2", 3, state="RUN")]
+    run(test_engine)
+    assert _state_rows(test_engine) == [("PRESS-02", 2, "RUN")]
+
+
 def test_current_line_without_collected_time_does_not_stop_the_round(test_engine: Engine) -> None:
     """REQ-IOT 실패 경로: 수집 시각이 빈 라인은 "수신 없음"으로 적고, 다른 라인은 그대로 받는다."""
     put(snap("L1", 1, state="RUN"))

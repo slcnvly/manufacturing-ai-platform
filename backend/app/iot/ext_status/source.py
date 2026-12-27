@@ -66,8 +66,9 @@ class Snapshot:
 
 @dataclass(frozen=True)
 class CurrentLine:
-    """지금 상태 조회에서 라인 하나가 준 값. 화면의 상태 꼬리표에만 쓰고 이력으로 쌓지 않는다.
+    """지금 상태 조회에서 라인 하나가 준 값. 화면의 상태 꼬리표에 쓴다.
 
+    이력 응답에 상태가 비어 오는 라인은 이 값의 상태와 시각을 상태 이력으로도 쌓는다(collector.py).
     collected_at이 None = 원본이 이 라인의 값을 받은 적이 없다(수집 시각이 비어 있다). 오류가
     아니다: 수집기는 이 라인을 "수신 없음"으로 적고 다른 라인을 계속 본다.
     """
@@ -79,6 +80,8 @@ class CurrentLine:
     # 원본의 줄 수(사람이 한 번 확인할 때만 보여 준다)
     item_count: int = 0
     line_name: str | None = None
+    # 그 값의 스냅샷 번호(이력의 번호와 같은 번호). 없으면 None
+    snapshot_id: int | None = None
 
 
 class StatusSource(Protocol):
