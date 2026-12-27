@@ -428,6 +428,7 @@ def to_current(raw: object, time_zone: str) -> CurrentLine | None:
         collected_at=collected_at,
         item_count=len(_rows(raw.get("항목"))),
         line_name=_label(raw.get("라인명")),
+        snapshot_id=_integer(raw.get("스냅샷ID"), MAX_SNAPSHOT_ID),
     )
 
 

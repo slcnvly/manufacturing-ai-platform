@@ -448,6 +448,43 @@ def test_lines_without_collected_time_or_bit_names_do_not_stop_the_round(
     assert LINE_EMPTY not in {r["line_code"] for r in bits}
 
 
+def test_states_come_from_current_reply_when_history_has_none(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DSH-03, REQ-IOT: 이력의 라인상태코드가 비어 오면 지금 상태의 코드와 시각을 쌓는다.
+
+    2026-12-27 회사 서버에서 본 모양이다. 요청 수는 상태가 오는 때와 같다.
+    """
+    clock = Clock()
+    clock.at(35)
+    server = new_server(clock)
+    source = new_source(server)
+    asked: list[str] = []
+    history, current = source.history, source.current
+
+    def blank_history(line_code: str, **query: Any) -> Any:
+        asked.append("history")
+        return [dataclasses.replace(s, line_state="") for s in history(line_code, **query)]
+
+    def counted_current() -> Any:
+        asked.append("current")
+        return current()
+
+    monkeypatch.setattr(source, "history", blank_history)
+    monkeypatch.setattr(source, "current", counted_current)
+    state = CollectorState()
+    for ticks in (35, 37):
+        clock.at(ticks)
+        assert run(test_engine, source, clock, state=state).outcome == "ok"
+    assert asked == (["history"] * 5 + ["current"]) * 2
+    saved = _states(test_engine, "PUNCH-01")
+    assert [(r["seq"], r["state"], r["equipment_time"]) for r in saved] == [
+        (sid(server, LINE_1, ticks), "RUN", clock.at(ticks)) for ticks in (35, 37)
+    ]
+    # 넷째 라인은 수집지연, 조관2호는 값이 온 적이 없다: 상태를 지어내지 않는다
+    assert _states(test_engine, "PUNCH-04") == [] and _states(test_engine, "PUNCH-05") == []
+
+
 def test_line_without_bit_names_gets_values_but_no_alarms(test_engine: Engine) -> None:
     """REQ-IOT 실패 경로: 비트표에 없는 라인에 값이 오기 시작하면 상태만 쌓고 알람은 없다."""
     clock = Clock()
