@@ -195,9 +195,9 @@ def test_lines_come_from_status_database_and_orders_from_main(
         alarms = viewer.get(ALARMS)
     assert body["connected"] is True
     first, second = body["lines"]
-    assert (first["status"], first["file_name"], first["order_no"]) == (
+    assert (first["status"], first["processing"], first["order_no"]) == (
         "running",
-        "part-a.nc",
+        True,
         "VSO-T-0042",
     )
     assert second["status"] == "alarm"
@@ -221,7 +221,7 @@ def test_not_connected_when_collection_is_off_or_never_ran(
         alarms = viewer.get(ALARMS)
     assert off.status_code == 200 and off.json()["connected"] is False
     # 꺼져 있으면 있는 값도 보여 주지 않는다
-    assert off.json()["lines"][0]["file_name"] is None
+    assert off.json()["lines"][0]["length_mm"] is None
     assert alarms.status_code == 200 and alarms.json() == {"alarms": []}
     with override_settings(**_over(split)):
         assert viewer.get(LINES).json()["connected"] is True

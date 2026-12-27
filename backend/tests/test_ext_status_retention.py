@@ -16,7 +16,8 @@ from app.config import Settings
 from app.iot.ext_status import retention
 from app.iot.ext_status.collector import RoundResult, store_batch
 from app.iot.ext_status.source import Snapshot
-from tests.ext_status_helpers import COMPANY, count, profile, rows, snap
+from tests.company_fixtures.testplant.ext_status_source import FAKE
+from tests.ext_status_helpers import COMPANY, count, profile, put, rows, run, snap
 from tests.test_ext_status_split import prepared, split, status_db
 
 __all__ = ["prepared", "split", "status_db"]  # 전용 DB fixture를 같이 쓴다
@@ -121,6 +122,18 @@ def test_prune_counts_stale_and_unknown_values(split: Settings, status_db: Engin
     [minute] = rows(status_db, "SELECT * FROM ext_status_minutes")
     assert (minute["sample_count"], minute["stale_count"]) == (3, 1)
     assert minute["state_counts"] == {"HOLD": 1, "NEW": 1} and minute["signals"] is None
+
+
+def test_summary_uses_state_kept_from_current_reply(split: Settings, status_db: Engine) -> None:
+    """REQ-IOT: 이력에 상태가 비어 온 분은 지금 상태로 남긴 상태를 센다. 수량은 쓰지 않는다."""
+    at = _minute(20)
+    FAKE.current_snapshots = [snap("L1", 2, state="IDLE", at=at + timedelta(seconds=1))]
+    put(*(snap("L1", i, state="", at=at + timedelta(seconds=i - 1)) for i in (1, 2, 3)))
+    assert run(status_db, split, now=at + timedelta(minutes=1)).states == 1
+    assert _prune(status_db, split).minutes == 1
+    [minute] = rows(status_db, "SELECT * FROM ext_status_minutes")
+    assert minute["state_counts"] == {"": 2, "IDLE": 1}
+    assert (minute["produced_min"], minute["produced_max"], minute["signals"]) == (None, None, None)
 
 
 def test_rows_outside_the_summary_are_never_deleted(split: Settings, status_db: Engine) -> None:

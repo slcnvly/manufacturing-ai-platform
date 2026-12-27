@@ -3,8 +3,11 @@
 설비마다 최근 window_minutes분의 상태를 구간으로 나눠 준다(가동·대기·정지·알람·통신 끊김).
 - 상태 행(equipment_telemetry)의 간격이 iot_gap_seconds보다 길면 그 사이는 "통신 끊김"이다.
   마지막 수신 뒤 iot_stale_after_seconds가 지났으면 거기서부터 지금까지도 통신 끊김이다.
-  바깥 상태 서버가 "수집지연"이라고 한 구간은 상태 행이 없으므로 같은 방식으로 통신 끊김이 된다.
-- 창의 시작 전 상태는 모른다(그 앞은 비워 둔다). 한 번도 신호가 없던 설비는 never_connected다.
+- 바깥 상태 서버에서 읽는 라인은 상태 행이 없는 시간을 모두 "기록 없음"으로 준다(창의 시작부터
+  첫 기록까지도). 왜 없는지(수집지연, 수집기 멈춤, 저장하기 전)를 짐작하지 않는다. 신호는 왔지만
+  상태 기록이 하나도 없는 라인은 창 전체가 "기록 없음"이다.
+- 그 밖의 설비는 창의 시작 전 상태를 모르면 비워 둔다. 한 번도 신호가 없던 설비는
+  never_connected다.
 - 생산속도 = 이름이 speed로 시작하는 측정값의 평균(창을 같은 길이로 나눈 칸마다). 없으면 빈 목록.
 - 바깥 상태 서버에서 읽는 라인은 설비 상태 쪽 DB(app/iot/ext_status/store.py)에서 읽는다.
 권한: DSH 읽기.
@@ -27,7 +30,7 @@ from app.config import Settings, get_settings
 from app.db import get_db
 from app.dsh_ext_status import collection_switched_off
 from app.iot.ext_status.store import get_status_db
-from app.models import EquipmentTelemetry, ExtStatusCursor
+from app.models import EquipmentTelemetry, ExtStatusCursor, ExtStatusSnapshot
 from app.permissions import require_permission
 from app.quality_stats import percent
 
@@ -40,13 +43,17 @@ StatusDb = Annotated[Session, Depends(get_status_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 DISCONNECTED = "DISCONNECTED"
+NO_RECORD = "NO_RECORD"
 NEVER = "NEVER"
+# 관측 시간(가동률의 분모)에 넣지 않는 구간
+NOT_OBSERVED = {DISCONNECTED, NO_RECORD}
 STATE_NAMES = {
     "RUN": "가동",
     "IDLE": "대기",
     "STOP": "정지",
     "ALARM": "알람",
     DISCONNECTED: "통신 끊김",
+    NO_RECORD: "기록 없음",
     NEVER: "신호 없음",
 }
 SPEED_BUCKETS = 48
@@ -126,8 +133,9 @@ class EquipmentCharts(BaseModel):
 
 
 def _segments(
-    db: Session, code: str, since: datetime, now: datetime, settings: Settings
+    db: Session, code: str, since: datetime, now: datetime, settings: Settings, missing: str
 ) -> list[Segment]:
+    """상태 구간. missing = 상태 행이 없는 시간의 이름(DISCONNECTED 또는 NO_RECORD)."""
     found = db.execute(_SEGMENTS, {"code": code, "since": since, "gap": settings.iot_gap_seconds})
     result: list[Segment] = []
 
@@ -141,13 +149,19 @@ def _segments(
 
     last_state, last_end = "", since
     for state, started, ended in found:
-        if last_state and started > last_end:
-            add(DISCONNECTED, last_end, started)
+        # 창의 시작과 첫 기록 사이: 보통의 기록 간격보다 길 때만 "기록 없음"으로 적는다
+        before_first = (
+            missing == NO_RECORD and (started - last_end).total_seconds() > settings.iot_gap_seconds
+        )
+        if started > last_end and (last_state or before_first):
+            add(missing, last_end, started)
         add(state, started, ended)
         last_state, last_end = state, ended
     if last_state:
         late = (now - last_end).total_seconds() > settings.iot_stale_after_seconds
-        add(DISCONNECTED if late else last_state, last_end, now)
+        add(missing if late else last_state, last_end, now)
+    elif missing == NO_RECORD:
+        add(NO_RECORD, since, now)
     # 마지막 구간이 앞 구간과 같은 상태면 하나로 잇는다
     if len(result) > 1 and result[-1].state == result[-2].state:
         tail = result.pop()
@@ -161,8 +175,11 @@ def _line(
     spec: EquipmentSpec,
     since: datetime,
     now: datetime,
-    halted: bool,
+    cursor: ExtStatusCursor | None = None,
+    has_signal: bool = False,
+    missing: str = DISCONNECTED,
 ) -> EquipmentLine:
+    """설비 하나. cursor(수집기 상태)·has_signal(받은 값이 있는가)은 바깥 라인만 준다."""
     code = spec.code
     latest = db.execute(
         select(EquipmentTelemetry.state, EquipmentTelemetry.received_at)
@@ -171,23 +188,28 @@ def _line(
         .limit(1)
     ).one_or_none()
     if latest is None:
+        state = NEVER
+        if has_signal:
+            lost = cursor is not None and (cursor.halted or cursor.current_stale)
+            state = DISCONNECTED if lost else NO_RECORD
         return EquipmentLine(
             equipment_code=code,
             name=spec.name,
-            state=NEVER,
-            state_name=STATE_NAMES[NEVER],
-            last_seen_at=None,
+            state=state,
+            state_name=STATE_NAMES[state],
+            last_seen_at=cursor.current_collected_at if has_signal and cursor else None,
             availability_percent=None,
             alarm_count=0,
-            segments=[],
+            segments=_segments(db, code, since, now, settings, missing) if has_signal else [],
             speeds=[],
         )
-    segments = _segments(db, code, since, now, settings)
+    segments = _segments(db, code, since, now, settings, missing)
     seconds: dict[str, int] = {}
     for s in segments:
         length = int((s.ended_at - s.started_at).total_seconds())
         seconds[s.state] = seconds.get(s.state, 0) + length
-    observed = sum(n for state, n in seconds.items() if state != DISCONNECTED)
+    observed = sum(n for state, n in seconds.items() if state not in NOT_OBSERVED)
+    halted = cursor is not None and cursor.halted
     stale = halted or (now - latest.received_at).total_seconds() > settings.iot_stale_after_seconds
     state = DISCONNECTED if stale else latest.state
     width = max(1, int((now - since).total_seconds() // SPEED_BUCKETS))
@@ -223,11 +245,29 @@ def _status_lines(
         line.equipment_code: line.line_code for line in profile_for(settings).ext_status_lines
     }
     try:
-        halted = set(
-            status_db.scalars(select(ExtStatusCursor.line_code).where(ExtStatusCursor.halted))
-        )
+        cursors = {c.line_code: c for c in status_db.scalars(select(ExtStatusCursor))}
+        # 라인 카드와 같은 기준: 수집지연이 아닌 값을 한 번이라도 받은 라인
+        with_signal = {
+            code
+            for code in line_of.values()
+            if status_db.scalar(
+                select(ExtStatusSnapshot.id)
+                .where(ExtStatusSnapshot.line_code == code, ~ExtStatusSnapshot.stale)
+                .limit(1)
+            )
+            is not None
+        }
         return [
-            _line(status_db, settings, spec, since, now, line_of[spec.code] in halted)
+            _line(
+                status_db,
+                settings,
+                spec,
+                since,
+                now,
+                cursors.get(line_of[spec.code]),
+                line_of[spec.code] in with_signal,
+                NO_RECORD,
+            )
             for spec in specs
         ]
     except SQLAlchemyError as exc:
@@ -270,7 +310,7 @@ def equipment_charts(
         else:
             lines += read
     own = [e for e in profile.equipment if e.code not in outside and e.collected]
-    lines += [_line(db, settings, spec, since, now, False) for spec in [*own, *extra]]
+    lines += [_line(db, settings, spec, since, now) for spec in [*own, *extra]]
     never += [line.name for line in lines if line.state == NEVER]
     lines = [line for line in lines if line.state != NEVER]
     running = sum(1 for line in lines if line.state == "RUN")
