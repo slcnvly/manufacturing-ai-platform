@@ -101,19 +101,26 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await modal(page).getByLabel('번호 (스캔하거나 입력하세요)').fill(target.work_order_no as string)
   // 바코드 스캐너처럼 글자 뒤에 Enter
   await page.keyboard.press('Enter')
+  const choice = await api<{ lines: unknown[]; no_choice: boolean }>(admin, 'GET', `/field/orders/${target.order_id}?process_code=${CUT}`)
+  const hasLine = choice.lines.length > 0
   await modal(page).locator('.pop-pick').first().click()
-  await expect(modal(page)).toContainText('절단 · 작업 고르기')
-  const lines = modal(page).locator('.pop-pick')
-  const hasLine = (await lines.count()) > 0
-  if (hasLine) {
+  // 줄이 여러 개일 때만 고르는 창이 나온다. 고를 것이 없으면 바로 확인 화면이 열린다
+  if (!choice.no_choice) {
+    await expect(modal(page)).toContainText('절단 · 작업 고르기')
     // 처음에는 전체 줄을 한 번에 하는 것으로 골라져 있다. 여기서는 한 줄만 고른다
     await expect(button(page, '이 작업 열기 →')).toBeEnabled()
-    await lines.first().click()
+    await modal(page).locator('.pop-pick').first().click()
+    await button(page, '이 작업 열기 →').click()
   }
-  await button(page, '이 작업 열기 →').click()
 
   // 시작 전 확인: 남은 것이 노란 줄에 보이고 시작 단추가 꺼져 있다
   await expect(page.getByRole('heading', { name: '이번 주문의 기준을 확인하세요' })).toBeVisible()
+  // 지금 어느 주문인지 보이고, 새로 고쳐도 같은 주문의 같은 단계다
+  await expect(page.getByTestId('pop-order')).toContainText(target.order_no)
+  const here = page.url()
+  await page.reload()
+  await expect(page).toHaveURL(here)
+  await expect(page.getByTestId('pop-order')).toContainText(target.order_no)
   await expect(page.getByTestId('pop-notice')).toContainText('남은 확인 2건')
   await expect(button(page, '확인 필요 2건')).toBeDisabled()
   await button(page, '이번 주문에 쓸 도면 승인').click()
@@ -128,9 +135,8 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await expect(modal(page).locator('.pop-pick.is-selected')).toBeVisible()
   await button(page, '이 자재로 투입').click()
   await checkScreen(page, 'pop-2-prep')
-  await button(page, '준비 체크').click()
-  await modal(page).getByRole('button', { name: /확인$/ }).first().click()
-  await button(page, '확인 저장').click()
+  // 확인할 것은 창을 열지 않고 그 줄을 한 번 누른다
+  await button(page, /누르면 확인$/).click()
   await expect(page.getByTestId('pop-notice')).toHaveCount(0)
   await button(page, '작업 시작').click()
 
@@ -151,6 +157,12 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await setNumber(page, '총생산', '100')
   await setNumber(page, '양품', '97')
   await setNumber(page, '불량', '2')
+  // 저장하지 않고 나가려 하면 묻는다. "계속 입력"을 누르면 넣은 값이 그대로 있다
+  await page.goBack()
+  await expect(modal(page)).toContainText('저장하지 않은 값이 있습니다')
+  await button(page, '계속 입력').click()
+  await expect(page).toHaveURL(/\/work$/)
+  await expect(modal(page).getByLabel('양품', { exact: true })).toHaveValue('97')
   await expect(page.getByTestId('quantity-gap')).toContainText('1EA 모자랍니다')
   await expect(button(page, '수량 저장')).toBeDisabled()
   await setNumber(page, '검사 대기', '1')
@@ -161,6 +173,9 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   // 오늘 작업: 진행 중으로 보인다
   await button(page, '← 오늘 작업').click()
   await expect(page.getByTestId('current-job')).toContainText(target.work_order_no as string)
+  // 새로 고쳐도 하던 작업이 먼저 보인다
+  await page.reload()
+  await expect(page.getByTestId('current-job')).toContainText(target.work_order_no as string)
   await checkScreen(page, 'pop-1-today')
   await button(page, '현재 작업 이어하기 →').click()
   await button(page, '현재 공정 실적 저장').click()
@@ -169,9 +184,8 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await expect(page.getByRole('heading', { name: '이번 작업의 수량을 확인하세요' })).toBeVisible()
   await expect(button(page, '확인 필요 1건')).toBeDisabled()
   if (hasLine) await expect(page.getByTestId('good-length')).toContainText(/97 × [\d,.]+ mm = [\d,.]+ m/)
-  await button(page, '마킹 확인').click()
-  await modal(page).getByRole('button', { name: /확인$/ }).first().click()
-  await button(page, '확인 저장').click()
+  await button(page, /누르면 확인$/).click()
+  await expect(button(page, '마감 조건 확인 · 저장 →')).toBeEnabled()
   await checkScreen(page, 'pop-4-finish')
   await button(page, '마감 조건 확인 · 저장 →').click()
   await modal(page).getByRole('button', { name: '모두 끝났습니다' }).click()
@@ -205,7 +219,27 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
   await page.goto('/shp-01')
   await page.locator('.ant-input-search input').first().fill(target.order_no)
   await page.keyboard.press('Enter')
-  await expect(page.locator('tr.ant-table-row').filter({ hasText: lot }).first()).toBeVisible()
+  const shipped = page.locator('tr.ant-table-row').filter({ hasText: lot }).first()
+  await expect(shipped).toBeVisible()
+  // SHP-01: 다발번호는 작업지시번호를 따른다. 라벨에 바코드가 나오고, 찍은 번호가 맞는지 알려 준다
+  if (hasLine) {
+    const bundle = `${target.work_order_no}-01`
+    await shipped.getByRole('button', { name: /펼치기|Expand/ }).click()
+    const group = page.getByRole('group', { name: /^출하 줄 / })
+    await expect(group).toContainText(bundle)
+    await group.getByRole('button', { name: '다발 라벨' }).click()
+    await expect(modal(page).getByRole('img', { name: `바코드 ${bundle}` })).toBeVisible()
+    await page.screenshot({ path: join(OUT, 'bundle-label.png') })
+    await modal(page).getByRole('button', { name: /닫\s?기/ }).click()
+    const scan = group.getByLabel(/^다발번호 확인 /)
+    await scan.fill('없는번호')
+    await scan.press('Enter')
+    await expect(group).toContainText('없는 다발번호입니다')
+    await scan.fill(bundle)
+    await scan.press('Enter')
+    await expect(group).toContainText('이 출하의 다발입니다.')
+    await expect(group).toContainText('모두 확인함')
+  }
 })
 
 test('61 현장 화면 — 설비 값은 연결됐을 때만 보이고 저장은 작업자가 한다 (REQ-IOT)', async ({ page }) => {

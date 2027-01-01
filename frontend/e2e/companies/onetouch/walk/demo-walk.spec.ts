@@ -117,12 +117,18 @@ const next = (page: Page, name: RegExp) => page.getByRole('main').getByRole('but
 const bar = (page: Page) => page.getByLabel('이 주문의 진행')
 
 // 현장 화면의 작업 하나: 준비부터 마감까지. 도면 승인과 코일은 작업지시마다 처음 작업에서 한 번, 초품 길이는 절단에서만 넣는다
-async function fieldJob(page: Page, walk: Walk, quantity: number, opts: { drawing?: string; coil: string; first?: string; marking: boolean }): Promise<void> {
-  await walk.tap(button(page, '이 작업 열기 →'))
+async function fieldJob(page: Page, walk: Walk, quantity: number, opts: { order: string; drawing?: string; coil: string; first?: string; marking: boolean }): Promise<void> {
+  // 줄이 여러 개면 전체 줄로 할지 한 줄씩 할지 묻는다. 고를 것이 없거나 앞 공정을 전체 줄로 했으면 바로 열린다
+  const open = button(page, '이 작업 열기 →')
+  const prep = button(page, '준비 체크')
+  await expect(open.or(prep)).toBeVisible()
+  if (await open.isVisible()) await walk.tap(open)
   await page.waitForURL(/\/pop\/jobs\/\d+/)
+  // 지금 어느 주문을 하는지 화면 위에 늘 보인다
+  await expect(page.getByTestId('pop-order')).toContainText(opts.order)
   // 준비가 덜 되면 이 단추의 글자가 "확인 필요 n건"이고 눌리지 않는다
   const start = button(page, /작업 시작/)
-  await expect(button(page, '준비 체크')).toBeVisible()
+  await expect(prep).toBeVisible()
   if (opts.drawing) {
     await walk.tap(button(page, '이번 주문에 쓸 도면 승인'))
     // 도면번호는 수주에서 이미 채워져 있다
@@ -136,10 +142,7 @@ async function fieldJob(page: Page, walk: Walk, quantity: number, opts: { drawin
     await walk.tap(button(page, '이 자재로 투입'), false)
     await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
   }
-  await walk.tap(button(page, '준비 체크'))
-  await walk.tap(modal(page).getByRole('button', { name: /확인$/ }).first())
-  await walk.tap(button(page, '확인 저장'), false)
-  await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
+  await walk.tap(button(page, /누르면 확인$/))
   await walk.tap(start)
   await page.waitForURL(/work/)
   await walk.tap(button(page, '생산 · 불량 수량 입력'))
@@ -154,12 +157,7 @@ async function fieldJob(page: Page, walk: Walk, quantity: number, opts: { drawin
   }
   await walk.tap(button(page, /^현재 공정 실적 저장/))
   await page.waitForURL(/finish/)
-  if (opts.marking) {
-    await walk.tap(button(page, '마킹 확인'))
-    await walk.tap(modal(page).getByRole('button', { name: /확인$/ }).first(), false)
-    await walk.tap(button(page, '확인 저장'), false)
-    await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
-  }
+  if (opts.marking) await walk.tap(button(page, /누르면 확인$/))
   await walk.tap(button(page, /마감 조건 확인/))
   // 묶음·포장을 마감하면 제품 LOT이 생기므로 쌓은 곳을 고른다(절단은 묻지 않는다)
   if (!opts.marking) await walk.tap(button(page, '완제품 A구역'))
@@ -262,12 +260,12 @@ for (const set of SETS) {
 
     walk.begin('07-현장')
     await walk.tap(field)
-    await fieldJob(page, walk, CHANNEL_QTY, { drawing: set.drawing, coil: set.coil, first: set.first, marking: true })
+    await fieldJob(page, walk, CHANNEL_QTY, { order: set.order, drawing: set.drawing, coil: set.coil, first: set.first, marking: true })
     await walk.tap(button(page, /^다음: 현장 화면 · 묶음/))
-    await fieldJob(page, walk, CHANNEL_QTY, { coil: set.coil, marking: false })
+    await fieldJob(page, walk, CHANNEL_QTY, { order: set.order, coil: set.coil, marking: false })
     // 각관은 절단을 따로 적지 않고 묶음·포장만 한다
     await walk.tap(page.getByRole('button', { name: /^현장 화면 · 묶음/ }))
-    await fieldJob(page, walk, TUBE_QTY, { drawing: set.drawing, coil: set.coil, marking: false })
+    await fieldJob(page, walk, TUBE_QTY, { order: set.order, drawing: set.drawing, coil: set.coil, marking: false })
 
     walk.begin('08-출하전검사')
     await walk.tap(button(page, /^다음: 출하 전 검사/))
@@ -284,6 +282,9 @@ for (const set of SETS) {
       await expect(today).toContainText(`이 주문에서 나갈 것 ${left}건`)
       await expect(today.getByRole('button', { name: '출하 완료' })).toHaveCount(left)
       await walk.tap(today.getByRole('button', { name: '출하 완료' }).first())
+      // 다발번호를 찍지 않았으면 한 번 더 묻는다(막지는 않는다)
+      await expect(modal(page)).toContainText('확인하지 않은 다발이')
+      await walk.tap(modal(page).getByRole('button', { name: '출하 완료' }))
     }
     await expect(bar(page)).toContainText('출하까지 끝난 주문입니다.')
     await expect(bar(page).getByRole('button', { name: /✓/ })).toHaveCount(8)
