@@ -2,7 +2,8 @@
 
 Autodesk Platform Services(APS)의 Automation API(AutoCAD)가 원본을 열어 DXF로 내보내고, 그 DXF에
 지금과 같은 추출 규칙(app/cad_extract.py + 회사 도면 정의)을 적용한다. 그래서 달라지는 것은
-"도면을 누가 읽는가"뿐이다. 결과는 cad_autodesk_runs에만 남기고, 지금 읽은 값·검토 결과·BOM은 바꾸지 않는다.
+"도면을 누가 읽는가"뿐이다. 결과는 cad_autodesk_runs에만 남기고, 지금 읽은 값·검토 결과·BOM은
+바꾸지 않는다.
 
 - 보내도 되는 도면은 여기서 막는다(설정으로 풀 수 없다): 실제 자료 환경은 회사 프로필이 허락한
   회사만(autodesk_real_drawings), 가상 환경은 생성기가 만든 도면만(blocked_drawing).
