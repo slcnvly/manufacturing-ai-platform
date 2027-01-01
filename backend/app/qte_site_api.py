@@ -11,6 +11,7 @@
 """
 
 import importlib
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -28,6 +29,7 @@ from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Customer, MemberSpec, Site, SpecMapping, UnitPrice, WeightRate
 from app.permissions import can_view_prices, require_permission
+from app.price_terms import price_by_term, thickness_for
 
 router = APIRouter(prefix="/qte", tags=["qte"])
 
@@ -739,13 +741,22 @@ def update_unit_price(
 # ---------------------------------------------------------------- 단가표로 하는 견적 계산
 
 
+@dataclass(frozen=True)
+class SpecChange:
+    """도면 규격이 견적 규격으로 바뀐 까닭. is_assumed = 사람이 확인해야 하는 바꿈."""
+
+    is_assumed: bool
+    note: str
+
+
 def quote_spec_for(
     db: Session, kind: str, drawing: MemberSpec, customer_id: int | None
-) -> tuple[MemberSpec, SpecMapping | None]:
-    """도면 규격 → 견적 규격. 그 거래처의 줄만 쓴다. 없거나 거래처를 모르면 그대로.
+) -> tuple[MemberSpec, SpecChange | None]:
+    """도면 규격 → 견적 규격. 거래처를 모르면 그대로.
 
-    두께를 바꾸는 규칙은 거래처마다 달랐다(확인 측정 2026-12-02). 한 거래처의 규칙을 다른
-    거래처에 쓰지 않는다. 거래처가 없는 옛 줄(customer_id NULL)은 쓰지 않는다.
+    순서: 그 거래처의 대응표(규격 하나하나) → 두께 규칙(거래처 줄 → 기본 줄) → 도면 규격 그대로.
+    거래처가 없는 옛 대응표 줄(customer_id NULL)은 쓰지 않는다. 바꿀 두께의 규격이 등록되지
+    않았으면 도면 규격을 두고 그 까닭을 돌려준다(사람이 확인한다).
     """
     if customer_id is None:
         return drawing, None
@@ -756,11 +767,22 @@ def quote_spec_for(
             SpecMapping.customer_id == customer_id,
         )
     )
-    if mapping is None:
+    if mapping is not None:
+        target = db.get(MemberSpec, mapping.quote_spec_id)
+        assert target is not None
+        basis = "거래처 대응표(가정 값)" if mapping.is_assumed else "거래처 대응표"
+        return target, SpecChange(
+            mapping.is_assumed, f"도면 규격 {drawing.spec_code}을(를) {basis}로 바꾼 값입니다."
+        )
+    thickness = thickness_for(db, kind, drawing, customer_id)
+    if thickness is None:
         return drawing, None
-    target = db.get(MemberSpec, mapping.quote_spec_id)
-    assert target is not None
-    return target, mapping
+    change = f"도면 {_num(drawing.thickness)}T → 견적 {_num(thickness.quote_thickness)}T"
+    if thickness.spec is None:
+        return drawing, SpecChange(
+            True, f"{change}로 바꿔야 하지만 그 두께의 규격이 등록되지 않았습니다."
+        )
+    return thickness.spec, SpecChange(False, f"{change}(두께 규칙)")
 
 
 def rate_for(
@@ -814,6 +836,8 @@ class QuoteMemberIn(BaseModel):
     direct_processing_per_kg: Money | None = None
     # 견적에 쓰는 규격(부재 줄에 저장한 것). 비우면 거래처 대응표로 찾는다
     quote_spec_code: Code | None = None
+    # 타공 여부(등급 단가가 타공과 무타공을 나눈다). 모르면 비운다
+    is_punched: bool | None = None
 
     _strip = field_validator("name")(_text)
 
@@ -853,7 +877,8 @@ class SiteQuoteLineOut(BaseModel):
     drawing_spec_code: str | None = None
     quote_spec_code: str | None = None
     mapping_assumed: bool | None = None
-    # customer = 거래처(협의) 단가, general = 일반 단가, direct = 직접 입력, null = 단가 없음
+    # customer = 거래처(협의) 단가, grade = 등급이나 거래처의 방식으로 정한 단가,
+    # general = 일반 단가, direct = 직접 입력, null = 단가 없음
     rate_source: str | None = None
     length_mm: Decimal | None = None
     quantity: Decimal | None = None
@@ -896,6 +921,8 @@ def compute_site_quote(
     rates: dict[str, Any] = {}
     members = []
     extras: list[dict[str, Any]] = []
+    # 금액을 볼 수 없는 역할에는 보내지 않는 안내
+    price_notes = set(PRICE_NOTES)
     for index, m in enumerate(body.members):
         drawing = _spec(db, kind, m.spec_code)
         target, mapping = quote_spec_for(db, kind, drawing, customer_id)
@@ -904,9 +931,20 @@ def compute_site_quote(
             # 줄에 저장한 견적 규격이 대응표의 값과 다르다 → 사람이 고른 것
             target, mapping, chosen_by_person = _spec(db, kind, m.quote_spec_code), None, True
         rate, source = rate_for(db, kind, target.id, customer_id, body.quote_date)
+        term = (
+            None
+            if customer_id is None
+            else price_by_term(db, kind, customer_id, target.shape, m.is_punched, body.quote_date)
+        )
+        if term is not None:
+            price_notes.add(term.reason)
         notes = []
         if mapping is not None:
-            notes.append(f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}")
+            notes.append(
+                f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}"
+                if target.id != drawing.id
+                else mapping.note
+            )
         elif chosen_by_person and target.id != drawing.id:
             notes.append(
                 f"도면 규격 {drawing.spec_code} → 견적 규격 {target.spec_code}(사람이 고름)"
@@ -927,6 +965,18 @@ def compute_site_quote(
                 unit_weight_kg_per_m=target.unit_weight_kg_per_m,
                 material_cost_per_kg=material if visible else None,
                 processing_cost_per_kg=processing if visible else None,
+            )
+            adjustment = m.adjustment_per_kg
+        elif term is not None:
+            # 거래처의 방식(등급, 전용, 협의)으로 정한다. 협의면 값이 없어 빠진 입력값이다.
+            # 판매 단가 한 값이라 자재 쪽에 넣고 가공비는 0으로 둔다
+            source = "grade" if term.price is not None else None
+            notes.append(term.reason)
+            known = visible and term.price is not None
+            rates[key] = engine.SpecRate(
+                unit_weight_kg_per_m=target.unit_weight_kg_per_m,
+                material_cost_per_kg=term.price if known else None,
+                processing_cost_per_kg=Decimal(0) if known else None,
             )
             adjustment = m.adjustment_per_kg
         else:
@@ -1010,7 +1060,7 @@ def compute_site_quote(
                 unit_price=price_value(line.unit_price),
                 amount=price_value(line.amount),
                 missing=clean(line.missing),
-                notes=[n for n in extra["notes"] if visible or n not in PRICE_NOTES],
+                notes=[n for n in extra["notes"] if visible or n not in price_notes],
             )
         )
     all_notes: list[str] = []
