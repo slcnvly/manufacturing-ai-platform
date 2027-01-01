@@ -11,7 +11,7 @@
 - 받은 비트표의 내용은 저장소에 넣지 않는다. 서버에서 이 두 명령으로 DB에 넣는다.
 - 적용 시작일은 받은 표에 없어 명령에서 받는다(표가 확정된 날. 뜻이 바뀐 새 표는 새 날짜로 쌓인다).
 - 마스크는 옮기지 않는다(공통 명령이 비트에서 다시 계산한다).
-- 알람 열은 "알람"이면 참, 비었으면 거짓이다.
+- 알람 열은 "알람"이나 "Y"(받은 표의 표기)면 참, 비었으면 거짓이다.
 - 형식이 틀린 줄이 하나라도 있으면 줄 번호와 함께 알리고 아무것도 쓰지 않는다.
 """
 
@@ -32,7 +32,7 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("설명문", "description"),
 )
 ALARM_COLUMN = "알람"
-ALARM_WORD = "알람"
+ALARM_WORDS = ("알람", "Y")
 OUT_HEADER = (*(name for _, name in COLUMNS), "is_alarm", "effective_from")
 
 
@@ -56,8 +56,9 @@ def convert(text: str, effective_from: date) -> tuple[str, int]:
     count = 0
     for line_no, row in enumerate(reader, start=2):
         flag = (row.get(ALARM_COLUMN) or "").strip()
-        if flag not in ("", ALARM_WORD):
-            problems.append(f"{line_no}번째 줄: 알람 열은 비우거나 '{ALARM_WORD}'이어야 합니다")
+        if flag and flag not in ALARM_WORDS:
+            words = "'이나 '".join(ALARM_WORDS)
+            problems.append(f"{line_no}번째 줄: 알람 열은 비우거나 '{words}'이어야 합니다")
             continue
         writer.writerow(
             [

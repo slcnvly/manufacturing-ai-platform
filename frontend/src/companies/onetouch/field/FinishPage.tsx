@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { pickCase, useCase, useGo } from '../../../components/currentCase'
-import { ChecksDialog, CloseDialog, QuantityDialog } from '../../../field/dialogs'
+import { CheckRows, ChecksDialog, CloseDialog, QuantityDialog } from '../../../field/dialogs'
 import { numberText } from '../../../field/format'
 import { BigButton, Card, FieldScreen } from '../../../field/ui'
 import type { JobPageProps } from '../../index'
@@ -122,11 +122,7 @@ export function FinishPage({ job, setup }: JobPageProps) {
             ) : (
               <div className="pop-muted">제품 LOT은 {setup.processes.find((p) => p.code === setup.lot_process)?.name} 공정을 마감할 때 생깁니다</div>
             )}
-            {checks.map((c) => (
-              <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
-                {c.label} · {c.result === null ? '확인 필요' : '확인함'}
-              </div>
-            ))}
+            <CheckRows job={job} stage="close" canWrite={setup.can_write} />
           </Card>
         </div>
       </div>

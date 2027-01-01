@@ -1,23 +1,28 @@
 """견적 작성 도구 (QTE-03): 현장의 부재 목록에서 견적서를 만든다.
 
-견적서의 순서: 부재 줄(품목/규격, 길이, 수량, 중량, kg 단가, 금액) → 볼트 → 운반비 → 차감 → 합계.
+견적서의 순서: 부재 줄(품목/규격, 길이, 수량, 중량, kg 단가, 금액) → 볼트 → 운반비 → 네고 → 합계.
 명세(부재 줄)가 앞에 오고 합계가 뒤에 온다.
 
 값의 출처와 상태
 - 길이·수량: 도면의 표에서 읽었거나 사람이 넣은 값 = 확실. 도면의 글자·치수에서 읽고 사람이 고치지
   않은 값 = 추정(약하게 읽힘). 줄을 새로 더하면 없음.
-- 견적 규격: 줄에 사람이 고른 규격이 있으면 확실. 거래처 대응표로 두께를 바꾼 값이 가정 값이면 추정.
+- 견적 규격: 줄에 사람이 고른 규격이 있으면 확실. 거래처 대응표로 바꾼 값이 가정 값이면 추정,
+  두께 규칙으로 바꿨으면 회사 기준(바꿀 규격이 없으면 도면 규격을 두고 추정).
   여기서는 고치지 않는다(부재 목록 화면에서 고른다).
 - 단중(kg/m): 규격의 단중 = 확실. 규격에 단중이 없으면 없음.
-- kg 단가: 그 거래처의 단가(견적일 기준) = 확실. 없으면 그 거래처·규격의 지난 견적 → 일반 단가 →
+- kg 단가: 거래처의 단가 방식(등급/전용/협의)이 있으면 그것만 쓴다. 등급·전용 = 회사 기준(타공
+  여부를 모르면 추정), 협의 = 늘 없음(추천하지 않고 사람이 넣는다). 방식이 없는 거래처는
+  그 거래처의 단가(견적일 기준) = 확실 → 그 거래처·규격의 지난 견적 → 일반 단가 →
   같은 규격의 지난 견적 순서로 추정. 아무것도 없으면 없음.
 - 볼트 세트: 단가는 개수 단가표(확실) 또는 지난 견적(추정), 수량은 지난 견적(부재 수가
   가까운 건)으로 추정, 없으면 없음.
 - 운반비: 지난 견적(중량이 가까운 건, 같은 거래처 먼저)으로 추정, 없으면 없음.
+  기준표(차종 × 지역)에서 고르면 회사 기준이다. 상차도는 금액 0의 "운반비 별도" 줄이다.
 추천 방법은 저장소 밖에서 실제 자료로 겨뤄 고른다(결과는 결정 기록). 값은 모두 DB에서 온다.
 """
 
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -35,6 +40,7 @@ from app.estimate import (
     Computed,
     EstimateKit,
     FirstStep,
+    Preset,
     Section,
     SourceOption,
     SummaryRow,
@@ -55,6 +61,7 @@ from app.models import (
     SiteDrawing,
     UnitPrice,
 )
+from app.price_terms import price_by_term, transport_rates
 from app.qte_site_api import quote_spec_for, rate_for
 
 SOURCE = "member_list"
@@ -67,6 +74,9 @@ METHODS: dict[str, Method] = {
     "볼트 세트 단가": "latest",
     "운반비": "median",
 }
+
+# 그 줄을 마지막으로 고친 사람(화면에만 보이고 견적서에는 나가지 않는다)
+_WRITER = Column("writer", "넣은 사람", "text", derived=True, internal=True, writer=True, width=90)
 
 SECTIONS = (
     Section(
@@ -102,15 +112,28 @@ SECTIONS = (
     Section(
         "transport",
         "운반비",
-        (Column("name", "내용", "text"), Column("price", "금액", "money", "원")),
+        (
+            Column("name", "내용", "text"),
+            Column("price", "기준 금액", "money", "원", internal=True),
+            Column("adjust", "현장 조건 가감", "money", "원", allow_negative=True, internal=True),
+            Column("reason", "가감 이유", "text", internal=True, width=160),
+            _WRITER,
+            Column("amount", "금액", "money", "원", derived=True),
+        ),
         addable=True,
+        hint="금액 = 기준 금액 + 현장 조건 가감. 더하거나 뺐으면 이유를 적어야 확정할 수 있습니다.",
     ),
     Section(
         "deduction",
-        "차감",
-        (Column("name", "내용", "text"), Column("price", "차감 금액", "money", "원")),
+        "네고",
+        (
+            Column("name", "내용", "text"),
+            Column("price", "네고 금액", "money", "원"),
+            Column("reason", "이유", "text", internal=True, width=200),
+            _WRITER,
+        ),
         addable=True,
-        hint="합계에서 빼는 금액입니다.",
+        hint="합계에서 빼는 금액입니다. 이유를 적어야 확정할 수 있습니다.",
     ),
 )
 
@@ -147,11 +170,10 @@ def _member_values(
         chosen = db.get(MemberSpec, line.quote_spec_id) if line.quote_spec_id else None
         if chosen is not None and chosen.id != target.id:
             target = chosen
-        elif mapping is not None and mapping.is_assumed:
-            spec.state, spec.origin = "estimated", "default"
-            spec.reason = (
-                f"도면 규격 {drawing.spec_code}을(를) 거래처 대응표(가정 값)로 바꾼 값입니다."
-            )
+        elif mapping is not None:
+            spec.state = "estimated" if mapping.is_assumed else "sure"
+            spec.origin = "default" if mapping.is_assumed else "standard"
+            spec.reason = mapping.note
         spec.text_value = target.spec_code
         out.append(spec)
         weak = line.origin in _WEAK_ORIGINS and not line.is_edited
@@ -171,16 +193,31 @@ def _member_values(
             weight += line_weight(target.unit_weight_kg_per_m, line.length_mm, line.quantity)
         out.append(unit_weight)
         count += line.quantity
-        out.append(_price(context, key, sort, target, customer))
+        out.append(_price(context, key, sort, target, customer, line.is_punched))
     return out, count, weight
 
 
 def _price(
-    context: BuildContext, key: str, sort: int, spec: MemberSpec, customer: Customer
+    context: BuildContext,
+    key: str,
+    sort: int,
+    spec: MemberSpec,
+    customer: Customer,
+    is_punched: bool | None,
 ) -> ValueDraft:
     db, kind = context.db, context.settings.data_kind
     own, wide = f"kg|{customer.customer_code}|{spec.spec_code}", f"kg|*|{spec.spec_code}"
     draft = ValueDraft("members", key, sort, "unit_price", "money", rec_key=own)
+    term = price_by_term(db, kind, customer.id, spec.shape, is_punched, context.quote_date)
+    if term is not None:
+        draft.value, draft.reason = term.price, term.reason
+        if term.price is None:
+            draft.state, draft.origin = "missing", "none"
+        elif term.punch_unknown:
+            draft.state, draft.origin = "estimated", "default"
+        else:
+            draft.origin = "standard"
+        return draft
     rate, source = rate_for(db, kind, spec.id, customer.id, context.quote_date)
     if rate is not None and source == "customer":
         draft.value = (
@@ -263,6 +300,15 @@ def _bolt_values(context: BuildContext, count: Decimal) -> list[ValueDraft]:
     return out
 
 
+def _side_cells(section: str, key: str, sort: int) -> list[ValueDraft]:
+    """운반비의 가감(처음은 0)과 이유, 네고의 이유. 이유는 비운 채로 둔다."""
+    reason = ValueDraft(section, key, sort, "reason", "text", origin="default")
+    if section != "transport":
+        return [reason]
+    adjust = ValueDraft(section, key, sort, "adjust", "money", Decimal(0), origin="default")
+    return [adjust, reason]
+
+
 def build(context: BuildContext) -> Built:
     db, kind = context.db, context.settings.data_kind
     member_list = db.get(MemberList, context.source_id) if context.source_id is not None else None
@@ -294,6 +340,7 @@ def build(context: BuildContext) -> Built:
         ),
     )
     values.append(transport)
+    values += _side_cells("transport", "transport:1", sort)
     notes = [str(n) for n in member_list.notes][:20]
     if member_list.status != "confirmed":
         notes.append("부재 목록이 아직 확정 전입니다. 목록을 고치면 견적을 새로 만들어 주세요.")
@@ -323,7 +370,7 @@ def compute(cells: Cells) -> Computed:
     bolts = sum((amounts[k] for k in cells.lines("bolts")), Decimal(0))
     for section in ("transport", "deduction"):
         for key in cells.lines(section):
-            amounts[key] = won(cells.number(key, "price"))
+            amounts[key] = won(cells.number(key, "price") + cells.number(key, "adjust"))
     transport = sum((amounts[k] for k in cells.lines("transport")), Decimal(0))
     deduction = sum((amounts[k] for k in cells.lines("deduction")), Decimal(0))
     total = members + bolts + transport - deduction
@@ -333,7 +380,8 @@ def compute(cells: Cells) -> Computed:
         SummaryRow("transport", "운반비", transport),
     ]
     if deduction:
-        rows.append(SummaryRow("deduction", "차감", -deduction))
+        rows.append(SummaryRow("before", "네고 전 합계", total + deduction))
+        rows.append(SummaryRow("deduction", "네고", -deduction))
     rows.append(SummaryRow("total", "합계(부가세 별도)", total, strong=True))
     return Computed(amounts=amounts, summary=tuple(rows), total=total, derived=derived)
 
@@ -350,8 +398,50 @@ _NEW_LINES: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {
     ),
     "bolts": ("새 볼트 품목", (("quantity", "number"), ("unit_price", "money"))),
     "transport": ("새 운반 항목", (("price", "money"),)),
-    "deduction": ("새 차감 항목", (("price", "money"),)),
+    "deduction": ("네고", (("price", "money"),)),
 }
+
+# 상차도(거래처가 차를 부른다): 금액 없이 견적서에 한 줄로만 적는다
+NO_TRANSPORT = Preset("none", "운반비 별도(상차도)", Decimal(0))
+
+
+def presets(db: Session, settings: Settings, section: str, on: date) -> Sequence[Preset]:
+    """운반비 기준표(차종 × 지역)와 상차도."""
+    rates = transport_rates(db, settings.data_kind, on)
+    return [
+        *(Preset(f"rate:{r.id}", f"{r.region} {r.vehicle}", r.amount) for r in rates),
+        NO_TRANSPORT,
+    ]
+
+
+def fill_preset(drafts: list[ValueDraft], chosen: Preset) -> list[ValueDraft]:
+    for draft in drafts:
+        if draft.field == "name":
+            draft.text_value = chosen.label
+        elif draft.field == "price":
+            draft.value, draft.state, draft.origin = chosen.amount, "sure", "standard"
+            draft.reason = None if chosen.key == NO_TRANSPORT.key else "운반비 기준표의 금액입니다."
+    return drafts
+
+
+NEED_ADJUST_REASON = "운반비를 더하거나 뺀 이유를 적어 주세요."
+NEED_NEGO_REASON = "네고 이유를 적어 주세요."
+
+
+def line_blockers(cells: Cells) -> list[str]:
+    """금액을 사람이 바꾼 줄에는 이유가 있어야 확정할 수 있다."""
+    found = []
+    if any(
+        cells.number(key, "adjust") and not cells.text(key, "reason")
+        for key in cells.lines("transport")
+    ):
+        found.append(NEED_ADJUST_REASON)
+    if any(
+        cells.number(key, "price") and not cells.text(key, "reason")
+        for key in cells.lines("deduction")
+    ):
+        found.append(NEED_NEGO_REASON)
+    return found
 
 
 def new_line(section: str, number: int) -> list[ValueDraft]:
@@ -375,6 +465,8 @@ def new_line(section: str, number: int) -> list[ValueDraft]:
                 reason="도면에 없어 새로 더한 줄입니다. 값을 넣어 주세요.",
             )
         )
+    if section in ("transport", "deduction"):
+        out += _side_cells(section, key, sort)
     return out
 
 
@@ -514,6 +606,10 @@ KIT = EstimateKit(
     new_line=new_line,
     sources=sources,
     drawings=drawings,
+    preset_sections=("transport",),
+    presets=presets,
+    fill_preset=fill_preset,
+    line_blockers=line_blockers,
     methods=dict(METHODS),
     document_title="견 적 서",
 )
