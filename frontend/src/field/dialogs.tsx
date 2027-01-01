@@ -315,7 +315,7 @@ export function CheckRows({ job, stage, canWrite }: { job: JobDetail; stage: Che
           ) : (
             <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
               {c.result === null ? '' : '☑ '}
-              {c.label} · {c.result === null ? '확인 필요' : c.result === 'ok' ? '확인함' : '해당 없음'}
+              {c.label} · {c.result === null ? '확인 필요' : c.result === 'ok' ? '확인함' : `해당 없음 (${c.note ?? ''})`}
             </div>
           ),
         )}
