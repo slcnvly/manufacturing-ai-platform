@@ -278,13 +278,18 @@ def get_case(
     site: Annotated[int | None, Query(ge=1)] = None,
     estimate: Annotated[int | None, Query(ge=1)] = None,
     order: Annotated[str | None, Query(max_length=50)] = None,
-) -> CaseOut:
-    """현장 번호·견적·수주번호(작업지시번호) 가운데 하나로 그 주문의 단계와 다음 할 일을 본다."""
+) -> CaseOut | None:
+    """현장 번호·견적·수주번호(작업지시번호) 가운데 하나로 그 주문의 단계와 다음 할 일을 본다.
+
+    order는 목록 화면의 찾는 말이기도 해서, 이어진 현장이 없으면 오류가 아니라 빈 값이다.
+    """
     profile = profile_for(settings)
     if not profile.weight_quote_module:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_USED)
     found = _find_site(db, settings, site, estimate, order)
     if found is None:
+        if order and site is None and estimate is None:
+            return None
         raise HTTPException(status.HTTP_404_NOT_FOUND, NO_CASE)
     role = current.user.role
     customer = db.scalar(select(Customer.customer_name).where(Customer.id == found.customer_id))
