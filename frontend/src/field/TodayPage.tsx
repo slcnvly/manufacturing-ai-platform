@@ -1,12 +1,13 @@
 // 현장 화면 첫 장: 오늘 작업(PRC-01). 공정 하나를 골라 진행 중·대기·오늘 완료를 본다.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Spin } from 'antd'
-import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useEffect, useRef, useState } from 'react'
+import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../api/client'
 import type { CompanyFieldScreens } from '../companies'
 import { fieldFetch, useStoreJob } from './api'
 import { dateText, numberText } from './format'
+import { FieldOrder, useLastJob } from './lastJob'
 import type { FieldLine, FieldSetup, JobDetail, OrderCard, OrderChoices, Today } from './types'
 import { BigButton, Card, FieldDialog, FieldScreen, TextField } from './ui'
 
@@ -47,14 +48,22 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
   const [picked, setPicked] = useState<Tab | null>(null)
   const [dialog, setDialog] = useState<'process' | 'search' | 'more' | null>(null)
   const [picking, setChoosing] = useState<OrderCard | null>(null)
-  // 주문의 진행 띠("다음: 현장 화면 ○○")로 오면 주소의 order(작업지시번호)로 그 작업을 고르는 창이 바로 열린다
+  const last = useLastJob()
+  // 주문의 진행 띠("다음: 현장 화면 ○○")로 오면 주소의 order(작업지시번호)의 작업을 연다.
+  // 이미 열어 둔 작업이 있으면 그 화면으로 바로 가고, 없으면 고르는 창을 연다. 이 주소는 지나가는
+  // 자리라 방문 기록에 남기지 않는다(뒤로 가면 온 곳으로 돌아간다)
   const wanted = params.get('order')
   const linked = useQuery({
-    queryKey: ['field', 'lookup', process, wanted],
+    queryKey: ['field', 'linked', process, wanted],
     queryFn: () => fieldFetch<OrderCard[]>('/field/lookup', { query: { no: wanted ?? '', process_code: process } }),
     enabled: wanted !== null,
+    // 다시 오면 그때의 작업을 새로 읽는다
+    gcTime: 0,
+    staleTime: Infinity,
   })
-  const choosing = picking ?? (wanted !== null && linked.data?.length === 1 ? linked.data[0] : null)
+  const found = wanted === null ? undefined : linked.data
+  const sameOrder = found !== undefined && found.length > 0 && found.every((c) => c.order_id === found[0].order_id)
+  const choosing = picking ?? (sameOrder ? found[0] : null)
   const closeChoosing = () => {
     setChoosing(null)
     // 작업을 열어 이미 그 작업의 화면으로 옮겨 간 뒤에도 불린다. 그때 주소를 고치면 이 화면으로 되돌아온다
@@ -71,16 +80,20 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
     waiting: today?.waiting_total ?? 0,
     done: today?.done.length ?? 0,
   }
-  // 고르지 않았으면 할 일이 있는 쪽을 먼저 연다
-  const tab = picked ?? (counts.in_progress > 0 ? 'in_progress' : 'waiting')
+  // 하던 작업(없으면 하던 주문의 이 공정 작업)을 먼저 크게 보인다
+  const left = [...(today?.in_progress ?? []), ...(today?.waiting ?? [])]
+  const mine = last ? (left.find((c) => c.job_id !== null && c.job_id === last.job_id) ?? left.find((c) => c.order_id === last.order_id)) : undefined
+  const working = mine !== undefined && (today?.in_progress.includes(mine) ?? false)
+  // 고르지 않았으면 하던 작업이 있는 쪽을, 그것도 없으면 할 일이 있는 쪽을 먼저 연다
+  const tab = picked ?? (mine ? (working ? 'in_progress' : 'waiting') : counts.in_progress > 0 ? 'in_progress' : 'waiting')
   const cards = today?.[tab] ?? []
-  const current = tab === 'in_progress' ? cards[0] : undefined
-  const next = today?.waiting[0]
+  const current = mine && cards.includes(mine) ? mine : tab === 'in_progress' ? cards[0] : undefined
+  const next = today?.waiting.find((c) => c !== current)
   const open = (card: OrderCard) => {
     if (card.job_id === null) setChoosing(card)
     else void navigate(jobPath(card, setup))
   }
-  const first = today?.in_progress.find((c) => c.remaining.length > 0) ?? today?.waiting.find((c) => c.job_id !== null && c.remaining.length > 0)
+  const first = (mine && mine.remaining.length > 0 ? mine : undefined) ?? today?.in_progress.find((c) => c.remaining.length > 0) ?? today?.waiting.find((c) => c.job_id !== null && c.remaining.length > 0)
   const row = (card: OrderCard) => (
     <button key={card.job_id ?? `o${card.order_id}`} type="button" className="pop-pick" onClick={() => open(card)}>
       <span>
@@ -92,7 +105,10 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
       <span>{tab === 'done' ? '보기' : '열기'} →</span>
     </button>
   )
+  // 주소의 번호로 이미 열어 둔 작업을 찾았다: 그 화면으로 바로 간다
+  if (sameOrder && picking === null && found[0].job_id !== null) return <Navigate to={jobPath(found[0], setup)} replace />
   return (
+    <FieldOrder order={last}>
     <FieldScreen
       name="현장 작업"
       title="오늘 할 일"
@@ -144,14 +160,14 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
             {current ? (
               <>
                 <div className="pop-list">
-                  <Card title={`진행 중 · ${current.process_name}`} testId="current-job">
+                  <Card title={`${tab === 'in_progress' ? '진행 중' : '하던 주문'} · ${current.process_name}`} testId="current-job">
                     <div className="pop-big">{cardTitle(current, screens.words)}</div>
                     <div>{cardDetail(current)}</div>
                     <BigButton kind="main" wide className="pop-end" onClick={() => open(current)}>
                       현재 작업 이어하기 →
                     </BigButton>
                   </Card>
-                  {cards.slice(1).map(row)}
+                  {cards.filter((c) => c !== current).map(row)}
                 </div>
                 <Card tint title={<span className="pop-muted">다음 작업</span>} testId="next-job">
                   {next ? (
@@ -200,9 +216,13 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
           onClose={() => setDialog(null)}
           onPick={(card) => {
             setDialog(null)
-            setChoosing(card)
+            open(card)
           }}
         />
+      )}
+      {/* 주소의 번호에 작업지시가 여럿이거나 하나도 없으면 찾기 창에 그대로 보인다 */}
+      {found !== undefined && !sameOrder && picking === null && (
+        <SearchDialog title={screens.words.search} process={process} words={screens.words} initial={wanted ?? ''} onClose={closeChoosing} onPick={open} />
       )}
       {dialog === 'more' && (
         <FieldDialog title="더 보기" onClose={() => setDialog(null)} width={560}>
@@ -211,8 +231,9 @@ export function TodayPage({ setup, screens }: { setup: FieldSetup; screens: Comp
           </BigButton>
         </FieldDialog>
       )}
-      {choosing && <OpenDialog card={choosing} setup={setup} words={screens.words} onClose={closeChoosing} />}
+      {choosing && <OpenDialog key={choosing.order_id} card={choosing} setup={setup} words={screens.words} passing={wanted !== null} onClose={closeChoosing} />}
     </FieldScreen>
+    </FieldOrder>
   )
 }
 
@@ -251,15 +272,16 @@ function ProcessDialog({ setup, now, onPick, onClose }: { setup: FieldSetup; now
 }
 
 // 번호 입력칸. 바코드 스캐너는 이 칸에 글자를 넣고 Enter를 보낸다.
-function SearchDialog({ title, process, words, onPick, onClose }: {
+function SearchDialog({ title, process, words, initial = '', onPick, onClose }: {
   title: string
   process: string
   words: CompanyFieldScreens['words']
+  initial?: string
   onPick: (card: OrderCard) => void
   onClose: () => void
 }) {
-  const [text, setText] = useState('')
-  const [asked, setAsked] = useState('')
+  const [text, setText] = useState(initial)
+  const [asked, setAsked] = useState(initial)
   const found = useQuery({
     queryKey: ['field', 'lookup', process, asked],
     queryFn: () => fieldFetch<OrderCard[]>('/field/lookup', { query: { no: asked, process_code: process } }),
@@ -282,13 +304,13 @@ function SearchDialog({ title, process, words, onPick, onClose }: {
       {found.data?.length === 0 && <div className="pop-muted">같은 번호의 작업이 없습니다.</div>}
       <div className="pop-list">
         {found.data?.map((card) => (
-          <button key={card.order_id} type="button" className="pop-pick" onClick={() => onPick(card)}>
+          <button key={card.job_id ?? `o${card.order_id}`} type="button" className="pop-pick" onClick={() => onPick(card)}>
             <span>
               <b>{cardTitle(card, words)}</b>
               <br />
               <span className="pop-muted">{cardDetail(card)}</span>
             </span>
-            <span>고르기 →</span>
+            <span>{card.job_id === null ? '고르기' : '이어하기'} →</span>
           </button>
         ))}
       </div>
@@ -297,7 +319,14 @@ function SearchDialog({ title, process, words, onPick, onClose }: {
 }
 
 // 작업 고르기: 부위(BOM)나 작업지시 줄이 있으면 하나를 고른다. 고르면 확인 화면이 열린다.
-function OpenDialog({ card, setup, words, onClose }: { card: OrderCard; setup: FieldSetup; words: CompanyFieldScreens['words']; onClose: () => void }) {
+// 고를 것이 없으면 창을 보이지 않고 바로 연다. passing = 지나가는 주소에서 열었다(방문 기록에 남기지 않는다)
+function OpenDialog({ card, setup, words, passing, onClose }: {
+  card: OrderCard
+  setup: FieldSetup
+  words: CompanyFieldScreens['words']
+  passing: boolean
+  onClose: () => void
+}) {
   const navigate = useNavigate()
   const store = useStoreJob()
   const client = useQueryClient()
@@ -313,37 +342,39 @@ function OpenDialog({ card, setup, words, onClose }: { card: OrderCard; setup: F
   const lines = inspecting ? [] : (choices.data?.lines ?? [])
   // 줄이 여럿이어도 고르지 않으면 작업지시 전체를 한 번에 하는 작업이다
   const ready = choices.isSuccess && (parts.length === 0 || part !== null)
+  const openJob = async () => {
+    const job = await fieldFetch<JobDetail>('/field/jobs', {
+      method: 'POST',
+      body: {
+        production_order_id: card.order_id,
+        process_code: card.process_code,
+        part: part ?? '',
+        work_order_line_id: line?.id ?? null,
+        rework,
+      },
+    })
+    store(job)
+    await client.invalidateQueries({ queryKey: ['field', 'today'] })
+    void navigate(jobPath(job.card, setup), { replace: passing })
+  }
+  const atOnce = setup.can_write && choices.data?.no_choice === true
+  const started = useRef(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!atOnce || started.current) return
+    started.current = true
+    // 열지 못하면 창을 보인다. 다시 누르면 까닭이 나온다
+    openJob().catch(() => setFailed(true))
+  })
+  if (choices.isPending || (atOnce && !failed)) return <Spin fullscreen description="작업을 여는 중…" />
   return (
     <FieldDialog
       title={`${card.process_name} · 작업 고르기`}
       onClose={onClose}
-      save={
-        setup.can_write
-          ? {
-              label: '이 작업 열기 →',
-              disabled: !ready,
-              action: async () => {
-                const job = await fieldFetch<JobDetail>('/field/jobs', {
-                  method: 'POST',
-                  body: {
-                    production_order_id: card.order_id,
-                    process_code: card.process_code,
-                    part: part ?? '',
-                    work_order_line_id: line?.id ?? null,
-                    rework,
-                  },
-                })
-                store(job)
-                await client.invalidateQueries({ queryKey: ['field', 'today'] })
-                void navigate(jobPath(job.card, setup))
-              },
-            }
-          : undefined
-      }
+      save={setup.can_write ? { label: '이 작업 열기 →', disabled: !ready, action: openJob } : undefined}
     >
       <div className="pop-big">{cardTitle(card, words)}</div>
       <div className="pop-muted">{cardDetail(card)}</div>
-      {choices.isPending && <Spin />}
       {choices.isError && (
         <div className="pop-fail" role="alert">
           {errorMessage(choices.error)}

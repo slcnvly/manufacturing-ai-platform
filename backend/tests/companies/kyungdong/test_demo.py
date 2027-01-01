@@ -47,7 +47,12 @@ def test_adm04_demo_recommends_control_and_transport(
         kit = client.get("/qte/estimate-kit").json()
         source_type = next(iter(kit["source_types"]))
         sources = client.get("/qte/estimate-sources", params={"source_type": source_type}).json()
-        body = {"source_type": source_type, "source_id": sources["items"][0]["source_id"]}
+        # 시연 자료에 이 도면의 견적이 이미 있어 하나 더 만든다고 알린다
+        body = {
+            "source_type": source_type,
+            "source_id": sources["items"][0]["source_id"],
+            "again": True,
+        }
         estimate = client.post("/qte/estimates", json=body, headers=CSRF).json()
         prices = {
             (section["key"], line["line_key"]): cell

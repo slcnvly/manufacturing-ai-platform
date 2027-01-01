@@ -67,6 +67,8 @@ def run(api: Caller, values: Values, today: date, count: int = DEFAULT_COUNT) ->
                 "source_type": source_type,
                 "source_id": items[index % len(items)]["source_id"],
                 "quote_date": (today - timedelta(days=STEP_DAYS * (count - index))).isoformat(),
+                # 자료가 적으면 같은 자료로 여러 건을 만든다
+                "again": True,
             }
             _, estimate = api.call("POST", "/qte/estimates", body)
             _fill(api, estimate, values, 1 + STEP_PERCENT * index / 100)

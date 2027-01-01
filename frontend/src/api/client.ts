@@ -11,13 +11,21 @@ export const PASSWORD_CHANGE_REQUIRED = 'password_change_required'
 export class ApiError extends Error {
   readonly status: number
   readonly code: string | undefined
+  // 이미 있어서 만들지 않은 것(409, code = already_exists): 화면이 "이어서 하기"를 보인다
+  readonly existing: Existing | undefined
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, existing?: Existing) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.existing = existing
   }
+}
+
+export interface Existing {
+  id: number
+  label: string
 }
 
 type AuthErrorListener = (error: ApiError) => void
@@ -60,6 +68,7 @@ const FALLBACK_MESSAGES: Record<number, string> = {
 async function toApiError(response: Response): Promise<ApiError> {
   let message = FALLBACK_MESSAGES[response.status] ?? '요청을 처리하지 못했습니다.'
   let code: string | undefined
+  let existing: Existing | undefined
   try {
     const body: unknown = await response.json()
     if (typeof body === 'object' && body !== null) {
@@ -69,11 +78,14 @@ async function toApiError(response: Response): Promise<ApiError> {
       if ('code' in body && typeof body.code === 'string') {
         code = body.code
       }
+      if ('existing' in body && typeof body.existing === 'object' && body.existing !== null) {
+        existing = body.existing as Existing
+      }
     }
   } catch {
     // 본문이 JSON이 아니면 기본 문구를 쓴다.
   }
-  return new ApiError(response.status, message, code)
+  return new ApiError(response.status, message, code, existing)
 }
 
 export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {

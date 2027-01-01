@@ -915,7 +915,8 @@ test.describe('관리자', () => {
 test.describe('영업·견적 역할', () => {
   test.use({ storageState: stateOf('estimator') })
 
-  test('29c 끝까지 가는 한 건(앞) — 도면 BOM에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+  test('29c 끝까지 가는 한 건(앞) — 도면 BOM에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page, watch }) => {
+    watch.allow(409) // 29b가 같은 도면으로 견적을 이미 만들었다: 서버가 먼저 묻고, 하나 더 만든다
     await confirmEstimate(page, `${FLOW.drawingNo}_vessel.dxf`, CASE_TITLE, '29c', true)
     // 견적 담당은 금액을 본다
     await expect(page.getByLabel('합계 요약')).toContainText(/[\d,]+\s*원/)
@@ -1015,7 +1016,11 @@ test.describe('생산·품질 역할', () => {
     await setDate(dialog(page), '수주 확정 시각', kst(5))
     await save(page, '등록')
     await expect(toast(page, `제작 건을 등록했습니다. 수주번호 ${ctx.candidateOrderNo}`)).toBeVisible()
+    // 창이 닫히는 움직임이 끝나기 전에 바로 찾는다. 창이 닫히며 초점을 등록 단추로 돌려 Enter를 그 단추가
+    // 받으면 창이 다시 열렸다(2026-12-27에 한 번 실패한 까닭). 창이 다시 열리지 않는지까지 본다
     await search(page, ctx.candidateOrderNo)
+    await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
+    await expect(page.locator('.ant-input-search input').first()).toBeFocused()
     await expect(row(page, ctx.candidateOrderNo)).toContainText('시작 전')
     await row(page, ctx.candidateOrderNo).click()
     const drawer = page.locator('.ant-drawer-body').last()
