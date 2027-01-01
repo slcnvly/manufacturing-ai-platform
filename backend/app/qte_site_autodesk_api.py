@@ -2,7 +2,7 @@
 
 현장 단위 견적 구조를 쓰는 회사에서만 열린다(없으면 404). 비교만 한다: 부재 목록·견적은 그대로다.
 
-두 방식에서 다른 것은 "DWG를 누가 읽어 글자·표·치수를 꺼내는가"뿐이다. 그 뒤는 모두 같다.
+두 방식에서 다른 것은 "도면을 누가 읽어 글자·표·치수를 꺼내는가"뿐이다. 그 뒤는 모두 같다.
 - 부재를 해석하는 규칙: 같은 회사 규칙 모듈(규칙 버전이 다르면 견주지 않는다)
 - 쓰는 도면: 고객 원본이 있으면 원본만, 없으면 작업본. 도면을 합치는 법도 같다(merge_lines)
 - 정답: 그 현장의 최종 견적서의 부재 줄. 규격(두께까지)·길이(±1mm)·수량이 모두 같아야 맞은 것이다
@@ -30,6 +30,7 @@ from app.models import (
     CadAutodeskRun,
     CadExtraction,
     CadFile,
+    CadFileContent,
     CadJob,
     MemberSpec,
     Site,
@@ -39,7 +40,8 @@ from app.models import (
 )
 from app.qte_autodesk_api import (
     ALREADY_WAITING,
-    DWG_ONLY,
+    CAD_ONLY,
+    DEMO_ONLY,
     NOT_CONNECTED,
     QUOTA_REACHED,
     RunOut,
@@ -61,7 +63,7 @@ State = Literal[
     "ready",
     "no_quote",
     "no_drawing",
-    # DWG가 아닌 도면이 있어 Autodesk로 읽을 수 없다
+    # DWG·DXF가 아닌 도면이 있어 Autodesk로 읽을 수 없다
     "not_dwg",
     # 지금 방식의 처리가 끝나지 않았다
     "processing",
@@ -281,7 +283,7 @@ def _state(truth: Mapping[Key, Truth], loaded: _Loaded) -> State:
     files = [cad_file for _, cad_file in loaded.inputs]
     if not files:
         return "no_drawing"
-    if any(f.file_format != "dwg" for f in files):
+    if any(f.file_format not in cad_autodesk.ACTIVITIES for f in files):
         return "not_dwg"
     if any(loaded.jobs.get(f.id) not in ("succeeded", "failed") for f in files):
         return "processing"
@@ -382,7 +384,7 @@ def _compare(db: Session, settings: Settings, site: Site) -> SiteCompare:
             DrawingOut(
                 cad_file_id=f.id,
                 file_name=f.file_name,
-                readable=f.file_format == "dwg",
+                readable=f.file_format in cad_autodesk.ACTIVITIES,
                 job_status=loaded.jobs.get(f.id, "queued"),
                 run=None
                 if f.id not in loaded.last_runs
@@ -459,15 +461,21 @@ def site_autodesk(site_id: int, _: ReadUser, db: Db, settings: AppSettings) -> S
 def request_site_autodesk(
     site_id: int, request: Request, current: WriteUser, db: Db, settings: AppSettings
 ) -> SiteCompare:
-    """이 현장에서 쓰는 DWG 도면을 모두 Autodesk로 읽는 대기열에 넣는다."""
+    """이 현장에서 쓰는 DWG·DXF 도면을 모두 Autodesk로 읽는 대기열에 넣는다."""
     site = _site(db, settings, site_id)
-    files = [f for _, f in _input_drawings(db, site) if f.file_format == "dwg"]
+    files = [f for _, f in _input_drawings(db, site) if f.file_format in cad_autodesk.ACTIVITIES]
     if not files:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DWG_ONLY)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CAD_ONLY)
     if cad_autodesk.availability(settings) is not None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NOT_CONNECTED)
     if not cad_autodesk.quota_left(db, settings, datetime.now(UTC)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=QUOTA_REACHED)
+    for cad_file in files:
+        content = db.scalar(
+            select(CadFileContent.content).where(CadFileContent.file_id == cad_file.id)
+        )
+        if cad_autodesk.blocked_drawing(settings, content or b"") is not None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DEMO_ONLY)
     queued = []
     # 같은 도면을 두 번 넣지 않게 도면 행을 잠그고 확인한다(번호 순서로 잠가 서로 기다리지 않게)
     for cad_file in sorted(files, key=lambda f: f.id):
