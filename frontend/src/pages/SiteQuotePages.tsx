@@ -600,12 +600,12 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
         // 기본값: 이 거래처의 대응표 값(대응표에 없으면 도면 규격). 도면 규격을 바꾼 줄은 저장해야 기본값이 다시 정해진다
         const fallback = source && source.spec_code === r.spec_code ? source.quote_spec_default : r.spec_code
         const shown = r.quote_spec_code ?? fallback
-        const hint = r.quote_spec_code === null ? (source?.mapping_applied && source.spec_code === r.spec_code ? '규칙으로 바뀜' : '기본') : '고름'
+        const hint = r.quote_spec_code === null ? (source?.mapping_applied && source.spec_code === r.spec_code ? '규칙' : '기본') : '고름'
         if (!editable) {
           return (
             <Flex gap={4} align="center">
               {shown}
-              {source?.mapping_applied && <Tag color="blue">규칙으로 바뀜</Tag>}
+              {source?.mapping_applied && <Tag color="blue">규칙</Tag>}
             </Flex>
           )
         }
@@ -621,7 +621,7 @@ function MemberListEditor({ list, canWrite }: { list: MemberList; canWrite: bool
               options={specOptions}
               onChange={(v: string) => set(r.key, { quote_spec_code: v === fallback ? null : v })}
             />
-            <Tag color={hint === '고름' ? 'gold' : hint === '규칙으로 바뀜' ? 'blue' : 'default'}>{hint}</Tag>
+            <Tag color={hint === '고름' ? 'gold' : hint === '규칙' ? 'blue' : 'default'}>{hint}</Tag>
           </Flex>
         )
       },

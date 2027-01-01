@@ -29,6 +29,8 @@ export interface OrderCard {
   order_id: number
   order_no: string
   work_order_no: string | null
+  // 현장 견적에서 만든 작업지시만 있다
+  site_id: number | null
   product_name: string
   customer_name: string
   due_date: string | null
