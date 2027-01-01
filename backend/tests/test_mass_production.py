@@ -75,8 +75,13 @@ def test_prc01_several_work_orders_for_one_sales_order(
     client = admin_client(make_client, test_engine)
     order_no = seed_sales_orders(client, test_engine)
     first = create_order(client, order_no, planned_quantity="1200")
-    second = create_order(client, order_no, planned_quantity="800.5")
-    third = create_order(client, order_no)
+    # 이미 있으면 그 번호를 알리고 만들지 않는다. 사람이 하나 더 만들기를 고르면 만든다
+    asked = create_order(client, order_no, planned_quantity="800.5")
+    assert asked.status_code == 409 and asked.json()["code"] == "already_exists"
+    assert asked.json()["existing"]["id"] == first.json()["id"]
+    assert count(test_engine, "production_orders") == 1
+    second = create_order(client, order_no, planned_quantity="800.5", again=True)
+    third = create_order(client, order_no, again=True)
     assert [r.status_code for r in (first, second, third)] == [201, 201, 201]
     assert [r.json()["work_order_seq"] for r in (first, second, third)] == [1, 2, 3]
     assert Decimal(second.json()["planned_quantity"]) == Decimal("800.5")

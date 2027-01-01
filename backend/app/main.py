@@ -10,6 +10,7 @@ from app.adm_system import router as adm_system_router
 from app.admin_audit import router as admin_audit_router
 from app.admin_users import router as admin_users_router
 from app.agt_agent import router as agt_agent_router
+from app.already import AlreadyExists, already_exists_response
 from app.auth import router as auth_router
 from app.auth_deps import (
     PASSWORD_CHANGE_REQUIRED_CODE,
@@ -67,6 +68,7 @@ from app.qte_site_api import router as qte_site_router
 from app.qte_site_autodesk_api import router as qte_site_autodesk_router
 from app.qte_site_drawing_api import router as qte_site_drawing_router
 from app.qte_site_quote_api import router as qte_site_quote_router
+from app.qte_terms_api import router as qte_terms_router
 from app.qte_weight_api import router as qte_weight_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
@@ -119,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.add_exception_handler(PasswordChangeRequiredError, _password_change_required)
     application.add_exception_handler(RequestValidationError, _validation_error)
+    application.add_exception_handler(AlreadyExists, already_exists_response)
     # 접속 주소 판단에 쓰는 앞단 프록시 수(감사 로그·로그인 시도 제한, app/login_guard.py)
     application.state.trusted_proxy_hops = settings.trusted_proxy_hops
     install_middlewares(application, settings)
@@ -144,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_quote_doc_router)
     application.include_router(qte_weight_router)
     application.include_router(qte_site_router)
+    application.include_router(qte_terms_router)
     application.include_router(qte_site_quote_router)
     application.include_router(estimate_router)
     application.include_router(qte_site_drawing_router)
