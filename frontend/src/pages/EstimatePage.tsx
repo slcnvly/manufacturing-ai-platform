@@ -34,12 +34,14 @@ import {
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError, apiFetch, apiFetchBlob, errorMessage } from '../api/client'
 import type { DataKind } from '../api/types'
+import { AlreadyExistsModal, alreadyExists } from '../components/AlreadyExists'
 import { CaseChain } from '../components/CaseChain'
 import { type FirstStep, FirstStepAlert } from '../components/FirstStepAlert'
+import { useLeaveGuard } from '../components/leaveGuard'
 import { ListSummary } from '../components/ListSummary'
 
 type State = 'sure' | 'estimated' | 'missing'
@@ -438,7 +440,7 @@ function DrawingPreview({ file }: { file: SourceOption }) {
   )
 }
 
-function NewEstimate({ kit, onCreated }: { kit: Kit; onCreated: (estimate: Estimate) => void }) {
+function NewEstimate({ kit, onCreated, onOpen }: { kit: Kit; onCreated: (estimate: Estimate) => void; onOpen: (id: number) => void }) {
   const { message } = App.useApp()
   const types = Object.keys(kit.source_types)
   // 첫 화면의 "견적 시작"으로 오면 주소의 start(종류:id)로 자료가 골라져 있다
@@ -446,17 +448,24 @@ function NewEstimate({ kit, onCreated }: { kit: Kit; onCreated: (estimate: Estim
   const preset = types.includes(start[0]) && Number(start[1]) > 0
   const [sourceType, setSourceType] = useState(preset ? start[0] : types[0])
   const [sourceId, setSourceId] = useState<number | null>(preset ? Number(start[1]) : null)
+  const [asked, setAsked] = useState<ApiError | null>(null)
   const sources = useQuery({
     queryKey: ['qte', 'estimate-sources', sourceType],
     queryFn: () => apiFetch<{ items: SourceOption[] }>('/qte/estimate-sources', { query: { source_type: sourceType } }),
   })
   const create = useMutation({
-    mutationFn: () => apiFetch<Estimate>('/qte/estimates', { method: 'POST', body: { source_type: sourceType, source_id: sourceId } }),
+    mutationFn: (again: boolean) => apiFetch<Estimate>('/qte/estimates', { method: 'POST', body: { source_type: sourceType, source_id: sourceId, again } }),
     onSuccess: (made) => {
       message.success(`견적 ${made.estimate_no}을 만들었습니다. ${made.summary_text}`)
+      setAsked(null)
       onCreated(made)
     },
-    onError: (error) => message.error(errorMessage(error)),
+    // 같은 자료의 견적이 이미 있으면 만들지 않고 묻는다
+    onError: (error) => {
+      const made = alreadyExists(error)
+      if (made) setAsked(made)
+      else message.error(errorMessage(error))
+    },
   })
   const picked = sources.data?.items.find((o) => o.source_id === sourceId)
   return (
@@ -484,9 +493,21 @@ function NewEstimate({ kit, onCreated }: { kit: Kit; onCreated: (estimate: Estim
         notFoundContent="견적을 시작할 자료가 없습니다."
         aria-label="견적을 시작할 자료"
       />
-      <Button type="primary" icon={<PlusOutlined />} disabled={sourceId === null} loading={create.isPending} onClick={() => create.mutate()}>
+      <Button type="primary" icon={<PlusOutlined />} disabled={sourceId === null} loading={create.isPending} onClick={() => create.mutate(false)}>
         견적 작성 시작
       </Button>
+      <AlreadyExistsModal
+        error={asked}
+        openLabel="있는 견적 열기"
+        makeLabel="새로 하나 더 만들기"
+        making={create.isPending}
+        onOpen={(id) => {
+          setAsked(null)
+          onOpen(id)
+        }}
+        onMake={() => create.mutate(true)}
+        onClose={() => setAsked(null)}
+      />
     </Space>
   )
 }
@@ -610,10 +631,14 @@ export function EstimatePage() {
     queryFn: () => apiFetch<{ items: EditRow[] }>(`/qte/estimates/${selectedId}/edits`),
     enabled: detail.isSuccess,
   })
-  const open = (id: number | null) => {
+  // instead = 견적을 시작한 자리를 그 견적으로 바꾼다. 뒤로 가도 "견적 작성 시작"이 다시 나오지 않는다
+  const open = (id: number, instead = false) => {
     setOpenGroup(null)
-    setParams(id === null ? {} : { estimate: String(id) })
+    setParams({ estimate: String(id) }, { replace: instead })
   }
+  // 칸에 글자를 넣는 중인가. 칸을 벗어나거나 Enter를 누르면 저장하므로 그때 끝난다
+  const typing = useRef(false)
+  useLeaveGuard(() => typing.current)
   const applied = (estimate: Estimate) => {
     client.setQueryData(['qte', 'estimate', estimate.id], estimate)
     void client.invalidateQueries({ queryKey: LIST_KEY })
@@ -634,7 +659,13 @@ export function EstimatePage() {
       open(made.id)
       message.success(`판 ${made.revision}을 만들었습니다.`)
     },
-    onError: (error) => message.error(errorMessage(error)),
+    onError: (error) => {
+      // 고치는 중인 판이 이미 있으면 그 판을 연다
+      const made = alreadyExists(error)?.existing
+      if (!made) return void message.error(errorMessage(error))
+      message.info(`고치는 중인 ${made.label}을 엽니다.`)
+      open(made.id)
+    },
   })
   const download = useMutation({
     mutationFn: async (name: 'checklist' | 'document') => {
@@ -900,7 +931,7 @@ export function EstimatePage() {
         onFocus={setFocus}
         onOpen={(row) => open(row.id)}
       />
-      <Card size="small" title="견적 작성" className="estimate-no-print" extra={<NewEstimate kit={k} onCreated={(made) => { applied(made); open(made.id) }} />}>
+      <Card size="small" title="견적 작성" className="estimate-no-print" extra={<NewEstimate kit={k} onCreated={(made) => { applied(made); open(made.id, true) }} onOpen={(id) => open(id, true)} />}>
         <Table<Estimate>
           size="small"
           rowKey="id"
@@ -1034,7 +1065,14 @@ export function EstimatePage() {
             </Flex>
           </Card>
           <Row gutter={12}>
-            <Col xs={24} xl={18} className="estimate-print">
+            <Col
+              xs={24}
+              xl={18}
+              className="estimate-print"
+              onInput={() => (typing.current = true)}
+              onBlur={() => (typing.current = false)}
+              onKeyDown={(event) => event.key === 'Enter' && (typing.current = false)}
+            >
               <Flex vertical gap={12}>
                 <Card size="small" aria-label="견적서 머리 칸">
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', columnGap: 16 }}>

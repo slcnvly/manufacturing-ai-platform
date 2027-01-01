@@ -521,6 +521,63 @@ def test_shp01_quantity_and_lot_on_close(
     assert scalar(test_engine, made, id=other_id) is not True
 
 
+def test_prc01_lookup_returns_opened_job(
+    make_client: MakeClient, test_engine: Engine, plant: None
+) -> None:
+    """번호로 찾으면 이 공정에서 열어 둔 작업을 준다. 다른 공정과 마감한 작업은 아니다 (PRC-01)."""
+    admin = admin_client(make_client, test_engine)
+    order_id = make_order(test_engine, work_order_no="WO-1")
+
+    def found(process: str) -> list[dict[str, Any]]:
+        params = {"no": "WO-1", "process_code": process}
+        cards = admin.get("/field/lookup", params=params)
+        assert cards.status_code == 200, cards.text
+        result: list[dict[str, Any]] = cards.json()
+        return result
+
+    assert [c["job_id"] for c in found("005")] == [None]
+    # 부위로 나누어 연 작업이면 나머지 부위를 고를 수 있게 작업지시도 준다
+    part = ok(open_job(admin, order_id, part="동체"))["id"]
+    assert [c["job_id"] for c in found("005")] == [part, None]
+    # 전체로 연 작업이 있으면 더 고를 것이 없다
+    whole = ok(open_job(admin, order_id, "009"))["id"]
+    assert [c["job_id"] for c in found("009")] == [whole]
+    assert [c["job_id"] for c in found("007")] == [None]
+
+
+def test_prc01_no_choice_opens_without_asking(
+    make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """고를 것이 없을 때만 창 없이 연다: 줄이 여럿이면 묻고, 앞 공정을 전체로 했으면 묻지 않는다."""
+    use_profile(monkeypatch, field_screens=replace(SCREENS, uses_parts=False))
+    admin = admin_client(make_client, test_engine)
+    one = make_order(test_engine, work_order_no="WO-1")
+    many = make_order(test_engine, "VSO-T-0002", work_order_no="WO-2")
+    with Session(test_engine) as db, db.begin():
+        for number in (1, 2):
+            db.add(
+                WorkOrderLine(
+                    production_order_id=many,
+                    line_no=number,
+                    name=f"부재 {number}",
+                    length_mm=Decimal(1000),
+                    quantity=Decimal(3),
+                )
+            )
+
+    def no_choice(order_id: int, process: str) -> bool:
+        choices = ok(admin.get(f"/field/orders/{order_id}", params={"process_code": process}))
+        return bool(choices["no_choice"])
+
+    with override_settings(company="testplant"):
+        assert no_choice(one, "005") is True
+        assert no_choice(many, "005") is False
+        ok(open_job(admin, many, "005"))
+        # 이미 연 공정은 재작업인지 물어야 하고, 다음 공정은 앞 공정처럼 전체로 연다
+        assert no_choice(many, "005") is False
+        assert no_choice(many, "007") is True
+
+
 def test_shp01_close_without_registered_locations(
     make_client: MakeClient, test_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
