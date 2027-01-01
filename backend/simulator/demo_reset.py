@@ -61,6 +61,7 @@ CLEARED = frozenset(
         "quote_documents",
         "production_orders",
         "work_order_lines",
+        "work_order_revisions",
         "material_lots",
         "material_usages",
         "inbound_plans",
