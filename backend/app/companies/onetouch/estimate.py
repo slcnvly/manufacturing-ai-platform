@@ -53,6 +53,7 @@ from app.estimate_recommend import Method, fill
 from app.models import (
     CadFile,
     Customer,
+    EstimateValue,
     MemberList,
     MemberListLine,
     MemberSpec,
@@ -563,6 +564,32 @@ def first_step(db: Session, estimate: Any) -> FirstStep | None:
     return confirm_members(found[1].id)
 
 
+def work_warnings(db: Session, estimate: Any) -> list[str]:
+    """작업지시서는 부재 목록을 따른다. 견적서에서만 고친 길이·수량·줄이 있으면 먼저 알린다."""
+    cells: dict[str, dict[str, Decimal | None]] = {}
+    for row in db.scalars(
+        select(EstimateValue).where(
+            EstimateValue.estimate_id == estimate.id,
+            EstimateValue.section == "members",
+            EstimateValue.field.in_(("length", "quantity")),
+        )
+    ):
+        cells.setdefault(row.line_key, {})[row.field] = row.value
+    listed = {
+        f"member:{line.line_no}": {"length": line.length_mm, "quantity": line.quantity}
+        for line in db.scalars(
+            select(MemberListLine).where(MemberListLine.list_id == estimate.source_id)
+        )
+    }
+    changed = sum(1 for key in cells.keys() | listed.keys() if cells.get(key) != listed.get(key))
+    if not changed:
+        return []
+    return [
+        f"견적서에서 고친 부재가 {changed}줄 있어 부재 목록과 다릅니다. 작업지시서는 부재 목록을 "
+        "따릅니다. 만들 수량이 바뀐 것이면 부재 목록을 고쳐 견적을 다시 내 주세요."
+    ]
+
+
 def to_work(request: WorkRequest) -> Sequence[Any]:
     """확정한 견적의 부재 목록을 구역 × 견적 규격으로 묶어 작업지시 건을 만든다."""
     from app.site_order_api import build_site_orders
@@ -610,6 +637,7 @@ KIT = EstimateKit(
     presets=presets,
     fill_preset=fill_preset,
     line_blockers=line_blockers,
+    work_warnings=work_warnings,
     methods=dict(METHODS),
     document_title="견 적 서",
 )

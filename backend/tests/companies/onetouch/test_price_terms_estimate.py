@@ -188,6 +188,37 @@ def test_qte03_negotiated_customer_is_never_guessed(
         assert "협의" in cell["reason"]
 
 
+def test_prc01_new_revision_after_new_estimate(
+    make_client: MakeClient, test_engine: Engine, site_company: None
+) -> None:
+    """PRC-01: 견적을 새 판으로 내면 작업지시서도 새 판이 된다. 견적서에서만 고친 수량은 알린다."""
+    client = admin_client(make_client, test_engine)
+    customer, _ = _customers(client, test_engine)
+    list_id = _ready(client, customer, method="grade", grade="시험")
+    first = _quote(client, list_id)
+    transport = (lines_of(first, "transport")[0]["line_key"], "price")
+    assert finish_estimate(client, first, {transport: "100000"}).status_code == 200
+    body = {"order_confirmed_at": "2026-04-08T09:00:00+09:00"}
+    made = _post(client, f"/flow/estimates/{first['id']}/work-orders", body)
+    site = made["work_orders"][0]["site_id"]
+    url = f"/prc/sites/{site}/work-orders"
+    assert not client.get(f"{url}/revision").json()["needed"]
+
+    # 새 판: 견적서에서 수량만 고쳤다(부재 목록은 그대로)
+    second = _post(client, f"/qte/estimates/{first['id']}/revise", {})
+    key = lines_of(second, "members")[0]["line_key"]
+    assert finish_estimate(client, second, {(key, "quantity"): "12"}).status_code == 200
+    plan = client.get(f"{url}/revision").json()
+    assert plan["needed"] and plan["final"].endswith("-2판")
+    assert [step["kind"] for step in plan["steps"]] == ["same"]
+    assert len(plan["warnings"]) == 1 and "1줄" in plan["warnings"][0]
+    done = client.post(f"{url}/revision", json={"final": plan["final"]}, headers=CSRF)
+    assert done.status_code == 200, done.text
+    assert not done.json()["quote_revised"]
+    # 줄이 그대로면 판도 그대로다
+    assert [o["revision"] for o in done.json()["items"]] == [1]
+
+
 def test_qte03_prices_only_for_owner_and_estimator(
     make_client: MakeClient,
     test_engine: Engine,
