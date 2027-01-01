@@ -13,6 +13,7 @@ export interface LastJob {
   order_id: number
   order_no: string
   work_order_no: string | null
+  site_id: number | null
   customer_name: string
 }
 
@@ -40,12 +41,12 @@ export function useLastJob(): LastJob | null {
 
 // 작업 화면이 열릴 때마다 부른다
 export function useRememberJob(card: OrderCard): void {
-  const { job_id, order_id, order_no, work_order_no, customer_name } = card
+  const { job_id, order_id, order_no, work_order_no, site_id, customer_name } = card
   useEffect(() => {
-    last = { job_id, order_id, order_no, work_order_no, customer_name }
+    last = { job_id, order_id, order_no, work_order_no, site_id, customer_name }
     window.sessionStorage.setItem(STORE, JSON.stringify(last))
     listeners.forEach((listener) => listener())
-  }, [job_id, order_id, order_no, work_order_no, customer_name])
+  }, [job_id, order_id, order_no, work_order_no, site_id, customer_name])
 }
 
 const ShownOrder = createContext<LastJob | null>(null)
@@ -58,8 +59,8 @@ export function FieldOrder({ order, children }: { order: LastJob | null; childre
 export function useShownOrder(): { line: ReactNode; back: ReactNode } {
   const order = useContext(ShownOrder)
   const navigate = useNavigate()
-  // 현장 단위 견적 회사에서만 읽는다(다른 회사는 부르지 않는다)
-  const site = useCase(order === null ? null : { order: order.work_order_no ?? order.order_no }).data
+  // 현장 견적에서 만든 작업지시만 읽는다(이어진 현장이 없으면 부르지 않는다)
+  const site = useCase(order?.site_id ? { site: order.site_id } : null).data
   if (order === null) return { line: null, back: null }
   const go = () => {
     if (site) pickCase(site.site_id)

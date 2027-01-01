@@ -209,6 +209,8 @@ class OrderCard(BaseModel):
     order_id: int
     order_no: str
     work_order_no: str | None
+    # 현장 견적에서 만든 작업지시만 있다(없으면 이어진 현장을 찾지 않는다)
+    site_id: int | None
     product_name: str
     customer_name: str
     due_date: date | None
@@ -571,6 +573,7 @@ def _card(
         order_id=order.id,
         order_no=order.order_no,
         work_order_no=order.work_order_no,
+        site_id=order.site_id,
         product_name=order.product_name,
         customer_name=customer_name,
         due_date=order.due_date,
