@@ -372,6 +372,8 @@ class CompanyProfile:
     # 도면을 Autodesk로도 읽어 견주는 탭(QTE-02)을 쓰는가. 도면을 해외 서버로 보내는 기능이라
     # 회사가 허락한 곳만 켠다. 꺼 두면 탭도 없고 부르지도 않는다(app/cad_autodesk.py).
     autodesk_compare: bool = False
+    # 실제 도면(실제 자료 환경)도 보내도 되는가. 승인을 받은 회사만 켠다. 설정으로는 풀 수 없다
+    autodesk_real_drawings: bool = False
     # 이 회사에서 닫아 둔 기능(요구사항 ID → 화면에 보이는 안내). 메뉴에서 숨기고, 주소로 직접 열면
     # 안내만 보인다. 기능의 코드는 그대로 있다(다른 회사가 쓴다).
     closed_features: Mapping[str, str] = field(default_factory=dict)

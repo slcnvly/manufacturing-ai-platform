@@ -44,6 +44,11 @@ x-backend-env: &backend-env
   # 조회 API는 수집이 꺼져 있으면(EXT_STATUS_ENABLED) "아직 연결되지 않음"으로 답한다.
   EXT_STATUS_ENABLED: ${EXT_STATUS_ENABLED:-false}
   EXT_STATUS_DB_NAME: ${EXT_STATUS_DB_NAME:-app_${COMPANY}_status_real}
+  # Autodesk 도면 읽기 비교(QTE-01·02): 비밀값은 cad-worker에만 주고, 여기서는 들어 있는지만 알린다
+  APS_ENABLED: ${APS_ENABLED:-false}
+  APS_CLIENT_ID: ${APS_CLIENT_ID:-}
+  APS_CLIENT_SECRET: ${APS_CLIENT_SECRET:+set}
+  APS_ALLOWED_DATA_ENVIRONMENTS: ${APS_ALLOWED_DATA_ENVIRONMENTS:-synthetic}
 
 services:
   db:
@@ -94,6 +99,7 @@ services:
       CAD_VISION_PRICE_INPUT_PER_MTOK: ${CAD_VISION_PRICE_INPUT_PER_MTOK:-0.10}
       CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK: ${CAD_VISION_PRICE_CACHED_INPUT_PER_MTOK:-0.01}
       CAD_VISION_PRICE_OUTPUT_PER_MTOK: ${CAD_VISION_PRICE_OUTPUT_PER_MTOK:-0.50}
+      APS_CLIENT_SECRET: ${APS_CLIENT_SECRET:-}
     mem_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
     memswap_limit: ${CAD_WORKER_MEM_LIMIT:-2g}
     depends_on:
