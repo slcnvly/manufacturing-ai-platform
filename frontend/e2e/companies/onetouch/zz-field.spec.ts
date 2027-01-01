@@ -230,7 +230,7 @@ test('60 현장 화면 — 고르기, 확인, 시작, 초품·수량, 마감', a
     await group.getByRole('button', { name: '다발 라벨' }).click()
     await expect(modal(page).getByRole('img', { name: `바코드 ${bundle}` })).toBeVisible()
     await page.screenshot({ path: join(OUT, 'bundle-label.png') })
-    await modal(page).getByRole('button', { name: /닫\s?기/ }).click()
+    await modal(page).locator('.ant-modal-close').click()
     const scan = group.getByLabel(/^다발번호 확인 /)
     await scan.fill('없는번호')
     await scan.press('Enter')

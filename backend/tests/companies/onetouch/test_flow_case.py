@@ -113,8 +113,11 @@ def test_flow_case_roles_and_unknown_numbers(
     _masters(client, first)
     site = _site(client, first, SITE)
     _estimate(client, _confirmed_list(client, site["id"]))
-    for params in ({"site": 999999}, {"order": "없는 번호"}, {}):
+    for params in ({"site": 999999}, {}):
         assert client.get("/flow/case", params=params).status_code == 404
+    # 목록 화면의 찾는 말: 이어진 현장이 없는 것은 오류가 아니다
+    unknown = client.get("/flow/case", params={"order": "없는 번호"})
+    assert unknown.status_code == 200 and unknown.json() is None
     viewer = role_client(make_client, test_engine, "view1", "viewer")
     seen = viewer.get("/flow/case", params={"site": site["id"]})
     assert seen.status_code == 200 and seen.json()["next"]["can_act"] is False
