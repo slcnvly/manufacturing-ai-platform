@@ -68,6 +68,7 @@ from app.qte_site_api import router as qte_site_router
 from app.qte_site_autodesk_api import router as qte_site_autodesk_router
 from app.qte_site_drawing_api import router as qte_site_drawing_router
 from app.qte_site_quote_api import router as qte_site_quote_router
+from app.qte_terms_api import router as qte_terms_router
 from app.qte_weight_api import router as qte_weight_router
 from app.shp_claims import router as shp_claims_router
 from app.shp_inspections import router as shp_inspections_router
@@ -146,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_quote_doc_router)
     application.include_router(qte_weight_router)
     application.include_router(qte_site_router)
+    application.include_router(qte_terms_router)
     application.include_router(qte_site_quote_router)
     application.include_router(estimate_router)
     application.include_router(qte_site_drawing_router)

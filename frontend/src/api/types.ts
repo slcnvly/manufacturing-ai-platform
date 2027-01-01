@@ -206,7 +206,7 @@ export interface SiteQuoteLine {
   name: string
   drawing_spec_code: string | null
   quote_spec_code: string | null
-  rate_source: 'customer' | 'general' | 'direct' | null
+  rate_source: 'customer' | 'grade' | 'general' | 'direct' | null
   length_mm: string | null
   quantity: string | null
   weight_kg: string | null

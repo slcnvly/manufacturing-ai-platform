@@ -2703,6 +2703,120 @@ class UnitPrice(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class GradeRate(Base):
+    """kg당 판매 단가: (등급 또는 거래처) × 단면 종류 × 타공 여부 × 적용 시작일.
+
+    grade가 있으면 그 등급의 단가, customer_id가 있으면 그 거래처만의 단가다(둘 중 하나).
+    견적일에 맞는 가장 늦은 시작일의 값을 쓴다. 확정한 견적의 금액은 바뀌지 않는다.
+    """
+
+    __tablename__ = "grade_rates"
+    __table_args__ = (
+        UniqueConstraint(
+            "grade",
+            "customer_id",
+            "shape",
+            "is_punched",
+            "valid_from",
+            name="uq_grade_rates_owner_kind_from",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("(grade IS NULL) <> (customer_id IS NULL)", name="one_owner"),
+        CheckConstraint("shape IN ('square_tube', 'c_channel')", name="shape"),
+        CheckConstraint("price_per_kg > 0", name="price_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    grade: Mapped[str | None] = mapped_column(String(20))
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    shape: Mapped[str] = mapped_column(String(16))
+    is_punched: Mapped[bool] = mapped_column(Boolean)
+    valid_from: Mapped[date] = mapped_column(Date)
+    price_per_kg: Mapped[Decimal] = mapped_column(Numeric)
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CustomerPriceTerm(Base):
+    """거래처의 단가를 정하는 방식(적용 시작일별).
+
+    method: grade = 등급 단가, own = 그 거래처만의 단가(grade_rates의 customer_id 줄),
+    negotiate = 견적할 때마다 협의(추천하지 않고 사람이 넣는다).
+    줄이 없는 거래처는 전처럼 kg 단가표를 쓴다.
+    """
+
+    __tablename__ = "customer_price_terms"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "valid_from"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("method IN ('grade', 'own', 'negotiate')", name="method"),
+        CheckConstraint("(method = 'grade') = (grade IS NOT NULL)", name="grade"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    valid_from: Mapped[date] = mapped_column(Date)
+    method: Mapped[str] = mapped_column(String(16))
+    grade: Mapped[str | None] = mapped_column(String(20))
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ThicknessRule(Base):
+    """도면 두께 → 견적 두께. customer_id가 NULL이면 모든 거래처에 쓰는 기본 규칙이다.
+
+    거래처의 줄이 기본 규칙보다 먼저다. 그대로 쓰는 거래처는 같은 두께로 적는다(예: 2.3 → 2.3).
+    """
+
+    __tablename__ = "thickness_rules"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "drawing_thickness", postgresql_nulls_not_distinct=True),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("drawing_thickness > 0 AND quote_thickness > 0", name="positive"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    drawing_thickness: Mapped[Decimal] = mapped_column(Numeric)
+    quote_thickness: Mapped[Decimal] = mapped_column(Numeric)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TransportRate(Base):
+    """운반비 기준표: 차종 × 지역 × 적용 시작일 → 금액(한 번 가는 값)."""
+
+    __tablename__ = "transport_rates"
+    __table_args__ = (
+        UniqueConstraint("vehicle", "region", "valid_from"),
+        CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
+        CheckConstraint("amount >= 0", name="amount_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    vehicle: Mapped[str] = mapped_column(String(50))
+    region: Mapped[str] = mapped_column(String(50))
+    valid_from: Mapped[date] = mapped_column(Date)
+    amount: Mapped[Decimal] = mapped_column(Numeric)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    data_source: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # ---------------------------------------------------------------- 견적 작성(QTE-03, 값의 상태)
 
 # 값의 상태: sure = 확실, estimated = 추정(노란 알림), missing = 없음(빨간 알림, 0으로 계산)

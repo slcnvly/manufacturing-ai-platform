@@ -55,12 +55,17 @@ interface KitColumn {
   readonly: boolean
   choices: Record<string, string>
   width: number
+  // 회사 안에서만 보는 칸(인쇄와 견적서 엑셀에는 나오지 않는다)
+  internal: boolean
+  allow_negative: boolean
 }
 interface KitSection {
   key: string
   label: string
   hint: string
   addable: boolean
+  // 기준표에서 골라 넣을 수 있는 묶음
+  has_presets: boolean
   group_by: string
   columns: KitColumn[]
 }
@@ -108,6 +113,8 @@ interface Line {
   cells: Cell[]
   derived: Record<string, string>
   amount: string | null
+  // 마지막으로 고친 사람(그 칸이 있는 묶음만)
+  writer?: string | null
   // 구역 소계 줄(화면에서 만든다)
   subtotal?: { label: string; sums: Record<string, number> }
 }
@@ -279,6 +286,30 @@ function StateTag({ cell, locked }: { cell: Cell; locked: boolean }) {
   )
 }
 
+// 기준표(차종 × 지역의 운반비 등)에서 골라 그 금액으로 줄을 더한다
+function PresetPicker(props: { estimateId: number; section: string; quoteDate: string; busy: boolean; onPick: (key: string) => void }) {
+  const presets = useQuery({
+    queryKey: ['qte', 'estimate-presets', props.estimateId, props.section, props.quoteDate],
+    queryFn: () =>
+      apiFetch<{ items: { key: string; label: string; amount: string | null }[] }>(`/qte/estimates/${props.estimateId}/presets`, { query: { section: props.section } }),
+  })
+  return (
+    <Select
+      size="small"
+      style={{ width: 240 }}
+      showSearch={{ optionFilterProp: 'label' }}
+      value={null}
+      placeholder="기준표에서 고르기"
+      aria-label="기준표에서 고르기"
+      loading={presets.isLoading}
+      disabled={props.busy}
+      notFoundContent={presets.isError ? errorMessage(presets.error) : '기준표에 줄이 없습니다.'}
+      options={presets.data?.items.map((p) => ({ value: p.key, label: p.amount === null ? p.label : `${p.label} · ${money(p.amount)}원` }))}
+      onChange={(key: string | null) => key && props.onPick(key)}
+    />
+  )
+}
+
 interface CellProps {
   cell: Cell
   column: KitColumn
@@ -353,7 +384,7 @@ function ValueCell({ cell, column, locked, busy, onSave, onFocus }: CellProps) {
         variant="borderless"
         controls={false}
         stringMode
-        min="0"
+        min={column.allow_negative ? undefined : '0'}
         defaultValue={cell.value === null ? undefined : String(Number(cell.value))}
         placeholder={cell.state === 'missing' ? '값 넣기' : undefined}
         formatter={(v, info) => {
@@ -590,7 +621,7 @@ function withSubtotals(lines: Line[], layout: KitSection): Line[] {
   for (const zone of zones) {
     const members = lines.filter((line) => zoneOf(line) === zone)
     const sums: Record<string, number> = {}
-    for (const column of layout.columns.filter((c) => c.derived)) {
+    for (const column of layout.columns.filter((c) => c.derived && c.kind !== 'text')) {
       sums[column.field] = members.reduce((sum, line) => sum + Number((column.field === 'amount' ? line.amount : line.derived[column.field]) ?? 0), 0)
     }
     out.push(...members, { line_key: `subtotal:${zone}`, cells: [], derived: {}, amount: null, subtotal: { label: `${zone || '구역 없음'} 소계 (${members.length}줄)`, sums } })
@@ -729,7 +760,8 @@ export function EstimatePage() {
         key: column.field,
         align: numeric ? 'right' : 'left',
         width: widthOf(column),
-        onCell: (line) => (line.subtotal && index === 0 ? { colSpan: 2 } : line.subtotal && index === 1 ? { colSpan: 0 } : {}),
+        className: column.internal ? 'estimate-no-print' : undefined,
+        onCell:(line) => (line.subtotal && index === 0 ? { colSpan: 2 } : line.subtotal && index === 1 ? { colSpan: 0 } : {}),
         render: (_, line) => {
           if (line.subtotal) {
             if (index === 0) return line.subtotal.label
@@ -737,8 +769,10 @@ export function EstimatePage() {
             if (sum === undefined) return null
             return <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{column.kind === 'money' ? money(sum) : numberText(sum)}</span>
           }
+          // 계산하는 칸 가운데 글자인 것은 마지막으로 고친 사람뿐이다(서버가 적는다)
+          if (column.derived && column.kind === 'text') return line.writer ?? '-'
           if (column.derived) {
-            const value = column.field === 'amount' ? line.amount : line.derived[column.field]
+            const value =column.field === 'amount' ? line.amount : line.derived[column.field]
             return <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{column.kind === 'money' ? money(value) : numberText(value)}</span>
           }
           const cell = line.cells.find((c) => c.field === column.field)
@@ -771,9 +805,20 @@ export function EstimatePage() {
         data-section={section.key}
         extra={
           removable ? (
-            <Button size="small" icon={<PlusOutlined />} className="estimate-no-print" onClick={() => change.mutate({ path: '/lines', body: { section: section.key } })}>
-              줄 더하기
-            </Button>
+            <Space className="estimate-no-print">
+              {layout.has_presets && selectedId !== null && (
+                <PresetPicker
+                  estimateId={selectedId}
+                  section={section.key}
+                  quoteDate={e?.quote_date ?? ''}
+                  busy={change.isPending}
+                  onPick={(preset) => change.mutate({ path: '/lines', body: { section: section.key, preset } })}
+                />
+              )}
+              <Button size="small" icon={<PlusOutlined />} onClick={() => change.mutate({ path: '/lines', body: { section: section.key } })}>
+                줄 더하기
+              </Button>
+            </Space>
           ) : null
         }
       >

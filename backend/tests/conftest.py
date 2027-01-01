@@ -258,6 +258,7 @@ def truncate_all(test_engine: Engine) -> None:
                 "estimate_value_edits, estimate_values, estimates, "
                 "shipment_lines, work_order_lines, "
                 "site_quote_lines, site_quotes, member_list_lines, member_lists, "
+                "grade_rates, customer_price_terms, thickness_rules, transport_rates, "
                 "unit_prices, weight_rates, spec_mappings, member_specs, "
                 "site_drawings, sites, "
                 "kpi_targets, quality_standards, work_standards, system_settings, "
