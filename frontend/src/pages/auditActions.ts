@@ -101,6 +101,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'site.created': '현장 등록',
   'site_drawing.added': '현장 도면 추가',
   'site_work_orders.created': '현장 작업지시 만들기',
+  'site_work_orders.revised': '작업지시서 새 판 만들기',
+  'shipment_bundle.checked': '출하 다발 확인',
   'member_spec.created': '부재 규격 등록',
   'member_spec.updated': '부재 규격 수정',
   'member_list.created': '부재 목록 만들기',

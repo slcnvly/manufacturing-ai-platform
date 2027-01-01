@@ -8,13 +8,15 @@
   규격은 견적 규격(거래처별 대응표를 거친 것)이다. 계획 수량은 줄 수량의 합이다.
 - 작업지시 줄: 다발 번호와 "만들었음"을 고친다.
 - 출하 줄(송장): 출하 한 건에 줄을 통째로 넣는다. 그 출하의 작업지시가 현장 것이어야 한다.
+- 다발: 라벨 자료를 주고, 실을 때 찍은 다발번호가 그 출하의 것인지 확인한다.
 - 금액이 없는 자료다. 감사 로그에는 건수만 남긴다. 지우는 기능은 없다.
 """
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
@@ -25,8 +27,9 @@ from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.estimate import WorkError
+from app.estimate import WorkError, kit_for
 from app.models import (
+    Customer,
     Estimate,
     MemberList,
     MemberListLine,
@@ -58,6 +61,7 @@ NUMBER_FAILED = "작업지시번호를 만들지 못했습니다. 다시 시도�
 SALES_ORDER_NOT_FREE = (
     "이 현장에 쓸 수 없는 수주입니다. 거래처가 다르거나 이미 작업지시가 있습니다."
 )
+ALREADY_SHIPPED = "이미 출하 완료한 건입니다."
 NO_ZONE = "구역 없음"
 
 PrcRead = Annotated[CurrentUser, Depends(require_permission("PRC", "read"))]
@@ -95,6 +99,9 @@ class SiteWorkOrderOut(BaseModel):
     due_date: date | None
     planned_ship_date: date | None
     work_order_no: str | None
+    # 작업지시서의 판과, 따르고 있는 견적("번호-n판")
+    revision: int
+    quote_no: str | None
     lines: list[WorkOrderLineOut]
 
 
@@ -124,6 +131,8 @@ def _work_orders(db: Session, site: Site) -> list[SiteWorkOrderOut]:
                 due_date=order.due_date,
                 planned_ship_date=order.planned_ship_date,
                 work_order_no=order.work_order_no,
+                revision=order.revision,
+                quote_no=order.quote_no,
                 lines=[
                     WorkOrderLineOut(
                         id=line.id,
@@ -152,7 +161,7 @@ def _site(db: Session, settings: Settings, site_id: int) -> Site:
 class SiteWorkOrdersOut(BaseModel):
     items: list[SiteWorkOrderOut]
     # 작업지시를 만든 견적의 판과 지금 최종인 판. 다르면 견적이 개정된 것이다
-    # (자동으로 다시 만들지 않는다)
+    # (자동으로 바꾸지 않는다. 사람이 미리 보고 새 판으로 바꾼다 — work_order_revision_api)
     made_from_revision: int | None
     final_revision: int | None
     quote_revised: bool
@@ -161,34 +170,63 @@ class SiteWorkOrdersOut(BaseModel):
 QUOTE_REVISION = re.compile(r"-(\d+)판$")
 
 
-def _site_work_orders(db: Session, site: Site) -> SiteWorkOrdersOut:
+def revision_label(number: str, revision: int) -> str:
+    """작업지시에 적는 견적: "번호-n판"."""
+    return f"{number}-{revision}판"[:50]
+
+
+@dataclass(frozen=True)
+class FinalQuote:
+    """현장의 마지막 최종 견적."""
+
+    label: str
+    revision: int
+    member_list_id: int
+    # 견적 작성 화면의 견적이면 그 행
+    estimate: Estimate | None
+
+
+def final_quote(db: Session, settings: Settings, site: Site) -> FinalQuote | None:
+    """작업지시가 따라야 하는 견적. 견적 작성 화면의 최종 견적 가운데 가장 늦게 확정한 것,
+    없으면 판별 견적의 최종 판."""
+    kit = kit_for(settings)
+    if kit is not None and kit.site_source:
+        estimate = db.scalar(
+            select(Estimate)
+            .where(
+                Estimate.source_type == kit.site_source,
+                Estimate.source_id.in_(select(MemberList.id).where(MemberList.site_id == site.id)),
+                Estimate.data_source == settings.data_kind,
+                Estimate.is_final.is_(True),
+            )
+            .order_by(Estimate.confirmed_at.desc().nulls_last(), Estimate.id.desc())
+            .limit(1)
+        )
+        if estimate is not None and estimate.source_id is not None:
+            label = revision_label(estimate.estimate_no, estimate.revision)
+            return FinalQuote(label, estimate.revision, estimate.source_id, estimate)
+    quote = db.scalar(
+        select(SiteQuote).where(SiteQuote.site_id == site.id, SiteQuote.is_final.is_(True))
+    )
+    if quote is None:
+        return None
+    label = revision_label(site.site_no, quote.revision)
+    return FinalQuote(label, quote.revision, quote.member_list_id, None)
+
+
+def _site_work_orders(db: Session, settings: Settings, site: Site) -> SiteWorkOrdersOut:
     items = _work_orders(db, site)
-    made = None
-    source: Estimate | None = None
-    if items:
-        order = db.get(ProductionOrder, items[0].id)
-        assert order is not None
-        found = QUOTE_REVISION.search(order.quote_no or "")
-        made = int(found.group(1)) if found else None
-        source = db.get(Estimate, order.estimate_id) if order.estimate_id is not None else None
-    if source is not None:
-        # 견적 작성 화면의 확정 견적으로 만든 건: 그 견적번호의 최종 판과 견준다
-        final = db.scalar(
-            select(Estimate.revision).where(
-                Estimate.estimate_no == source.estimate_no, Estimate.is_final.is_(True)
-            )
-        )
-    else:
-        final = db.scalar(
-            select(SiteQuote.revision).where(
-                SiteQuote.site_id == site.id, SiteQuote.is_final.is_(True)
-            )
-        )
+    final = final_quote(db, settings, site)
+    # 마지막 견적과 다른 견적으로 만든 작업지시가 하나라도 있으면 개정된 것이다
+    made_from = [item.quote_no for item in items if item.quote_no is not None]
+    old = next((no for no in made_from if final is not None and no != final.label), None)
+    shown = old or next(iter(made_from), None)
+    found = QUOTE_REVISION.search(shown or "")
     return SiteWorkOrdersOut(
         items=items,
-        made_from_revision=made,
-        final_revision=final,
-        quote_revised=bool(items) and made is not None and final is not None and made != final,
+        made_from_revision=int(found.group(1)) if found else None,
+        final_revision=None if final is None else final.revision,
+        quote_revised=old is not None,
     )
 
 
@@ -196,7 +234,7 @@ def _site_work_orders(db: Session, site: Site) -> SiteWorkOrdersOut:
 def list_site_work_orders(
     site_id: int, current: PrcRead, db: Db, settings: AppSettings
 ) -> SiteWorkOrdersOut:
-    return _site_work_orders(db, _site(db, settings, site_id))
+    return _site_work_orders(db, settings, _site(db, settings, site_id))
 
 
 @router.post("/prc/site-quotes/{quote_id}/work-orders", status_code=status.HTTP_201_CREATED)
@@ -231,7 +269,7 @@ def create_site_work_orders(
             settings,
             site,
             quote.member_list_id,
-            f"{site.site_no}-{quote.revision}판",
+            revision_label(site.site_no, quote.revision),
             body.order_confirmed_at,
             body.due_date,
             body.planned_ship_date,
@@ -253,7 +291,7 @@ def create_site_work_orders(
         },
     )
     db.commit()
-    return _site_work_orders(db, site)
+    return _site_work_orders(db, settings, site)
 
 
 def open_sales_orders(db: Session, settings: Settings, site: Site) -> list[SalesOrder]:
@@ -318,61 +356,118 @@ def build_site_orders(
         order_no = sales_order_no
         drawing_no = next((row.drawing_no for row in sales if row.drawing_no), None)
         due_date = due_date or min((r.due_date for r in sales if r.due_date), default=None)
-    now = datetime.now(UTC)
-    day: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
-    member_list = db.get(MemberList, member_list_id)
-    assert member_list is not None
+    needs = member_needs(db, settings, site, member_list_id)
+    made = [
+        add_site_order(
+            db,
+            settings,
+            site,
+            seq=seq,
+            zone=zone,
+            spec_id=spec_id,
+            lines=lines,
+            order_no=order_no,
+            quote_no=quote_no,
+            drawing_no=drawing_no,
+            order_confirmed_at=order_confirmed_at,
+            due_date=due_date,
+            planned_ship_date=planned_ship_date,
+            estimate_id=estimate_id,
+        )
+        for seq, ((zone, spec_id), lines) in enumerate(needs.items(), start=1)
+    ]
+    return made, sum(len(lines) for lines in needs.values())
+
+
+@dataclass(frozen=True)
+class Need:
+    """만들 부재 한 줄."""
+
+    name: str
+    length_mm: Decimal
+    quantity: Decimal
+
+
+def member_needs(
+    db: Session, settings: Settings, site: Site, member_list_id: int
+) -> dict[tuple[str | None, int], list[Need]]:
+    """부재 목록을 (구역, 견적 규격)으로 묶는다. 순서는 부재 목록의 줄 순서다."""
     rows = db.execute(
         select(MemberListLine, MemberSpec)
         .join(MemberSpec, MemberSpec.id == MemberListLine.spec_id)
-        .where(MemberListLine.list_id == member_list.id)
+        .where(MemberListLine.list_id == member_list_id)
         .order_by(MemberListLine.line_no)
     ).all()
-    groups: dict[tuple[str | None, int], list[MemberListLine]] = {}
-    specs: dict[int, MemberSpec] = {}
+    groups: dict[tuple[str | None, int], list[Need]] = {}
     for line, drawing in rows:
         # 줄에 저장한 견적 규격(확정할 때 채운다)을 쓰고, 없으면 거래처 대응표로 찾는다
         stored = db.get(MemberSpec, line.quote_spec_id) if line.quote_spec_id else None
         target = stored or quote_spec_for(db, settings.data_kind, drawing, site.customer_id)[0]
-        specs[target.id] = target
-        groups.setdefault((line.zone, target.id), []).append(line)
-    made: list[ProductionOrder] = []
-    for seq, ((zone, spec_id), lines) in enumerate(groups.items(), start=1):
-        order = ProductionOrder(
-            order_no=order_no,
-            work_order_seq=seq,
-            planned_quantity=sum((line.quantity for line in lines), Decimal(0)),
-            customer_id=site.customer_id,
-            product_name=f"{zone or NO_ZONE} · {specs[spec_id].spec_code}"[:200],
-            quote_no=quote_no[:50],
-            drawing_no=drawing_no,
-            order_confirmed_at=order_confirmed_at,
-            work_order_confirmed_at=now,
-            due_date=due_date,
-            planned_ship_date=planned_ship_date,
-            site_id=site.id,
-            zone=zone,
-            spec_id=spec_id,
-            estimate_id=estimate_id,
-            data_source=settings.data_kind,
+        groups.setdefault((line.zone, target.id), []).append(
+            Need(line.name, line.length_mm, line.quantity)
         )
-        db.add(order)
-        db.flush()
-        if not number_work_order(db, order, settings.work_order_prefix, day):
-            raise WorkError(NUMBER_FAILED)
-        made.append(order)
-        for number, line in enumerate(lines, start=1):
-            db.add(
-                WorkOrderLine(
-                    production_order_id=order.id,
-                    line_no=number,
-                    name=line.name,
-                    length_mm=line.length_mm,
-                    quantity=line.quantity,
-                )
+    return groups
+
+
+def add_work_order_lines(db: Session, order: ProductionOrder, lines: list[Need]) -> None:
+    for number, line in enumerate(lines, start=1):
+        db.add(
+            WorkOrderLine(
+                production_order_id=order.id,
+                line_no=number,
+                name=line.name,
+                length_mm=line.length_mm,
+                quantity=line.quantity,
             )
+        )
     db.flush()
-    return made, len(rows)
+
+
+def add_site_order(
+    db: Session,
+    settings: Settings,
+    site: Site,
+    *,
+    seq: int,
+    zone: str | None,
+    spec_id: int,
+    lines: list[Need],
+    order_no: str,
+    quote_no: str,
+    drawing_no: str | None,
+    order_confirmed_at: datetime | None,
+    due_date: date | None,
+    planned_ship_date: date | None,
+    estimate_id: int | None,
+) -> ProductionOrder:
+    """작업지시 한 건과 그 줄을 만들고 번호를 매긴다(commit은 부르는 쪽)."""
+    spec = db.get(MemberSpec, spec_id)
+    assert spec is not None
+    day: date = db.scalar(select(local_date(func.now())))  # type: ignore[assignment]
+    order = ProductionOrder(
+        order_no=order_no,
+        work_order_seq=seq,
+        planned_quantity=sum((line.quantity for line in lines), Decimal(0)),
+        customer_id=site.customer_id,
+        product_name=f"{zone or NO_ZONE} · {spec.spec_code}"[:200],
+        quote_no=quote_no[:50],
+        drawing_no=drawing_no,
+        order_confirmed_at=order_confirmed_at,
+        work_order_confirmed_at=datetime.now(UTC),
+        due_date=due_date,
+        planned_ship_date=planned_ship_date,
+        site_id=site.id,
+        zone=zone,
+        spec_id=spec_id,
+        estimate_id=estimate_id,
+        data_source=settings.data_kind,
+    )
+    db.add(order)
+    db.flush()
+    if not number_work_order(db, order, settings.work_order_prefix, day):
+        raise WorkError(NUMBER_FAILED)
+    add_work_order_lines(db, order, lines)
+    return order
 
 
 class WorkOrderLinePatch(BaseModel):
@@ -454,6 +549,8 @@ class ShipmentLineOut(BaseModel):
     length_mm: Decimal
     quantity: Decimal
     bundle_no: str | None
+    # 출하할 때 다발번호를 확인한 때. 아직이면 비어 있다
+    checked_at: datetime | None
 
 
 def _shipment(db: Session, settings: Settings, shipment_id: int) -> Shipment:
@@ -482,9 +579,124 @@ def _shipment_lines(db: Session, shipment_id: int) -> list[ShipmentLineOut]:
             length_mm=line.length_mm,
             quantity=line.quantity,
             bundle_no=line.bundle_no,
+            checked_at=line.checked_at,
         )
         for line, code in rows
     ]
+
+
+class BundleLabelsOut(BaseModel):
+    """다발 라벨 한 묶음: 머리(거래처·현장·번호)와 다발마다 한 장."""
+
+    shipment_no: str
+    customer_name: str
+    site_name: str
+    order_no: str
+    work_order_no: str | None
+    zone: str | None
+    lines: list[ShipmentLineOut]
+
+
+@router.get("/shp/shipments/{shipment_id}/labels")
+def bundle_labels(
+    shipment_id: int, current: ShpRead, db: Db, settings: AppSettings
+) -> BundleLabelsOut:
+    """다발번호가 있는 출하 줄의 라벨 자료."""
+    shipment = _shipment(db, settings, shipment_id)
+    order = db.get(ProductionOrder, shipment.production_order_id)
+    assert order is not None
+    site, customer = db.get(Site, order.site_id), db.get(Customer, order.customer_id)
+    assert site is not None and customer is not None
+    return BundleLabelsOut(
+        shipment_no=shipment.shipment_no,
+        customer_name=customer.customer_name,
+        site_name=site.name,
+        order_no=order.order_no,
+        work_order_no=order.work_order_no,
+        zone=order.zone,
+        lines=[line for line in _shipment_lines(db, shipment.id) if line.bundle_no],
+    )
+
+
+class BundleIn(BaseModel):
+    bundle_no: str = Field(min_length=1, max_length=50)
+
+    @field_validator("bundle_no")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("다발번호를 넣어 주세요.")
+        return value
+
+
+class BundleCheckOut(BaseModel):
+    # ok = 이 출하의 다발, again = 이미 확인함, other = 다른 출하의 다발, unknown = 없는 번호
+    result: Literal["ok", "again", "other", "unknown"]
+    message: str
+    items: list[ShipmentLineOut]
+
+
+@router.post("/shp/shipments/{shipment_id}/check-bundle")
+def check_bundle(
+    shipment_id: int,
+    body: BundleIn,
+    request: Request,
+    current: ShpWrite,
+    db: Db,
+    settings: AppSettings,
+) -> BundleCheckOut:
+    """싣기 전에 찍은(적은) 다발번호가 이 출하의 것인지 본다. 맞으면 확인한 때를 남긴다."""
+    shipment = _shipment(db, settings, shipment_id)
+    if shipment.shipped_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_SHIPPED)
+    # 한 다발에 여러 줄이 묶여 있으면 그 줄을 모두 확인한 것으로 본다
+    lines = list(
+        db.scalars(
+            select(ShipmentLine)
+            .where(
+                ShipmentLine.shipment_id == shipment.id, ShipmentLine.bundle_no == body.bundle_no
+            )
+            .with_for_update()
+        )
+    )
+
+    def out(result: Literal["ok", "again", "other", "unknown"], message: str) -> BundleCheckOut:
+        return BundleCheckOut(
+            result=result, message=message, items=_shipment_lines(db, shipment.id)
+        )
+
+    if not lines:
+        # 다른 거래처의 이름은 말하지 않고 작업지시번호만 알린다
+        other = db.execute(
+            select(ProductionOrder.work_order_no, ProductionOrder.order_no)
+            .join(Shipment, Shipment.production_order_id == ProductionOrder.id)
+            .join(ShipmentLine, ShipmentLine.shipment_id == Shipment.id)
+            .where(
+                ShipmentLine.bundle_no == body.bundle_no,
+                ProductionOrder.data_source == settings.data_kind,
+            )
+            .limit(1)
+        ).first()
+        if other is None:
+            return out("unknown", "없는 다발번호입니다. 라벨을 다시 확인해 주세요.")
+        name = other.work_order_no or other.order_no
+        return out("other", f"이 출하의 다발이 아닙니다. 작업지시 {name}의 다발입니다.")
+    if all(line.checked_at is not None for line in lines):
+        return out("again", "이미 확인한 다발입니다.")
+    for line in lines:
+        line.checked_at, line.checked_by = datetime.now(UTC), current.user.id
+    record_audit(
+        db,
+        AuditContext.from_request(request),
+        action="shipment_bundle.checked",
+        target_type="shipment",
+        target_id=shipment.id,
+        actor_user_id=current.user.id,
+        after={"shipment_no": shipment.shipment_no, "bundle_no": body.bundle_no},
+    )
+    db.commit()
+    return out("ok", "이 출하의 다발입니다.")
 
 
 @router.get("/shp/shipments/{shipment_id}/lines")

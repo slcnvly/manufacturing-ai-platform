@@ -511,6 +511,13 @@ def test_shp01_quantity_and_lot_on_close(
         page = ok(admin.get("/shp/shipments"))
         assert page["items"][0]["product_lot_no"] == closed["lot"]["product_lot_no"]
         assert page["items"][0]["line_count"] == 1
+        # SHP-01: 다발번호는 작업지시번호를 따르고 작업지시 줄에도 남는다
+        number = scalar(
+            test_engine, "SELECT work_order_no FROM production_orders WHERE id = :id", id=order_id
+        )
+        assert scalar(test_engine, "SELECT bundle_no FROM shipment_lines") == f"{number}-01"
+        written = "SELECT bundle_no FROM work_order_lines WHERE id = :id"
+        assert scalar(test_engine, written, id=line_id) == f"{number}-01"
         # 제품 LOT 번호로 다시 찾을 수 있다
         found = admin.get(
             "/field/lookup", params={"no": closed["lot"]["product_lot_no"], "process_code": "007"}

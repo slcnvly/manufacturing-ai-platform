@@ -47,6 +47,7 @@ import { useCase } from '../components/currentCase'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { PageTitle } from '../components/PageTitle'
 import { WorkBoard } from '../components/WorkBoard'
+import { WorkOrderHistoryList, WorkOrderRevisionAlert } from '../components/WorkOrderRevision'
 import { JOB_STATUS } from './CadAnalysisPage'
 import { SiteAutodeskPanel } from './SiteAutodeskPanel'
 import { SiteMastersPanel } from './SiteMastersPanel'
@@ -1213,6 +1214,7 @@ function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: Site
   const items = orders.data?.items ?? []
   const columns: TableColumnsType<SiteWorkOrder> = [
     { title: '수주번호 - 순번', key: 'no', render: (_, o) => `${o.order_no} - ${o.work_order_seq}` },
+    { title: '작업지시서', key: 'revision', render: (_, o) => `${o.work_order_no ?? '-'} (${o.revision}판)` },
     { title: '구역', dataIndex: 'zone', render: (v: string | null) => v ?? '구역 없음' },
     { title: '규격', dataIndex: 'spec_code', render: (v: string | null) => v ?? '-' },
     { title: '줄', key: 'lines', render: (_, o) => `${o.lines.length}줄` },
@@ -1242,14 +1244,7 @@ function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: Site
             {!finalQuote && <Typography.Text type="secondary">먼저 견적 한 판을 최종으로 표시해 주세요.</Typography.Text>}
           </Flex>
         )}
-        {orders.data?.quote_revised && (
-          <Alert
-            type="warning"
-            showIcon
-            title="견적이 개정됨, 작업지시 다시 만들기 필요"
-            description={`이 작업지시는 견적 ${orders.data.made_from_revision}판으로 만들었고, 지금 최종 견적은 ${orders.data.final_revision}판입니다. 작업지시는 자동으로 바뀌지 않습니다.`}
-          />
-        )}
+        {items.length > 0 && <WorkOrderRevisionAlert key={finalQuote?.id} siteId={site.id} />}
         {make.isError && <Alert type="error" showIcon title={errorMessage(make.error)} />}
         {orders.isError && <Alert type="error" showIcon title={errorMessage(orders.error)} />}
         <Table<SiteWorkOrder>
@@ -1264,6 +1259,7 @@ function SiteWorkOrdersCard({ site, finalQuote }: { site: Site; finalQuote: Site
             expandedRowRender: (o) => <Table rowKey="id" size="small" columns={lineColumns} dataSource={o.lines} pagination={false} />,
           }}
         />
+        {items.length > 0 && <WorkOrderHistoryList siteId={site.id} />}
       </Flex>
     </Card>
   )

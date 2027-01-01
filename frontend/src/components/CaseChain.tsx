@@ -14,6 +14,7 @@ import { CaseNext, CaseSteps } from './CaseBar'
 import { useCase } from './currentCase'
 import { type FirstStep, FirstStepAlert } from './FirstStepAlert'
 import { useLeaveGuard } from './leaveGuard'
+import { WorkOrderRevisionAlert } from './WorkOrderRevision'
 
 interface ChainOrder {
   id: number
@@ -178,6 +179,7 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
   const shipped = c.shipments.filter((s) => s.shipped_at !== null).length
   const made = c.work_orders.length > 0 || c.made_elsewhere
   const current = e.status !== 'confirmed' ? 1 : !made ? 2 : c.shipments.length === 0 || shipped < c.shipments.length ? 3 : 4
+  const siteId = me.site_quotes ? (c.work_orders.find((o) => o.site_id !== null)?.site_id ?? null) : null
   const canMake = c.can_make_work_orders && e.status === 'confirmed' && e.is_final && !made && !c.first_step
   const orderColumns: TableColumnsType<ChainOrder> = [
     // 긴 번호도 한 줄로(줄바꿈하지 않는다)
@@ -214,6 +216,8 @@ export function CaseChain({ estimateId, compact = false }: { estimateId: number;
           {canMake && <MakeWorkOrders chain={c} />}
         </Flex>
       )}
+      {/* 작업지시를 만든 뒤 견적이 바뀐 현장이면 새 판을 만드는 단추가 나온다 */}
+      {siteId !== null && <WorkOrderRevisionAlert siteId={siteId} />}
       {c.first_step && <FirstStepAlert step={c.first_step} canGo={me.permissions.QTE === 'write'} />}
       {!compact && (
         <Typography.Text type="secondary">
