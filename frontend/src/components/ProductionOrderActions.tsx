@@ -2,7 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, DatePicker, Form, Input, Modal, Select } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { OrderCandidate, OrderProgress, ProductionOrderOut } from '../api/types'
 import { manyWorkOrders, word } from '../auth/companyWords'
@@ -27,6 +27,7 @@ export function RegisterOrderButton() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
   const go = useGo()
+  const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   // 목록은 서버가 50건까지만 준다. 글자를 치면 서버에서 다시 찾는다(수주가 많아도 찾을 수 있게).
   const [keyword, setKeyword] = useState('')
@@ -62,7 +63,7 @@ export function RegisterOrderButton() {
   const made = alreadyExists(save.error)
   return (
     <>
-      <Button type="primary" onClick={() => setOpen(true)}>
+      <Button ref={trigger} type="primary" onClick={() => setOpen(true)}>
         {word('production_order')} 등록
       </Button>
       <AlreadyExistsModal
@@ -85,7 +86,13 @@ export function RegisterOrderButton() {
         footer={null}
         onCancel={() => setOpen(false)}
         destroyOnHidden
-        afterClose={() => save.reset()}
+        // 창은 닫히는 움직임이 끝난 뒤에 초점을 이 단추로 돌린다. 저장하자마자 찾기 칸에서 Enter를 누르면
+        // 그 Enter를 단추가 받아 창이 다시 열렸다. 사람이 이미 다른 칸으로 갔으면 초점을 뺏지 않는다
+        focusable={{ focusTriggerAfterClose: false }}
+        afterClose={() => {
+          save.reset()
+          if (document.activeElement === document.body) trigger.current?.focus()
+        }}
       >
         {save.isError && !made && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
         {candidates.isError && (
