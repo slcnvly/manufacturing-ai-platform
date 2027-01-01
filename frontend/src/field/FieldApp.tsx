@@ -1,10 +1,12 @@
 // 현장 화면(/pop)의 주소. 사무실 화면의 틀(왼쪽 메뉴) 밖에서 전체 화면으로 열린다.
 import { Result, Spin } from 'antd'
+import type { ComponentType } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/context'
-import { companyScreens, type CompanyFieldScreens } from '../companies'
+import { companyScreens, type CompanyFieldScreens, type JobPageProps } from '../companies'
 import { useJob, useSetup } from './api'
+import { FieldOrder, useRememberJob } from './lastJob'
 import { TodayPage } from './TodayPage'
 import type { FieldSetup } from './types'
 import { BigButton, FieldScreen } from './ui'
@@ -33,9 +35,17 @@ function JobScreen({ setup, screens, page }: { setup: FieldSetup; screens: Compa
       </FieldScreen>
     )
   }
-  const Page = screens[page]
   // 작업이 바뀌면 창과 입력값을 새로 시작한다
-  return <Page key={id} job={query.data} setup={setup} />
+  return <OpenedJob key={id} job={query.data} setup={setup} Page={screens[page]} />
+}
+
+function OpenedJob({ job, setup, Page }: JobPageProps & { Page: ComponentType<JobPageProps> }) {
+  useRememberJob(job.card)
+  return (
+    <FieldOrder order={job.card}>
+      <Page job={job} setup={setup} />
+    </FieldOrder>
+  )
 }
 
 export function FieldApp() {

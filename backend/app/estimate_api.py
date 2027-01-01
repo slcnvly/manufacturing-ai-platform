@@ -25,6 +25,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.already import AlreadyExists
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
@@ -79,6 +80,8 @@ LINE_NOT_FOUND = "줄을 찾을 수 없습니다."
 NUMBER_TAKEN = "다른 견적이 쓰고 있는 견적 번호입니다."
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_LINES = 500
+# 같은 자료로 견적을 만드는 일을 차례로 하게 하는 advisory lock 번호(이 용도 전용 고정값)
+CREATE_LOCK_KEY = 7_310_050
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -662,6 +665,32 @@ class EstimateIn(BaseModel):
     source_id: int | None = None
     # 비우면 오늘(업무 시간대)
     quote_date: date | None = None
+    # 같은 자료의 견적이 이미 있어도 새로 만든다(사람이 확인하고 고른 것)
+    again: bool = False
+
+
+def _ask_if_made(db: Session, settings: Settings, body: EstimateIn) -> None:
+    """같은 자료로 만든 견적이 있으면 묻는다. 고치는 중인 것이 먼저, 그 안에서는 최근 것이다."""
+    if body.source_id is None or body.again:
+        return
+    # 단추를 두 번 누르거나 두 사람이 함께 눌러도 하나만 생기게 같은 자료끼리 줄을 세운다
+    key = func.hashtext(f"{body.source_type}:{body.source_id}")
+    db.execute(select(func.pg_advisory_xact_lock(CREATE_LOCK_KEY, key)))
+    made = db.scalars(
+        select(Estimate)
+        .where(
+            Estimate.source_type == body.source_type,
+            Estimate.source_id == body.source_id,
+            Estimate.data_source == settings.data_kind,
+        )
+        .order_by(Estimate.status.desc(), Estimate.id.desc())
+        .limit(1)
+    ).one_or_none()
+    if made is not None:
+        state = "작성 중인" if made.status == "draft" else "확정한"
+        raise AlreadyExists(
+            f"이 자료로 {state} 견적 {made.estimate_no}이 이미 있습니다.", made.id, made.estimate_no
+        )
 
 
 def _add_values(db: Session, estimate_id: int, drafts: list[ValueDraft], user_id: int) -> None:
@@ -695,6 +724,7 @@ def create_estimate(
     kit = _kit(settings, current)
     if body.source_type not in kit.source_types:
         raise HTTPException(status_code=422, detail=UNKNOWN_SOURCE)
+    _ask_if_made(db, settings, body)
     today = db.execute(select(local_date(func.now()))).scalar_one()
     assert isinstance(today, date)
     on = body.quote_date or today
@@ -1319,6 +1349,17 @@ def revise_estimate(
     base = _estimate(db, settings, estimate_id, lock=True)
     if base.status != "confirmed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED)
+    # 고치는 중인 판이 이미 있으면 또 만들지 않는다. 화면은 그 판을 연다
+    draft = db.scalars(
+        select(Estimate)
+        .where(Estimate.estimate_no == base.estimate_no, Estimate.status == "draft")
+        .order_by(Estimate.revision.desc())
+        .limit(1)
+    ).one_or_none()
+    if draft is not None:
+        raise AlreadyExists(
+            f"고치는 중인 판 {draft.revision}이 이미 있습니다.", draft.id, f"판 {draft.revision}"
+        )
     revision = (
         db.scalar(
             select(func.max(Estimate.revision)).where(Estimate.estimate_no == base.estimate_no)

@@ -13,6 +13,7 @@ import { WorkTodoCard } from '../components/CaseChain'
 import { DataSourceTag } from '../components/DataSourceTag'
 import { dueDatesHidden, manyWorkOrders, productLabel, word } from '../auth/companyWords'
 import { HelpNote } from '../components/HelpNote'
+import { useLeaveGuard } from '../components/leaveGuard'
 import { ListSummary } from '../components/ListSummary'
 import { RegisterOrderButton, WorkOrderButton } from '../components/ProductionOrderActions'
 import { PageTitle } from '../components/PageTitle'
@@ -92,6 +93,8 @@ export function ProcessResultsPage() {
     enabled: editing !== null,
   })
 
+  const [form] = Form.useForm<ProcessForm>()
+  useLeaveGuard(() => editing !== null && form.isFieldsTouched())
   const save = useMutation({
     mutationFn: (values: ProcessForm) =>
       apiFetch<OrderProcesses>(`/prc/orders/${openId}/processes/${encodeURIComponent(editing?.process_code ?? '')}`, {
@@ -262,7 +265,7 @@ export function ProcessResultsPage() {
         {vendors.isError && (
           <Alert type="error" showIcon title={errorMessage(vendors.error)} style={{ marginBottom: 16 }} />
         )}
-        <Form<ProcessForm> layout="vertical" initialValues={initial} onFinish={(values) => save.mutate(values)}>
+        <Form<ProcessForm> form={form} preserve={false} layout="vertical" initialValues={initial} onFinish={(values) => save.mutate(values)}>
           <Form.Item label="시작 시각" name="started_at" rules={[{ required: !editing?.recorded, message: '시작 시각을 넣으세요.' }]}>
             <DatePicker showTime format="YYYY-MM-DD HH:mm" />
           </Form.Item>

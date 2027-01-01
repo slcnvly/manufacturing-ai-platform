@@ -357,6 +357,8 @@ def get_case(
         else "/qte-03"
     )
     tail = f"?q={_q(order_no)}" if order_no is not None else ""
+    can_make = has_permission(role, "PRC", "write")
+    target = next((o for o in orders if o not in made), None)
     facts: list[tuple[str, str, bool, str, str]] = [
         (
             "drawing",
@@ -387,7 +389,10 @@ def get_case(
             "생산",
             total > 0 and len(made) == total,
             f"{len(made)}/{total}건" if total else "",
-            "/pop" if profile.field_screens is not None else f"/prc-01{tail}",
+            # 이 주문에서 끝나지 않은 작업을 연다. 모두 끝났거나 없으면 공정 실적 화면
+            _production_next(db, profile, target, can_make)[0].link
+            if target is not None
+            else f"/prc-01{tail}",
         ),
         (
             "inspect",
@@ -418,7 +423,6 @@ def get_case(
         steps.append(CaseStep(key=key, label=label, state=state, detail=detail, link=link))
 
     can_quote = has_permission(role, "QTE", "write")
-    can_make = has_permission(role, "PRC", "write")
     next_link: CaseLink | None = None
     waiting: str | None = None
     also: list[CaseLink] = []
@@ -455,7 +459,7 @@ def get_case(
     elif now == "work":
         next_link = make
     elif now == "produce":
-        target = next(o for o in orders if o not in made)
+        assert target is not None  # 생산이 끝나지 않았으면 남은 작업지시가 있다
         field, more = _production_next(db, profile, target, can_make)
         used = db.scalar(
             select(MaterialUsage.id).where(MaterialUsage.production_order_id.in_(ids)).limit(1)

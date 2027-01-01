@@ -13,6 +13,7 @@ import { useMe } from '../auth/context'
 import { CaseNext, CaseSteps } from './CaseBar'
 import { useCase } from './currentCase'
 import { type FirstStep, FirstStepAlert } from './FirstStepAlert'
+import { useLeaveGuard } from './leaveGuard'
 
 interface ChainOrder {
   id: number
@@ -82,6 +83,7 @@ function MakeWorkOrders({ chain }: { chain: Chain }) {
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm<WorkForm>()
+  useLeaveGuard(() => open && form.isFieldsTouched())
   // 현장 단위 회사: 엑셀로 올린 수주 가운데 이 현장의 것을 미리 골라 둔다(없으면 비워도 된다)
   const orderCase = useCase({ estimate: chain.estimate.id })
   const sales = orderCase.data?.sales_orders ?? []

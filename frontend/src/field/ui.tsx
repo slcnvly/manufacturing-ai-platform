@@ -1,12 +1,17 @@
 // 현장 화면의 공통 부품: 화면 틀, 단추, 저장 창, 숫자판.
 import { Modal } from 'antd'
-import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useAuth, useMe } from '../auth/context'
 import { companyScreens } from '../companies'
+import { LeaveDialog, useLeaveGuard } from '../components/leaveGuard'
 import { CompanyBrand } from '../layout/CompanyBrand'
 import { useLink, useSaver, type Saver } from './api'
+import { BigButton } from './buttons'
 import { clock } from './format'
+import { useShownOrder } from './lastJob'
 import './pop.css'
+
+export { BigButton }
 
 function useColors(): CSSProperties {
   const colors = companyScreens(useMe().company_code).field?.colors
@@ -19,17 +24,6 @@ function useColors(): CSSProperties {
     '--pop-title': colors.title,
     '--pop-text': colors.text,
   } as CSSProperties
-}
-
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  kind?: 'main' | 'panel' | 'plain'
-  wide?: boolean
-  selected?: boolean
-}
-
-export function BigButton({ kind = 'panel', wide = false, selected = false, className = '', ...rest }: ButtonProps) {
-  const names = ['pop-btn', kind === 'panel' ? '' : `is-${kind}`, wide ? 'is-wide' : '', selected ? 'is-selected' : '', className]
-  return <button type="button" className={names.filter(Boolean).join(' ')} aria-pressed={selected || undefined} {...rest} />
 }
 
 export function Card({ tint = false, title, children, testId }: { tint?: boolean; title?: ReactNode; children: ReactNode; testId?: string }) {
@@ -62,6 +56,7 @@ export function FieldScreen(props: ScreenProps) {
   const { logout } = useAuth()
   const link = useLink()
   const colors = useColors()
+  const order = useShownOrder()
   return (
     <div className="pop" style={colors} data-testid="pop">
       <header className="pop-header">
@@ -77,10 +72,16 @@ export function FieldScreen(props: ScreenProps) {
       <main className="pop-main">
         <div className="pop-title-row">
           <div>
+            {order.line}
             <h1>{props.title}</h1>
             {props.sub && <p className="pop-sub">{props.sub}</p>}
           </div>
-          {props.actions && <div className="pop-row">{props.actions}</div>}
+          {(props.actions || order.back) && (
+            <div className="pop-row">
+              {order.back}
+              {props.actions}
+            </div>
+          )}
         </div>
         <div className="pop-body" style={{ gridTemplateColumns: props.bodyColumns ?? '1fr' }}>
           {props.children}
@@ -124,20 +125,32 @@ interface DialogProps {
   children: ReactNode
   // 저장이 있는 창. 실패하면 창과 입력값이 그대로 남는다
   save?: { label: string; disabled?: boolean; action: () => Promise<unknown>; done?: () => void }
+  // 창에서 넣은 값. 처음과 달라졌으면 저장하지 않고 나갈 때 묻는다
+  values?: unknown
   extra?: ReactNode
   width?: number
 }
 
-export function FieldDialog({ title, onClose, children, save, extra, width = 920 }: DialogProps) {
+export function FieldDialog({ title, onClose, children, save, values, extra, width = 920 }: DialogProps) {
   const saver = useSaver()
   const colors = useColors()
+  const now = JSON.stringify(values)
+  const [first] = useState(now)
+  const [leaving, setLeaving] = useState(false)
+  const changed = save !== undefined && now !== first
+  useLeaveGuard(() => changed && !saver.saving)
+  const close = () => {
+    if (saver.saving) return
+    if (changed) setLeaving(true)
+    else onClose()
+  }
   return (
     <Modal
       open
       centered
       width={width}
       title={<span style={{ fontSize: 24 }}>{title}</span>}
-      onCancel={() => !saver.saving && onClose()}
+      onCancel={close}
       closable={false}
       mask={{ closable: false }}
       footer={null}
@@ -150,7 +163,7 @@ export function FieldDialog({ title, onClose, children, save, extra, width = 920
           </div>
         )}
         <div className="pop-foot" style={{ gridTemplateColumns: save ? '200px 1fr' : '200px' }}>
-          <BigButton onClick={onClose} disabled={saver.saving}>
+          <BigButton onClick={close} disabled={saver.saving}>
             {save ? '취소' : '닫기'}
           </BigButton>
           {save && (
@@ -169,6 +182,7 @@ export function FieldDialog({ title, onClose, children, save, extra, width = 920
         </div>
         {extra}
       </div>
+      <LeaveDialog open={leaving} onStay={() => setLeaving(false)} onLeave={onClose} />
     </Modal>
   )
 }
