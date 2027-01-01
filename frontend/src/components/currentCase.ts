@@ -119,7 +119,8 @@ export function useCase(ref: CaseRef | null) {
   const known = ref !== null && (ref.site !== undefined || ref.estimate !== undefined || ref.order !== undefined)
   return useQuery({
     queryKey: [...CASE_KEY, ref],
-    queryFn: () => apiFetch<OrderCase>('/flow/case', { query: { ...ref } }),
+    // 찾는 말(order)에 이어진 현장이 없으면 null이다
+    queryFn: () => apiFetch<OrderCase | null>('/flow/case', { query: { ...ref } }),
     enabled: me.site_quotes && me.permissions.PRC !== undefined && known,
     // 도면을 읽는 동안만 다시 부른다
     refetchInterval: (query) => (query.state.data?.waiting ? 3000 : false),
@@ -144,14 +145,14 @@ export function useCurrentCase(): { data: OrderCase | undefined; close: () => vo
   const address = pathname + search
   const ref = closed === address ? null : refOf(pathname, search)
   const byAddress = useCase(ref)
-  const byPicked = useCase(ref === null || byAddress.isError ? (site === null ? null : { site }) : null)
+  const byPicked = useCase(ref === null || byAddress.isError || byAddress.data === null ?(site === null ? null : { site }) : null)
   const client = useQueryClient()
   const found = byAddress.data
   useEffect(() => {
-    if (found === undefined) return
+    if (!found) return
     pickCase(found.site_id)
     // 주소에 번호가 없는 화면으로 옮기면 현장 번호로 읽는다. 옛 단계가 잠깐 보이지 않게 지금 것을 넣어 둔다
     client.setQueryData([...CASE_KEY, { site: found.site_id }], found)
   }, [client, found])
-  return { data: byAddress.data ?? byPicked.data, close: () => closeCase(address) }
+  return { data: byAddress.data ?? byPicked.data ?? undefined, close: () => closeCase(address) }
 }
