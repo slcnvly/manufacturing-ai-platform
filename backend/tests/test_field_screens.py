@@ -174,6 +174,8 @@ def test_prc01_pick_check_start_record_close(
     today = ok(admin.get("/field/today", params={"process_code": "005"}))
     assert [c["work_order_no"] for c in today["waiting"]] == ["WO-1"]
     assert today["waiting_total"] == 1 and today["in_progress"] == []
+    # 현장 견적에서 만든 것이 아니면 이어진 현장이 없다(화면이 현장을 찾지 않는다)
+    assert today["waiting"][0]["site_id"] is None
 
     job = ok(open_job(admin, order_id, part="동체"))
     job_id = job["id"]
