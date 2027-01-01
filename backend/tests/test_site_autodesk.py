@@ -31,6 +31,7 @@ from app.models import (
     CadAutodeskRun,
     CadExtraction,
     CadFile,
+    CadFileContent,
     CadJob,
     Customer,
     MemberList,
@@ -182,6 +183,7 @@ class Maker:
         name: str = "plan.dwg",
         kind: str = "original",
         rule: str = "r1",
+        content: bytes = b"EZDXF_META",
     ) -> int:
         """current None = 지금 방식이 실패. autodesk 글자 = 실패 사유, None = 아직 읽지 않음."""
         self.count += 1
@@ -196,6 +198,7 @@ class Maker:
             )
             db.add(cad_file)
             db.flush()
+            db.add(CadFileContent(file_id=cad_file.id, content=content))
             db.add(
                 SiteDrawing(
                     site_id=site_id, cad_file_id=cad_file.id, kind=kind, created_by=self.user
@@ -312,7 +315,9 @@ def test_site_compare_shows_both_methods_against_final_quote(
         (None, [], [], {}, "no_quote"),
         ([("기둥", "2.3", 2000, 1)], [], None, {}, "not_read"),
         ([("기둥", "2.3", 2000, 1)], [], [], {"rule": "r0"}, "rule_version"),
-        ([("기둥", "2.3", 2000, 1)], [], [], {"name": "plan.dxf"}, "not_dwg"),
+        ([("기둥", "2.3", 2000, 1)], [], [], {"name": "plan.pdf"}, "not_dwg"),
+        # DXF도 견줄 수 있다(남은 까닭은 견적서가 없는 것뿐이다)
+        (None, [], [], {"name": "plan.dxf"}, "no_quote"),
     ],
 )
 def test_sites_that_cannot_be_compared_have_no_score(
@@ -397,13 +402,17 @@ def test_request_queues_input_drawings_once(
 
 
 def test_request_failures(client: TestClient, maker: Maker, make_client: MakeClient) -> None:
-    """QTE-01 실패 경로: DWG 없음 400, 연결 안 됨 503, 없는 현장 404, 실제 자료 환경은 막힘."""
+    """QTE-01 실패 경로: 도면 없음·시연용 아님 400, 연결 안 됨 503, 없는 현장 404, 실제 환경."""
     site_id = maker.site(None)
     path = f"/qte/sites/{site_id}/autodesk"
     assert client.post(path, headers=CSRF).status_code == 400
     maker.drawing(site_id, [], None)
     assert client.post(path, headers=CSRF).status_code == 503
     assert client.post("/qte/sites/999999/autodesk", headers=CSRF).status_code == 404
+    maker.drawing(site_id, [], None, name="other.dwg", content=b"AC1032")
+    with override_settings(company="testco", **APS):
+        refused = client.post(path, headers=CSRF)
+    assert refused.status_code == 400 and "시연용 도면만" in refused.json()["detail"]
     assert (
         cad_autodesk.availability(aps_settings(data_kind="real")) == "environment"
     )  # 실제 도면은 허락한 환경에서만 나간다

@@ -3,6 +3,7 @@
 키·비밀값은 지어낸 값이다. 흉내 서버는 요청을 그대로 적어 두고, 결과 DXF는 ezdxf로 만든다.
 """
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -18,6 +19,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app import cad_autodesk, cad_worker, cli
+from app.company import profile_for
 from app.config import Settings, get_settings
 from app.main import app
 from app.models import CadAutodeskRun, CadFeature, CadFile, CadFileContent, CadJob
@@ -25,7 +27,9 @@ from tests.helpers import CSRF, audit_rows, create_user, login_ok
 
 SECRET = "Aps-Test-Only-Secret-77"
 FILE_NAME = "VD-9001_plate.dwg"
-CONTENT = b"AC1032 test drawing"
+# 가상 환경에서는 생성기 표시가 있는 도면만 나간다
+CONTENT = b"AC1032 test drawing EZDXF_META"
+REAL_LIKE = b"AC1032 drawing saved by a CAD program"
 
 
 def aps_settings(**changes: Any) -> Settings:
@@ -333,6 +337,62 @@ def test_not_connected_calls_nothing(
     assert fake.calls == [] and run_row(test_engine, run_id).status == "queued"
 
 
+def test_dxf_uses_its_own_activity(test_engine: Engine) -> None:
+    """QTE-01: DXF 도면도 읽는다. 입력 확장자가 dxf인 작업을 부른다."""
+    run_id = queue(test_engine, add_file(test_engine, "VD-9002.dxf", result_dxf()))
+    fake = FakeAps()
+    assert run_next(test_engine, fake) is True
+    run = run_row(test_engine, run_id)
+    assert (run.status, run.reason, run.uploads_deleted) == ("ok", None, True)
+    [job] = [b for b in fake.bodies if "activityId" in b]
+    assert job["activityId"] == "Test-Client.MesDxfToDxf+prod"
+
+
+def test_synthetic_environment_sends_only_generated_drawings(test_engine: Engine) -> None:
+    """QTE-01 실패 경로: 가상 환경에 CAD 프로그램이 저장한 도면이 올라와도 밖으로 보내지 않는다."""
+    run_id = queue(test_engine, add_file(test_engine, content=REAL_LIKE))
+    fake = FakeAps()
+    assert run_next(test_engine, fake) is True
+    run = run_row(test_engine, run_id)
+    assert (run.status, run.reason) == ("error", "not_demo_drawing")
+    assert fake.calls == [] and run.processing_seconds == 0
+    # 허락된 실제 자료 환경에서는 표시가 없는 도면도 보낸다
+    real = aps_settings(data_kind="real", aps_allowed_data_environments="synthetic,real")
+    assert cad_autodesk.availability(real) is None
+    assert cad_autodesk.blocked_drawing(real, REAL_LIKE) is None
+
+
+def test_real_drawings_need_approval_in_company_profile(
+    test_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QTE-01 실패 경로: 승인받지 않은 회사의 실제 자료 환경은 설정을 모두 켜도 부르지 않는다."""
+    monkeypatch.setattr(
+        cad_autodesk,
+        "profile_for",
+        lambda settings: dataclasses.replace(profile_for(settings), autodesk_real_drawings=False),
+    )
+    changes = {"data_kind": "real", "aps_allowed_data_environments": "synthetic,real"}
+    run_id = queue(test_engine, add_file(test_engine))
+    fake = FakeAps()
+    assert cad_autodesk.availability(aps_settings(**changes)) == "real_not_approved"
+    assert cad_autodesk.default_client(aps_settings(**changes)) is None
+    assert run_next(test_engine, fake, **changes) is False
+    assert fake.calls == [] and run_row(test_engine, run_id).status == "queued"
+
+
+def test_object_names_differ_between_servers() -> None:
+    """QTE-01: 같은 키를 쓰는 서버끼리 실행 번호가 같아도 저장소의 이름이 겹치지 않는다."""
+    made = datetime(2027, 1, 1, tzinfo=UTC)
+    first = CadAutodeskRun(id=1, file_id=1, status="queued", created_at=made)
+    later = CadAutodeskRun(id=1, file_id=1, status="queued", created_at=made.replace(microsecond=1))
+    names = {
+        *cad_autodesk.object_keys(aps_settings(), first),
+        *cad_autodesk.object_keys(aps_settings(), later),
+        *cad_autodesk.object_keys(aps_settings(company="testplant"), first),
+    }
+    assert len(names) == 6
+
+
 def test_stale_run_is_closed_and_objects_removed(test_engine: Engine) -> None:
     """QTE-01 실패 경로: worker가 죽어 남은 실행은 실패로 닫고, 남은 도면을 지운다."""
     file_id = add_file(test_engine)
@@ -347,7 +407,8 @@ def test_stale_run_is_closed_and_objects_removed(test_engine: Engine) -> None:
         db.commit()
         run_id = run.id
     fake = FakeAps()
-    fake.objects[f"synthetic-{run_id}.dwg"] = CONTENT
+    source_key, _ = cad_autodesk.object_keys(aps_settings(), run_row(test_engine, run_id))
+    fake.objects[source_key] = CONTENT
     assert run_next(test_engine, fake) is False
     closed = run_row(test_engine, run_id)
     assert (closed.status, closed.reason, closed.uploads_deleted) == ("error", "stale", True)
@@ -361,9 +422,13 @@ def test_cli_setup_and_enqueue(test_engine: Engine, tmp_path: Path) -> None:
     """QTE-01: 준비 명령(저장소·작업 정의·월 상한)과 목록 명령(없는 도면이 있으면 멈춘다)."""
     fake = FakeAps()
     assert cli.autodesk_setup(aps_settings(), client_of(fake)) == 4
-    [bucket, activity, alias, limit] = fake.bodies
+    [bucket, activity, alias, dxf_activity, _, limit] = fake.bodies
     assert bucket["policyKey"] == "transient"
     assert "accoreconsole.exe" in activity["commandLine"][0] and alias["version"] == 1
+    # 형식마다 작업이 따로 있고 입력 파일의 확장자가 다르다
+    assert activity["parameters"]["HostDwg"]["localName"] == "input.dwg"
+    assert dxf_activity["parameters"]["HostDwg"]["localName"] == "input.dxf"
+    assert activity["id"] != dxf_activity["id"]
     assert limit == {"frontendLimits": {"limitMonthlyProcessingTimeInHours": 4}}
     with pytest.raises(cli.CliError, match="no_key"):
         cli.autodesk_setup(aps_settings(aps_client_id=""))
@@ -375,7 +440,7 @@ def test_cli_setup_and_enqueue(test_engine: Engine, tmp_path: Path) -> None:
     out, err = io.StringIO(), io.StringIO()
     argv = ["autodesk", "enqueue", "--file", str(listing)]
     assert cli.main(argv, engine=test_engine, settings=aps_settings(), out=out, err=err) == 1
-    assert "1개가 올린 DWG에 없습니다" in err.getvalue()
+    assert "1개가 올린 도면(DWG·DXF)에 없습니다" in err.getvalue()
     listing.write_text(f"{digest}\n", "utf-8")
     assert cli.main(argv, engine=test_engine, settings=aps_settings(), out=out, err=err) == 0
     assert cli.main(argv, engine=test_engine, settings=aps_settings(), out=out, err=err) == 0
@@ -442,9 +507,12 @@ def test_api_request_compare_and_summary(
     assert status["connected"] is True and Decimal(status["used_seconds"]) == Decimal("12.5")
     assert Decimal(status["stop_seconds"]) == 14400
 
-    # DWG가 아닌 도면은 읽지 않는다. 조회만 하는 역할은 요청할 수 없다
-    pdf = add_file(test_engine, "VD-1.pdf", b"%PDF-1")
+    # DWG·DXF가 아닌 도면과 시연용이 아닌 도면은 읽지 않는다. 조회만 하는 역할은 요청할 수 없다
+    pdf = add_file(test_engine, "VD-1.pdf", b"%PDF-1 EZDXF_META")
     assert estimator.post(f"/qte/cad-files/{pdf}/autodesk", headers=CSRF).status_code == 400
+    other = add_file(test_engine, "VD-2.dwg", REAL_LIKE)
+    refused = estimator.post(f"/qte/cad-files/{other}/autodesk", headers=CSRF)
+    assert refused.status_code == 400 and "시연용 도면만" in refused.json()["detail"]
     viewer = make_client()
     create_user(test_engine, "view1", role="viewer")
     login_ok(viewer, "view1")

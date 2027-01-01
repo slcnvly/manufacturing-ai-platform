@@ -117,7 +117,7 @@ def test_qte01_real_drawings_are_not_sent_before_permission(
 ) -> None:
     """QTE-01 실패 경로: 실제 자료 환경은 키가 있어도 막혀 있고, 아무것도 부르지 않는다."""
     settings = aps.aps_settings(company=CODE, data_kind="real")
-    assert cad_autodesk.availability(settings) == "environment"
+    assert cad_autodesk.availability(settings) == "real_not_approved"
     fake = aps.FakeAps()
     assert aps.run_next(test_engine, fake, company=CODE, data_kind="real") is False
     assert fake.calls == []
