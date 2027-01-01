@@ -86,6 +86,10 @@ class Column:
     readonly: bool = False
     # 화면 칸 너비(픽셀). 0이면 값의 종류에 따른 기본 너비를 쓴다
     width: int = 0
+    # 회사 안에서만 보는 칸(네고 이유 등). 인쇄와 견적서 엑셀에는 나오지 않는다
+    internal: bool = False
+    # 그 줄을 마지막으로 고친 사람의 이름을 보이는 칸(derived와 함께 쓴다)
+    writer: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,6 +284,15 @@ class WorkError(ValueError):
 
 
 @dataclass(frozen=True)
+class Preset:
+    """기준표에서 고르는 줄 하나(예: 차종 × 지역의 운반비). 금액을 모르면 None."""
+
+    key: str
+    label: str
+    amount: Decimal | None = None
+
+
+@dataclass(frozen=True)
 class EstimateKit:
     """회사 견적 도구. 회사 폴더의 모듈이 KIT 이름으로 내놓는다."""
 
@@ -315,6 +328,15 @@ class EstimateKit:
     first_step: Callable[[Session, Any], FirstStep | None] | None = None
     # 현장 단위 회사: 이 출처 종류의 출처 id가 현장 부재 목록의 id다(현장과 견적을 잇는 데 쓴다)
     site_source: str = ""
+    # 묶음(key) → 기준표에서 고를 수 있는 줄 목록(견적일 기준). 없으면 고르는 단추가 없다
+    preset_sections: tuple[str, ...] = ()
+    presets: Callable[[Session, "Settings", str, date], Sequence[Preset]] | None = None
+    # 고른 줄의 값: (새 줄의 값 목록, 고른 것) → 값을 채운 목록
+    fill_preset: Callable[[list[ValueDraft], Preset], list[ValueDraft]] | None = None
+    # 값은 다 있지만 확정하면 안 되는 까닭(예: 깎아 준 이유가 없음)
+    line_blockers: Callable[[Cells], list[str]] | None = None
+    # 작업지시서 새 판을 만들기 전에 사람이 볼 것(예: 견적에서 직접 고친 수량이 부재 목록과 다름)
+    work_warnings: Callable[[Session, Any], list[str]] | None = None
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)

@@ -6,7 +6,7 @@ import { apiFetchBlob, errorMessage } from '../api/client'
 import { fieldFetch, useJobRequest } from './api'
 import { limitText, microText, numberText, toMicro } from './format'
 import type { CheckStage, FieldInspection, FieldMaterial, FieldSetup, JobDetail } from './types'
-import { BigButton, FieldDialog, NumberPad, TextField } from './ui'
+import { BigButton, FieldDialog, NumberPad, TextField, useDirectSave } from './ui'
 
 interface Props {
   job: JobDetail
@@ -26,6 +26,7 @@ export function DrawingApproveDialog({ job, onClose }: Props) {
     <FieldDialog
       title="이번 제작에 쓸 도면 승인"
       onClose={onClose}
+      values={[no, revision, file]}
       save={{
         label: '이 도면으로 승인',
         disabled: no.trim() === '' || revision.trim() === '',
@@ -184,6 +185,7 @@ export function MaterialDialog({ job, onClose, title }: Props & { title: string 
     <FieldDialog
       title={title}
       onClose={onClose}
+      values={[picked?.lot_no, drop]}
       save={{
         label: drop !== null ? `${drop} 빼기` : '이 자재로 투입',
         disabled: drop === null && (lot === null || lot.incoming_result === 'fail'),
@@ -251,6 +253,7 @@ export function ChecksDialog({ job, stage, title, onClose }: Props & { stage: Ch
     <FieldDialog
       title={title}
       onClose={onClose}
+      values={[answers, notes]}
       save={{
         label: '확인 저장',
         disabled: changed.length === 0 || missing,
@@ -294,6 +297,37 @@ export function ChecksDialog({ job, stage, title, onClose }: Props & { stage: Ch
   )
 }
 
+// 확인 항목을 화면에서 바로 누른다: 한 번 누르면 "확인"으로 저장한다(창을 열지 않는다).
+// 해당 없음으로 넘기거나 고치는 것은 창(ChecksDialog)에서 한다
+export function CheckRows({ job, stage, canWrite }: { job: JobDetail; stage: CheckStage; canWrite: boolean }) {
+  const request = useJobRequest(job.id)
+  const { saver, save, failed } = useDirectSave()
+  const closed = job.card.closed_at !== null
+  return (
+    <>
+      {job.checks
+        .filter((c) => c.stage === stage)
+        .map((c) =>
+          c.result === null && canWrite && !closed ? (
+            <BigButton key={c.code} wide kind="plain" disabled={saver.saving} onClick={() => save(() => request('PUT', `/checks/${c.code}`, { result: 'ok', note: null }))}>
+              ☐ {c.label} · 누르면 확인
+            </BigButton>
+          ) : (
+            <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
+              {c.result === null ? '' : '☑ '}
+              {c.label} · {c.result === null ? '확인 필요' : c.result === 'ok' ? '확인함' : `해당 없음 (${c.note ?? ''})`}
+            </div>
+          ),
+        )}
+      {failed && (
+        <div className="pop-fail" role="alert">
+          <span>저장하지 못했습니다. {failed.message}</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 // ---- 시간과 작업 내용 ---------------------------------------------------------------------
 
 export function PauseDialog({ job, setup, onClose }: Props & { setup: FieldSetup }) {
@@ -303,6 +337,7 @@ export function PauseDialog({ job, setup, onClose }: Props & { setup: FieldSetup
     <FieldDialog
       title="왜 멈추나요?"
       onClose={onClose}
+      values={reason}
       save={{ label: '중지 기록', disabled: reason === null, action: () => request('POST', '/pause', { reason_code: reason }) }}
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
@@ -320,7 +355,7 @@ export function IssueDialog({ job, title, onClose }: Props & { title: string }) 
   const request = useJobRequest(job.id)
   const [note, setNote] = useState(job.issue_note ?? '')
   return (
-    <FieldDialog title={title} onClose={onClose} save={{ label: '기록 저장', disabled: note.trim() === '', action: () => request('PATCH', '', { issue_note: note.trim() }) }}>
+    <FieldDialog title={title} onClose={onClose} values={note} save={{ label: '기록 저장', disabled: note.trim() === '', action: () => request('PATCH', '', { issue_note: note.trim() }) }}>
       <TextField label="무슨 일이 있었나요?" value={note} onChange={setNote} long autoFocus maxLength={500} />
     </FieldDialog>
   )
@@ -339,7 +374,7 @@ export function WorkInfoDialog({ job, setup, onClose }: Props & { setup: FieldSe
   if (type !== null && type !== job.work_type) body.work_type = type
   if (scope !== null && scope !== job.completed_scope) body.completed_scope = scope
   return (
-    <FieldDialog title="작업 내용 · 완료 범위" onClose={onClose} width={1040} save={{ label: '저장', disabled: Object.keys(body).length === 0, action: () => request('PATCH', '', body) }}>
+    <FieldDialog title="작업 내용 · 완료 범위" onClose={onClose} values={body} width={1040} save={{ label: '저장', disabled: Object.keys(body).length === 0, action: () => request('PATCH', '', body) }}>
       <NumberPad fields={[{ key: 'size', label: '용량', unit: job.size_unit ?? setup.size_unit }]} values={size} onChange={setSize}>
         <TextField label="설비 종류" value={family} onChange={setFamily} />
         {setup.work_types.length > 0 && (
@@ -398,6 +433,7 @@ export function QuantityDialog({ job, onClose, equipment, unit = '개' }: Props 
     <FieldDialog
       title="생산 · 불량 수량"
       onClose={onClose}
+      values={values}
       width={1040}
       save={{
         label: '수량 저장',
@@ -453,6 +489,7 @@ export function MeasureDialog({ job, onClose, title, item, unit, hint }: Props &
     <FieldDialog
       title={title}
       onClose={onClose}
+      values={values}
       width={980}
       save={{
         label: '측정값 저장',
@@ -508,6 +545,7 @@ function RequirementDialog({ item, onClose, save }: { item: FieldInspection; onC
     <FieldDialog
       title={`${item.name} · 이 제품에 적용하나요?`}
       onClose={onClose}
+      values={[applies, basis]}
       save={{ label: '적용 여부 저장', disabled: applies === null || basis.trim() === '', action: () => save({ is_applicable: applies, basis: basis.trim() }) }}
     >
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -546,7 +584,7 @@ function ResultDialog({ item, onClose, save }: { item: FieldInspection; onClose:
     </>
   )
   return (
-    <FieldDialog title={`${item.name} · 검사 결과`} onClose={onClose} width={1040} save={{ label: '검사 결과 저장', disabled: result === null || missing, action: () => save(body) }}>
+    <FieldDialog title={`${item.name} · 검사 결과`} onClose={onClose} values={[values, result, instrument, details]} width={1040} save={{ label: '검사 결과 저장', disabled: result === null || missing, action: () => save(body) }}>
       {item.standards.length === 0 && <div className="pop-warn">등록된 승인 기준이 없습니다.</div>}
       {texts.map((s) => (
         <div key={s.item_name}>
@@ -582,6 +620,7 @@ export function EvidenceDialog({ job, onClose }: Props) {
     <FieldDialog
       title="근거자료 첨부"
       onClose={onClose}
+      values={file?.name}
       save={{
         label: '첨부',
         disabled: file === null || code === null,
@@ -630,14 +669,20 @@ export function CloseDialog({ job, setup, onClose, onDone, title, ask, children 
   children?: ReactNode
 }) {
   const request = useJobRequest(job.id)
-  const [processDone, setProcessDone] = useState<boolean | null>(null)
-  const [location, setLocation] = useState<number | null>(null)
+  // 작업지시 전체를 한 번에 한 작업의 양품이 지시 수량만큼 나왔으면 "모두 끝났습니다"를 미리 골라 둔다.
+  // 모자라거나, 줄이나 부위로 나눈 작업이면 작업자가 고른다. 저장은 늘 작업자가 누른다
+  const [good, target] = [toMicro(job.good_qty), toMicro(job.target_quantity)]
+  const whole = job.line === null && job.card.part === ''
+  const [processDone, setProcessDone] = useState<boolean | null>(whole && good !== null && target !== null && target > 0n && good >= target ? true : null)
+  // 쌓는 곳이 하나뿐이면 고를 것이 없다
+  const [location, setLocation] = useState<number | null>(setup.locations.length === 1 ? setup.locations[0].id : null)
   // 이 공정을 마감하면 제품 LOT이 생긴다: 적재 위치가 등록돼 있으면 하나를 골라야 한다
   const needsPlace = setup.lot_process !== '' && job.card.process_code === setup.lot_process && setup.locations.length > 0
   return (
     <FieldDialog
       title={title}
       onClose={onClose}
+      values={[processDone, location]}
       save={{
         label: '마감 저장',
         disabled: processDone === null || (needsPlace && location === null),

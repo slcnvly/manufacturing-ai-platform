@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -103,6 +103,9 @@ class ShipmentOut(BaseModel):
     claim_count: int
     # 이 출하에 든 출하 줄(출하 서류의 줄) 수. 줄을 쓰지 않는 출하는 0
     line_count: int
+    # 다발번호의 수와, 실을 때 확인한 수. 다르면 화면이 출하 완료 전에 알린다(막지는 않는다)
+    bundle_count: int
+    checked_bundle_count: int
     remarks: str | None
     data_source: str
     created_at: datetime
@@ -147,23 +150,33 @@ def _query() -> Select[Any]:
         .subquery()
     )
     lines = (
-        select(ShipmentLine.shipment_id, func.count().label("line_count"))
+        select(
+            ShipmentLine.shipment_id,
+            func.count().label("line_count"),
+            func.count(ShipmentLine.bundle_no.distinct()).label("bundle_count"),
+            func.count(
+                case((ShipmentLine.checked_at.is_not(None), ShipmentLine.bundle_no)).distinct()
+            ).label("checked_bundle_count"),
+        )
         .group_by(ShipmentLine.shipment_id)
         .subquery()
     )
+    columns: list[Any] = [
+        Shipment,
+        ProductionOrder.order_no,
+        ProductionOrder.work_order_no,
+        ProductionOrder.product_name,
+        ProductionOrder.due_date,
+        ProductionOrder.data_source,
+        Customer.customer_name,
+        func.coalesce(claims.c.claim_count, 0).label("claim_count"),
+        func.coalesce(lines.c.line_count, 0).label("line_count"),
+        func.coalesce(lines.c.bundle_count, 0).label("bundle_count"),
+        func.coalesce(lines.c.checked_bundle_count, 0).label("checked_bundle_count"),
+        (local_date(Shipment.shipped_at) <= ProductionOrder.due_date).label("on_time"),
+    ]
     return (
-        select(
-            Shipment,
-            ProductionOrder.order_no,
-            ProductionOrder.work_order_no,
-            ProductionOrder.product_name,
-            ProductionOrder.due_date,
-            ProductionOrder.data_source,
-            Customer.customer_name,
-            func.coalesce(claims.c.claim_count, 0).label("claim_count"),
-            func.coalesce(lines.c.line_count, 0).label("line_count"),
-            (local_date(Shipment.shipped_at) <= ProductionOrder.due_date).label("on_time"),
-        )
+        select(*columns)
         .join(ProductionOrder, ProductionOrder.id == Shipment.production_order_id)
         .join(Customer, Customer.id == ProductionOrder.customer_id)
         .outerjoin(claims, claims.c.shipment_id == Shipment.id)
@@ -190,6 +203,8 @@ def _out(row: Any, rate_visible: bool) -> ShipmentOut:
         on_time=row.on_time if rate_visible else None,
         claim_count=row.claim_count,
         line_count=row.line_count,
+        bundle_count=row.bundle_count,
+        checked_bundle_count=row.checked_bundle_count,
         remarks=shipment.remarks,
         data_source=row.data_source,
         created_at=shipment.created_at,

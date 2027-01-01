@@ -126,7 +126,8 @@ test.describe('관리자', () => {
     await expect(row(page, spec)).toContainText('1300')
   })
 
-  test('02 공정실적관리 — 수주 1건에 작업지시를 한 건 더 등록(계획 수량)', async ({ page }) => {
+  test('02 공정실적관리 — 수주 1건에 작업지시를 한 건 더 등록(계획 수량)', async ({ page, watch }) => {
+    watch.allow(409) // 이미 작업지시가 있는 수주라 먼저 묻는다
     await open(page, '/prc-01', '공정실적관리')
     await page.getByRole('button', { name: `${UNIT} 등록` }).click()
     // 이미 작업지시가 있는 수주도 후보에 나온다(양산형)
@@ -137,6 +138,10 @@ test.describe('관리자', () => {
     await expect(dialog(page).getByText('0보다 큰 수를 넣으세요.')).toBeVisible()
     await fill(dialog(page), '계획 수량', '1200')
     await save(page, '등록')
+    // 실수로 두 번 만들지 않게 묻는다. "하나 더 만들기"를 골라야 만든다
+    const asked = page.locator('.ant-modal').filter({ hasText: '이미 있습니다' })
+    await expect(asked).toBeVisible()
+    await asked.getByRole('button', { name: '하나 더 만들기' }).click()
     await expect(toast(page, `${UNIT}을 등록했습니다. 수주번호 ${ctx.shipped.orderNo}`)).toBeVisible()
     await search(page, ctx.shipped.orderNo)
     // 같은 수주번호의 줄이 두 개다(작업지시 두 건). 새 줄에 계획 수량이 보인다
@@ -465,7 +470,7 @@ test.describe('관리자', () => {
     await expect(pasted.locator('.ant-input-number input').nth(1)).toHaveValue('9')
     await pasted.getByRole('button', { name: /복\s?제/ }).click()
     // 견적 규격: 기본은 대응표 값(G1)이고, 줄마다 사람이 고를 수 있다(B1)
-    await expect(g1).toContainText('대응표')
+    await expect(g1.getByText('규칙', { exact: true })).toBeVisible()
     const b1 = lines.filter({ has: page.locator('input[value="B1"]') })
     const quoteSpec = b1.getByLabel('견적 규격')
     await quoteSpec.click()
@@ -538,16 +543,23 @@ test.describe('관리자', () => {
     await expect(mapped).toContainText('3줄')
     await expect(mapped).toContainText('구역 없음')
     await expect(orders.getByRole('button', { name: '최종 견적으로 작업지시 만들기' })).toHaveCount(0)
-    await expect(orders.getByText('견적이 개정됨, 작업지시 다시 만들기 필요')).toHaveCount(0)
-    // 견적을 한 판 더 만들어 최종으로 바꾸면 작업지시에 경고만 나온다(자동으로 다시 만들지 않는다)
+    const changed = orders.getByText('견적이 바뀌었습니다. 작업지시는 아직 앞 견적의 것입니다.')
+    await expect(changed).toHaveCount(0)
+    // 견적을 한 판 더 만들어 최종으로 바꾸면 먼저 알린다(자동으로 바꾸지 않는다)
     await card.getByRole('button', { name: '견적 저장' }).click()
     await expect(toast(page, '견적 2판을 저장했습니다.')).toBeVisible()
     const second = page.locator('.ant-card').filter({ hasText: /견적 C-0001-\d{4}-\d{3} · 2판/ }).last()
     await second.getByRole('button', { name: '최종으로 표시' }).click()
     await page.locator('.ant-popconfirm button', { hasText: /표\s?시/ }).click()
     await expect(toast(page, '2판을 최종 견적으로 표시했습니다.')).toBeVisible()
-    await expect(orders.getByText('견적이 개정됨, 작업지시 다시 만들기 필요')).toBeVisible()
-    await expect(orders.getByText('견적 1판으로 만들었고, 지금 최종 견적은 2판입니다.', { exact: false })).toBeVisible()
+    await expect(changed).toBeVisible()
+    // 어떻게 바뀌는지 보고 나서 새 판으로 맞춘다
+    await orders.getByRole('button', { name: '작업지시 새 판 만들기' }).click()
+    const plan = page.locator('.ant-modal').filter({ hasText: '이렇게 바뀝니다' })
+    await expect(plan.locator('tr.ant-table-row')).toHaveCount(3)
+    await plan.getByRole('button', { name: '이대로 바꾸기' }).click()
+    await expect(toast(page, '작업지시를 마지막 견적에 맞췄습니다.')).toBeVisible()
+    await expect(changed).toHaveCount(0)
   })
 })
 
@@ -655,7 +667,8 @@ test.describe('관리자 — 견적 작성', () => {
 test.describe('영업·견적 역할', () => {
   test.use({ storageState: stateOf('estimator') })
 
-  test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page }) => {
+  test('11d 끝까지 가는 한 건(앞) — 현장 부재 목록에서 견적을 확정하면 다음 할 일이 보인다 (QTE-03)', async ({ page, watch }) => {
+    watch.allow(409) // 11c가 같은 현장으로 견적을 이미 만들었다: 서버가 먼저 묻고, 하나 더 만든다
     // 부재 100줄짜리 현장이라 없는 값을 하나씩 넣는 데 오래 걸린다(느린 날 3분을 넘겨 중간에 끊겼다)
     test.setTimeout(420_000)
     await confirmEstimate(page, LARGE_SITE, CASE_TITLE, '11d')

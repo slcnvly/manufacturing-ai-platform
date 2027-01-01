@@ -254,6 +254,12 @@ export async function confirmEstimate(page: Page, sourceText: string, title: str
   await page.keyboard.type(sourceText)
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: sourceText }).first().click()
   await page.getByRole('button', { name: '견적 작성 시작' }).click()
+  // 이 자료로 만든 견적이 앞의 테스트에서 이미 생겼으면 서버가 만들지 않고 묻는다(부르는 쪽에서 409를 허용한다)
+  const asked = page.locator('.ant-modal').filter({ hasText: '이미 있습니다' })
+  await expect(async () => {
+    expect((await asked.isVisible()) || /estimate=\d+/.test(page.url())).toBe(true)
+  }).toPass({ timeout: 20_000 })
+  if (await asked.isVisible()) await asked.getByRole('button', { name: '새로 하나 더 만들기' }).click()
   await expect(page).toHaveURL(/estimate=\d+/)
   const head = page.getByLabel('견적서 머리 칸')
   await head.getByLabel('건명').fill(title)

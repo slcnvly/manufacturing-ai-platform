@@ -2,10 +2,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, App, Button, DatePicker, Form, Input, Modal, Select } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { apiFetch, errorMessage } from '../api/client'
 import type { OrderCandidate, OrderProgress, ProductionOrderOut } from '../api/types'
 import { manyWorkOrders, word } from '../auth/companyWords'
+import { AlreadyExistsModal, alreadyExists } from './AlreadyExists'
+import { useGo } from './currentCase'
+import { useLeaveGuard } from './leaveGuard'
 
 interface RegisterForm {
   order_no: string
@@ -23,6 +26,8 @@ function blankToNull(value: string | undefined): string | null {
 export function RegisterOrderButton() {
   const queryClient = useQueryClient()
   const { message } = App.useApp()
+  const go = useGo()
+  const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   // 목록은 서버가 50건까지만 준다. 글자를 치면 서버에서 다시 찾는다(수주가 많아도 찾을 수 있게).
   const [keyword, setKeyword] = useState('')
@@ -32,8 +37,10 @@ export function RegisterOrderButton() {
     enabled: open,
     placeholderData: keepPreviousData,
   })
+  const [form] = Form.useForm<RegisterForm>()
+  useLeaveGuard(() => open && form.isFieldsTouched())
   const save = useMutation({
-    mutationFn: (values: RegisterForm) =>
+    mutationFn: ({ values, again }: { values: RegisterForm; again: boolean }) =>
       apiFetch<ProductionOrderOut>('/prc/orders', {
         method: 'POST',
         body: {
@@ -43,6 +50,7 @@ export function RegisterOrderButton() {
           remarks: blankToNull(values.remarks),
           // 수량은 글자 그대로 보낸다(서버가 0보다 큰 수인지 본다)
           ...(manyWorkOrders() ? { planned_quantity: blankToNull(values.planned_quantity) } : {}),
+          again,
         },
       }),
     onSuccess: (order) => {
@@ -51,24 +59,46 @@ export function RegisterOrderButton() {
       void queryClient.invalidateQueries({ queryKey: ['prc'] })
     },
   })
+  // 여러 건을 만드는 회사에서 이 수주에 만든 건이 이미 있으면 서버가 만들지 않고 알린다
+  const made = alreadyExists(save.error)
   return (
     <>
-      <Button type="primary" onClick={() => setOpen(true)}>
+      <Button ref={trigger} type="primary" onClick={() => setOpen(true)}>
         {word('production_order')} 등록
       </Button>
+      <AlreadyExistsModal
+        error={made}
+        openLabel={`있는 ${word('production_order')} 보기`}
+        makeLabel="하나 더 만들기"
+        making={save.isPending}
+        onOpen={() => {
+          const orderNo: string = form.getFieldValue('order_no')
+          setOpen(false)
+          save.reset()
+          go(`/prc-01?q=${encodeURIComponent(orderNo)}`)
+        }}
+        onMake={() => save.mutate({ values: form.getFieldsValue(), again: true })}
+        onClose={() => save.reset()}
+      />
       <Modal
         open={open}
         title={`${word('production_order')} 등록 (확정 수주에서)`}
         footer={null}
         onCancel={() => setOpen(false)}
         destroyOnHidden
-        afterClose={() => save.reset()}
+        // 창은 닫히는 움직임이 끝난 뒤에 초점을 이 단추로 돌린다. 저장하자마자 찾기 칸에서 Enter를 누르면
+        // 그 Enter를 단추가 받아 창이 다시 열렸다. 사람이 이미 다른 칸으로 갔으면 초점을 뺏지 않는다
+        focusable={{ focusTriggerAfterClose: false }}
+        afterClose={() => {
+          save.reset()
+          if (document.activeElement === document.body) trigger.current?.focus()
+        }}
       >
-        {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
+        {save.isError && !made && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
         {candidates.isError && (
           <Alert type="error" showIcon title={errorMessage(candidates.error)} style={{ marginBottom: 16 }} />
         )}
-        <Form<RegisterForm> layout="vertical" onFinish={(values) => save.mutate(values)}>
+        <Form<RegisterForm> form={form} preserve={false} layout="vertical" onFinish={(values) => save.mutate({ values, again: false })}>
           <Form.Item
             label="수주번호"
             name="order_no"
@@ -134,6 +164,8 @@ export function WorkOrderButton({ order }: { order: OrderProgress }) {
   const { message } = App.useApp()
   const [open, setOpen] = useState(false)
   const confirmed = order.work_order_confirmed_at !== null
+  const [form] = Form.useForm<WorkOrderForm>()
+  useLeaveGuard(() => open && form.isFieldsTouched())
   const save = useMutation({
     mutationFn: (values: WorkOrderForm) =>
       apiFetch<ProductionOrderOut>(`/prc/orders/${order.id}/work-order`, {
@@ -164,6 +196,8 @@ export function WorkOrderButton({ order }: { order: OrderProgress }) {
       >
         {save.isError && <Alert type="error" showIcon title={errorMessage(save.error)} style={{ marginBottom: 16 }} />}
         <Form<WorkOrderForm>
+          form={form}
+          preserve={false}
           layout="vertical"
           initialValues={{
             confirmed_at: order.work_order_confirmed_at ? dayjs(order.work_order_confirmed_at) : dayjs(),

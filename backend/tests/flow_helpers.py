@@ -66,7 +66,7 @@ class ClientCaller:
 def make_estimate(
     client: TestClient, source_type: str, source_id: int, **more: Any
 ) -> dict[str, Any]:
-    body = {"source_type": source_type, "source_id": source_id, **more}
+    body = {"source_type": source_type, "source_id": source_id, "again": True, **more}
     made: dict[str, Any] = post(client, "/qte/estimates", body)
     return made
 

@@ -79,11 +79,40 @@ def test_qte03_counts_and_rounding() -> None:
 
 
 def _create(client: TestClient, quantity: int = 2, **more: Any) -> dict[str, Any]:
-    body = {"source_type": "sample", "source_id": quantity, **more}
+    # 같은 자료로 여러 번 만드는 테스트가 많다: 이미 있어도 새로 만든다고 밝힌다
+    body = {"source_type": "sample", "source_id": quantity, "again": True, **more}
     response = client.post("/qte/estimates", json=body, headers=CSRF)
     assert response.status_code == 201, response.text
     made: dict[str, Any] = response.json()
     return made
+
+
+def test_qte03_asks_before_second_estimate_of_same_source(
+    make_client: MakeClient, test_engine: Engine
+) -> None:
+    """QTE-03 실패 경로: 같은 자료의 견적이 있으면 그 번호를 알리고 만들지 않는다.
+
+    다른 자료이거나, 사람이 새로 만들기를 고르면 만든다.
+    """
+    client = admin_client(make_client, test_engine)
+    body = {"source_type": "sample", "source_id": 2}
+    made = client.post("/qte/estimates", json=body, headers=CSRF)
+    assert made.status_code == 201, made.text
+    first = made.json()
+
+    asked = client.post("/qte/estimates", json=body, headers=CSRF)
+    assert asked.status_code == 409
+    assert asked.json()["code"] == "already_exists"
+    assert asked.json()["existing"] == {"id": first["id"], "label": first["estimate_no"]}
+    assert "작성 중인" in asked.json()["detail"]
+    assert len(client.get("/qte/estimates").json()["items"]) == 1
+
+    assert (
+        client.post("/qte/estimates", json={**body, "source_id": 3}, headers=CSRF).status_code
+        == 201
+    )
+    again = client.post("/qte/estimates", json={**body, "again": True}, headers=CSRF)
+    assert again.status_code == 201 and again.json()["id"] != first["id"]
 
 
 def _cell(estimate: dict[str, Any], line_key: str, name: str) -> dict[str, Any]:
@@ -300,6 +329,9 @@ def test_qte03_revise_and_final(make_client: MakeClient, test_engine: Engine) ->
         2,
         "draft",
     )
+    # 고치는 중인 판이 있으면 또 만들지 않고 그 판을 알려 준다
+    twice = client.post(f"/qte/estimates/{first['id']}/revise", headers=CSRF)
+    assert twice.status_code == 409 and twice.json()["existing"]["id"] == second["id"]
     assert _edit(client, second, _cell(second, "item:1", "quantity"), value="5").status_code == 200
     client.post(f"/qte/estimates/{second['id']}/accept-estimated", headers=CSRF)
     done = client.post(f"/qte/estimates/{second['id']}/confirm", headers=CSRF).json()

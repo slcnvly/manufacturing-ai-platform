@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useJobRequest } from '../../../field/api'
-import { ChecksDialog, DrawingApproveDialog, DrawingDialog, MaterialDialog, WorkStandardDialog } from '../../../field/dialogs'
+import { CheckRows, ChecksDialog, DrawingApproveDialog, DrawingDialog, MaterialDialog, WorkStandardDialog } from '../../../field/dialogs'
 import { numberText } from '../../../field/format'
 import { BigButton, Card, FieldScreen, useDirectSave } from '../../../field/ui'
 import type { JobPageProps } from '../../index'
@@ -78,11 +78,7 @@ export function PrepPage({ job, setup }: JobPageProps) {
         <div>절단 길이 {lengthText(job)}</div>
         {/* 도면에서 읽은 값은 담당자가 확정한 부재 목록의 것만 온다 */}
         <div>{job.is_punched === null ? '타공은 승인 도면에서 확인하세요' : job.is_punched ? '타공 있음 · 패턴과 방향은 승인 도면에서 확인하세요' : '타공 없음'}</div>
-        {checks.map((c) => (
-          <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
-            {c.label} · {c.result === null ? '확인 필요' : '확인함'}
-          </div>
-        ))}
+        <CheckRows job={job} stage="start" canWrite={setup.can_write} />
       </Card>
       <Card tint title="투입 코일">
         {job.materials.length === 0 && <div className={job.needs_material ? 'pop-warn' : 'pop-muted'}>{job.needs_material ? '코일 LOT을 고르세요' : '고른 코일이 없습니다'}</div>}

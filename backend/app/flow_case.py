@@ -278,13 +278,18 @@ def get_case(
     site: Annotated[int | None, Query(ge=1)] = None,
     estimate: Annotated[int | None, Query(ge=1)] = None,
     order: Annotated[str | None, Query(max_length=50)] = None,
-) -> CaseOut:
-    """현장 번호·견적·수주번호(작업지시번호) 가운데 하나로 그 주문의 단계와 다음 할 일을 본다."""
+) -> CaseOut | None:
+    """현장 번호·견적·수주번호(작업지시번호) 가운데 하나로 그 주문의 단계와 다음 할 일을 본다.
+
+    order는 목록 화면의 찾는 말이기도 해서, 이어진 현장이 없으면 오류가 아니라 빈 값이다.
+    """
     profile = profile_for(settings)
     if not profile.weight_quote_module:
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_USED)
     found = _find_site(db, settings, site, estimate, order)
     if found is None:
+        if order and site is None and estimate is None:
+            return None
         raise HTTPException(status.HTTP_404_NOT_FOUND, NO_CASE)
     role = current.user.role
     customer = db.scalar(select(Customer.customer_name).where(Customer.id == found.customer_id))
@@ -357,6 +362,8 @@ def get_case(
         else "/qte-03"
     )
     tail = f"?q={_q(order_no)}" if order_no is not None else ""
+    can_make = has_permission(role, "PRC", "write")
+    target = next((o for o in orders if o not in made), None)
     facts: list[tuple[str, str, bool, str, str]] = [
         (
             "drawing",
@@ -387,7 +394,10 @@ def get_case(
             "생산",
             total > 0 and len(made) == total,
             f"{len(made)}/{total}건" if total else "",
-            "/pop" if profile.field_screens is not None else f"/prc-01{tail}",
+            # 이 주문에서 끝나지 않은 작업을 연다. 모두 끝났거나 없으면 공정 실적 화면
+            _production_next(db, profile, target, can_make)[0].link
+            if target is not None
+            else f"/prc-01{tail}",
         ),
         (
             "inspect",
@@ -418,7 +428,6 @@ def get_case(
         steps.append(CaseStep(key=key, label=label, state=state, detail=detail, link=link))
 
     can_quote = has_permission(role, "QTE", "write")
-    can_make = has_permission(role, "PRC", "write")
     next_link: CaseLink | None = None
     waiting: str | None = None
     also: list[CaseLink] = []
@@ -455,7 +464,7 @@ def get_case(
     elif now == "work":
         next_link = make
     elif now == "produce":
-        target = next(o for o in orders if o not in made)
+        assert target is not None  # 생산이 끝나지 않았으면 남은 작업지시가 있다
         field, more = _production_next(db, profile, target, can_make)
         used = db.scalar(
             select(MaterialUsage.id).where(MaterialUsage.production_order_id.in_(ids)).limit(1)

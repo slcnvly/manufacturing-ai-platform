@@ -359,6 +359,17 @@ def test_bit_table_converts_to_the_import_format_and_imports(
     assert alarm_rows["n"] == 12
 
 
+def test_bit_table_accepts_both_alarm_marks() -> None:
+    """REQ-IOT: 받은 표는 알람을 "Y"로 적는다. "알람"도 그대로 받는다."""
+    text = (
+        "라인코드,워드,비트,마스크_HEX,코드명,설명문,알람\n"
+        "L,M000,1,0002,가,나,Y\nL,M000,2,0004,다,라,알람\nL,M000,3,0008,마,바,\n"
+    )
+    converted, count = status_bits.convert(text, date(2026, 9, 12))
+    assert count == 3
+    assert [row.split(",")[5] for row in converted.splitlines()[1:]] == ["true", "true", "false"]
+
+
 def test_bit_table_format_errors_write_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

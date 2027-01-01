@@ -157,7 +157,7 @@ class MemberLineOut(BaseModel):
     cad_file_id: int | None
     # 견적에 쓰는 규격: 줄에 저장한 값, 없으면 기본값(대응표를 거친 값, 대응표에 없으면 도면 규격)
     quote_spec_code: str
-    # 기본값이 거래처 대응표에서 왔는가
+    # 기본값이 도면 규격과 다른가(거래처 대응표나 두께 규칙으로 바뀜)
     mapping_applied: bool
     quote_spec_default: str
     # 줄에 견적 규격이 저장돼 있는가(사람이 골랐거나 확정할 때 채움)
@@ -205,8 +205,8 @@ def _list_out(db: Session, row: MemberList, *, with_lines: bool) -> MemberListOu
         out = []
         for line, spec in lines:
             if spec.id not in mapped:
-                target, mapping = quote_spec_for(db, row.data_source, spec, site.customer_id)
-                mapped[spec.id] = (target.spec_code, mapping is not None)
+                target, _ = quote_spec_for(db, row.data_source, spec, site.customer_id)
+                mapped[spec.id] = (target.spec_code, target.id != spec.id)
             if line.quote_spec_id is not None and line.quote_spec_id not in chosen:
                 stored = db.get(MemberSpec, line.quote_spec_id)
                 assert stored is not None
@@ -622,6 +622,7 @@ def create_site_quote(
                         direct, line.line_no, "direct_processing_per_kg"
                     ),
                     quote_spec_code=quote_codes.get(line.quote_spec_id or 0),
+                    is_punched=line.is_punched,
                 )
                 for line, spec in lines
             ],
