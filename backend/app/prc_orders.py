@@ -22,6 +22,7 @@ from sqlalchemy import false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.already import AlreadyExists
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.company import profile_for, worded
@@ -85,6 +86,8 @@ class OrderCreate(BaseModel):
     remarks: Remarks | None = None
     # 이 건으로 만들 수량(없으면 비운다). 수주 1건에 여러 건을 만드는 회사가 쓴다
     planned_quantity: Quantity | None = None
+    # 이 수주에 만든 건이 이미 있어도 하나 더 만든다(사람이 확인하고 고른 것)
+    again: bool = False
 
 
 class WorkOrderConfirm(BaseModel):
@@ -229,6 +232,8 @@ def create_order(
         .join(Item, Item.id == SalesOrder.item_id)
         .where(SalesOrder.order_no == body.order_no)
         .order_by(SalesOrder.line_no)
+        # 두 번 눌러도 아래의 "이미 있는가"를 차례로 보게 한다
+        .with_for_update(of=SalesOrder)
     ).all()
     if not lines:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, SALES_ORDER_NOT_FOUND_DETAIL)
@@ -236,6 +241,18 @@ def create_order(
     default_name = first_item if len(lines) == 1 else f"{first_item} 외 {len(lines) - 1}건"
     due_dates = [line.due_date for line, _name in lines if line.due_date is not None]
     many = profile_for(settings).work_orders_per_order == "many"
+    if many and not body.again:
+        made = db.scalars(
+            select(ProductionOrder)
+            .where(ProductionOrder.order_no == body.order_no)
+            .order_by(ProductionOrder.work_order_seq)
+        ).all()
+        if made:
+            label = made[0].work_order_no or f"{made[0].order_no}-{made[0].work_order_seq}"
+            more = f" 외 {len(made) - 1}건" if len(made) > 1 else ""
+            raise AlreadyExists(
+                f"{worded(settings, ALREADY_EXISTS_DETAIL)} ({label}{more})", made[0].id, label
+            )
     order: ProductionOrder | None = None
     # 수주 1건 = 1건인 회사: 순번은 늘 1이고, 이미 있으면 고유 조건에 걸려 409.
     # 여러 건을 만드는 회사: 그 수주의 다음 순번. 동시에 등록해 순번이 겹치면 다시 고른다.

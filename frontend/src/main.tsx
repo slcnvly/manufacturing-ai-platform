@@ -5,10 +5,11 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/ko'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router'
+import { createBrowserRouter, RouterProvider } from 'react-router'
 import App from './App.tsx'
 import { AuthProvider } from './auth/AuthProvider'
 import { CASE_KEY } from './components/currentCase'
+import { LeaveGuard } from './components/leaveGuard'
 import { CompanyTitle } from './layout/CompanyBrand'
 
 dayjs.locale('ko')
@@ -44,6 +45,20 @@ const TOUCH_STYLE = `
   .ant-switch::before { content: ''; position: absolute; inset: -9px 0; }
 }`
 
+// 주소마다의 화면은 App이 정한다. 나가기 전에 묻기(뒤로 가기 포함)는 이 방식의 라우터에서만 된다
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
+      <AuthProvider>
+        <LeaveGuard>
+          <App />
+        </LeaveGuard>
+      </AuthProvider>
+    ),
+  },
+])
+
 createRoot(rootElement).render(
   <StrictMode>
     <style>{PAGE_STYLE + TOAST_STYLE + TOUCH_STYLE}</style>
@@ -51,11 +66,7 @@ createRoot(rootElement).render(
       <AntApp>
         <QueryClientProvider client={queryClient}>
           <CompanyTitle />
-          <BrowserRouter>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </QueryClientProvider>
       </AntApp>
     </ConfigProvider>

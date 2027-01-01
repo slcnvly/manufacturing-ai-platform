@@ -8,6 +8,7 @@ import type { Dayjs } from 'dayjs'
 import { useState } from 'react'
 import { ApiError, apiFetch, errorMessage } from '../api/client'
 import type { MemberSpec, RateImportResult, SpecMapping, UnitPrice, WeightRate } from '../api/types'
+import { GradeRatesTab, PriceTermsTab, ThicknessRulesTab, TransportRatesTab } from './PriceTermsTabs'
 
 const KEY = ['qte', 'site-masters'] as const
 const SPEC_KEY = ['qte', 'member-specs'] as const
@@ -486,6 +487,10 @@ export function SiteMastersPanel({ canWrite }: { canWrite: boolean }) {
         { key: 'rates', label: 'kg 단가(일반 · 거래처)', children: <RatesTab canWrite={canWrite} /> },
         { key: 'units', label: '개수 단가', children: <UnitPricesTab canWrite={canWrite} /> },
         { key: 'mappings', label: '거래처별 대응표', children: <MappingsTab canWrite={canWrite} /> },
+        { key: 'terms', label: '거래처 단가 방식', children: <PriceTermsTab canWrite={canWrite} /> },
+        { key: 'grades', label: '등급 단가', children: <GradeRatesTab canWrite={canWrite} /> },
+        { key: 'thickness', label: '두께 바꾸기', children: <ThicknessRulesTab canWrite={canWrite} /> },
+        { key: 'transport', label: '운반비 기준표', children: <TransportRatesTab canWrite={canWrite} /> },
       ]}
     />
   )

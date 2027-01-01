@@ -25,6 +25,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.already import AlreadyExists
 from app.audit import AuditContext, record_audit
 from app.auth_deps import CurrentUser
 from app.config import Settings, get_settings
@@ -75,10 +76,14 @@ NEGATIVE = "0 이상의 값을 넣어 주세요."
 NEED_VALUE = "값을 넣어 주세요."
 NOT_MISSING = '"0이 맞음"은 없음(빨강) 항목에서만 확인할 수 있습니다.'
 NOT_ADDABLE = "줄을 더하거나 뺄 수 없는 묶음입니다."
+NO_PRESETS = "기준표에서 고를 수 없는 묶음입니다."
+UNKNOWN_PRESET = "기준표에 없는 값입니다. 다시 골라 주세요."
 LINE_NOT_FOUND = "줄을 찾을 수 없습니다."
 NUMBER_TAKEN = "다른 견적이 쓰고 있는 견적 번호입니다."
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_LINES = 500
+# 같은 자료로 견적을 만드는 일을 차례로 하게 하는 advisory lock 번호(이 용도 전용 고정값)
+CREATE_LOCK_KEY = 7_310_050
 
 ReadUser = Annotated[CurrentUser, Depends(require_permission("QTE", "read"))]
 WriteUser = Annotated[CurrentUser, Depends(require_permission("QTE", "write"))]
@@ -180,6 +185,9 @@ class ColumnOut(BaseModel):
     readonly: bool
     choices: dict[str, str]
     width: int = 0
+    # 회사 안에서만 보는 칸(인쇄와 견적서 엑셀에는 나오지 않는다)
+    internal: bool = False
+    allow_negative: bool = False
 
 
 class SectionOut(BaseModel):
@@ -187,6 +195,8 @@ class SectionOut(BaseModel):
     label: str
     hint: str
     addable: bool
+    # 기준표에서 골라 넣을 수 있는 묶음인가
+    has_presets: bool
     group_by: str
     columns: list[ColumnOut]
 
@@ -248,6 +258,8 @@ class LineOut(BaseModel):
     cells: list[CellOut]
     derived: dict[str, Decimal]
     amount: Decimal | None
+    # 이 줄을 마지막으로 고친 사람(그 칸이 있는 묶음만)
+    writer: str | None = None
 
 
 class SectionLinesOut(BaseModel):
@@ -495,7 +507,25 @@ def _groups(kit: EstimateKit, values: list[EstimateValue]) -> list[CheckGroupOut
     return out
 
 
-def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed) -> list[Any]:
+def _writers(db: Session, kit: EstimateKit, values: list[EstimateValue]) -> dict[str, str]:
+    """고친 사람을 보이는 묶음의 줄 → 그 줄을 마지막으로 고친 사람의 이름."""
+    shown = {s.key for s in kit.sections if any(c.writer for c in s.columns)}
+    last: dict[str, EstimateValue] = {}
+    for value in values:
+        if value.section in shown and value.updated_by is not None:
+            now = last.get(value.line_key)
+            if now is None or value.updated_at > now.updated_at:
+                last[value.line_key] = value
+    if not last:
+        return {}
+    ids = {value.updated_by for value in last.values()}
+    names = {u.id: u.display_name for u in db.scalars(select(User).where(User.id.in_(ids)))}
+    return {key: names[value.updated_by] for key, value in last.items() if value.updated_by}
+
+
+def _sections(
+    kit: EstimateKit, values: list[EstimateValue], computed: Computed, writers: dict[str, str]
+) -> list[Any]:
     out: list[SectionLinesOut] = []
     for section in kit.sections:
         lines: dict[str, LineOut] = {}
@@ -509,6 +539,7 @@ def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed)
                     cells=[],
                     derived=dict(computed.derived.get(value.line_key, {})),
                     amount=computed.amounts.get(value.line_key),
+                    writer=writers.get(value.line_key),
                 ),
             )
             line.cells.append(
@@ -527,6 +558,17 @@ def _sections(kit: EstimateKit, values: list[EstimateValue], computed: Computed)
             )
         out.append(SectionLinesOut(key=section.key, lines=list(lines.values())))
     return out
+
+
+def _blockers(
+    kit: EstimateKit,
+    row: Estimate,
+    values: list[EstimateValue],
+    missing_head: list[tuple[str, str]],
+) -> list[str]:
+    """확정을 막는 것: 확인하지 않은 값, 빈 머리 칸, 회사가 정한 줄의 조건."""
+    extra = kit.line_blockers(_cells(values)) if kit.line_blockers else []
+    return confirm_blockers(_counts(values), missing_head) + extra
 
 
 def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> EstimateOut:
@@ -571,7 +613,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         confirmed_at=row.confirmed_at,
     )
     if detail and computed is not None:
-        out.sections = _sections(kit, values, computed)
+        out.sections = _sections(kit, values, computed, _writers(db, kit, values))
         out.summary = [
             SummaryRowOut(key=s.key, label=s.label, amount=won(s.amount), strong=s.strong)
             for s in computed.summary
@@ -580,7 +622,7 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
         out.groups = _groups(kit, values)
         missing_head = head_missing(kit, row) if row.status == "draft" else []
         out.head_missing = [HeadMissingOut(key=key, label=label) for key, label in missing_head]
-        out.blockers = confirm_blockers(counts, missing_head) if row.status == "draft" else []
+        out.blockers = _blockers(kit, row, values, missing_head) if row.status == "draft" else []
         files = kit.drawings(db, row.source_type, row.source_id) if kit.drawings else []
         out.drawings = [
             SourceOut(source_id=f.source_id, label=f.label, detail=f.detail) for f in files
@@ -589,12 +631,13 @@ def _out(db: Session, kit: EstimateKit, row: Estimate, *, detail: bool) -> Estim
     return out
 
 
-def _section_out(section: Section) -> SectionOut:
+def _section_out(section: Section, presets: tuple[str, ...]) -> SectionOut:
     return SectionOut(
         key=section.key,
         label=section.label,
         hint=section.hint,
         addable=section.addable,
+        has_presets=section.key in presets,
         group_by=section.group_by,
         columns=[
             ColumnOut(
@@ -606,6 +649,8 @@ def _section_out(section: Section) -> SectionOut:
                 readonly=c.readonly,
                 choices=dict(c.choices),
                 width=c.width,
+                internal=c.internal,
+                allow_negative=c.allow_negative,
             )
             for c in section.columns
         ],
@@ -621,7 +666,7 @@ def get_kit(current: ReadUser, settings: AppSettings) -> KitOut:
     return KitOut(
         head=[HeadFieldOut(key=key, label=label) for key, label in kit.head],
         source_types=dict(kit.source_types),
-        sections=[_section_out(s) for s in kit.sections],
+        sections=[_section_out(s, kit.preset_sections) for s in kit.sections],
         state_labels=STATE_LABELS,
         origin_labels=ORIGIN_LABELS,
         methods=dict(kit.methods),
@@ -662,6 +707,32 @@ class EstimateIn(BaseModel):
     source_id: int | None = None
     # 비우면 오늘(업무 시간대)
     quote_date: date | None = None
+    # 같은 자료의 견적이 이미 있어도 새로 만든다(사람이 확인하고 고른 것)
+    again: bool = False
+
+
+def _ask_if_made(db: Session, settings: Settings, body: EstimateIn) -> None:
+    """같은 자료로 만든 견적이 있으면 묻는다. 고치는 중인 것이 먼저, 그 안에서는 최근 것이다."""
+    if body.source_id is None or body.again:
+        return
+    # 단추를 두 번 누르거나 두 사람이 함께 눌러도 하나만 생기게 같은 자료끼리 줄을 세운다
+    key = func.hashtext(f"{body.source_type}:{body.source_id}")
+    db.execute(select(func.pg_advisory_xact_lock(CREATE_LOCK_KEY, key)))
+    made = db.scalars(
+        select(Estimate)
+        .where(
+            Estimate.source_type == body.source_type,
+            Estimate.source_id == body.source_id,
+            Estimate.data_source == settings.data_kind,
+        )
+        .order_by(Estimate.status.desc(), Estimate.id.desc())
+        .limit(1)
+    ).one_or_none()
+    if made is not None:
+        state = "작성 중인" if made.status == "draft" else "확정한"
+        raise AlreadyExists(
+            f"이 자료로 {state} 견적 {made.estimate_no}이 이미 있습니다.", made.id, made.estimate_no
+        )
 
 
 def _add_values(db: Session, estimate_id: int, drafts: list[ValueDraft], user_id: int) -> None:
@@ -695,6 +766,7 @@ def create_estimate(
     kit = _kit(settings, current)
     if body.source_type not in kit.source_types:
         raise HTTPException(status_code=422, detail=UNKNOWN_SOURCE)
+    _ask_if_made(db, settings, body)
     today = db.execute(select(local_date(func.now()))).scalar_one()
     assert isinstance(today, date)
     on = body.quote_date or today
@@ -1185,10 +1257,40 @@ def accept_estimated(
 
 class LineIn(BaseModel):
     section: str = Field(min_length=1, max_length=30)
+    # 기준표에서 고른 것(GET …/presets의 key). 비우면 빈 줄
+    preset: str | None = Field(default=None, max_length=80)
+
+
+class PresetOut(BaseModel):
+    key: str
+    label: str
+    amount: Decimal | None
+
+
+def _presets(db: Session, settings: Settings, kit: EstimateKit, row: Estimate, key: str) -> Any:
+    if kit.presets is None or key not in kit.preset_sections:
+        raise HTTPException(status_code=422, detail=NO_PRESETS)
+    return kit.presets(db, settings, key, row.quote_date)
+
+
+@router.get("/estimates/{estimate_id}/presets")
+def list_presets(
+    estimate_id: int, section: str, current: ReadUser, db: Db, settings: AppSettings
+) -> dict[str, list[PresetOut]]:
+    """기준표에서 고를 수 있는 줄(견적일 기준)."""
+    kit = _kit(settings, current)
+    row = _estimate(db, settings, estimate_id)
+    found = _presets(db, settings, kit, row, section)
+    return {"items": [PresetOut(key=p.key, label=p.label, amount=p.amount) for p in found]}
 
 
 class LineKeyIn(BaseModel):
     line_key: str = Field(min_length=1, max_length=80)
+
+
+def _touched(value: EstimateValue) -> bool:
+    """사람이 넣었거나 확인했거나 기준표에서 고른 값인가."""
+    return value.accepted or value.origin in ("human", "zero_ok", "standard")
 
 
 def _addable(kit: EstimateKit, key: str) -> Section:
@@ -1222,6 +1324,17 @@ def add_line(
         drafts = kit.new_line(section.key, number)
     in_section = [v.line_sort for v in values if v.section == section.key]
     sort = max(in_section, default=drafts[0].line_sort if drafts else 0) + 1
+    if body.preset is not None:
+        found = _presets(db, settings, kit, row, section.key)
+        chosen = next((p for p in found if p.key == body.preset), None)
+        if chosen is None or kit.fill_preset is None:
+            raise HTTPException(status_code=422, detail=UNKNOWN_PRESET)
+        drafts = kit.fill_preset(drafts, chosen)
+        # 아직 사람이 확인하지 않은 추천 줄은 고른 줄로 바꾼다(두 번 더해지지 않게)
+        people = {v.line_key for v in values if v.section == section.key and _touched(v)}
+        for value in values:
+            if value.section == section.key and value.line_key not in people:
+                db.delete(value)
     for draft in drafts:
         draft.line_sort = sort
     _add_values(db, row.id, drafts, current.user.id)
@@ -1289,7 +1402,7 @@ def confirm_estimate(
     """확정한다. 확정한 판이 그 출처의 최종 견적이 되고, 값은 다음 추천의 자료가 된다."""
     kit = _kit(settings, current)
     row = _draft(db, settings, estimate_id)
-    blockers = confirm_blockers(_counts(_values(db, row.id)), head_missing(kit, row))
+    blockers = _blockers(kit, row, _values(db, row.id), head_missing(kit, row))
     if blockers:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=" ".join(blockers))
     db.execute(
@@ -1319,6 +1432,17 @@ def revise_estimate(
     base = _estimate(db, settings, estimate_id, lock=True)
     if base.status != "confirmed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NOT_CONFIRMED)
+    # 고치는 중인 판이 이미 있으면 또 만들지 않는다. 화면은 그 판을 연다
+    draft = db.scalars(
+        select(Estimate)
+        .where(Estimate.estimate_no == base.estimate_no, Estimate.status == "draft")
+        .order_by(Estimate.revision.desc())
+        .limit(1)
+    ).one_or_none()
+    if draft is not None:
+        raise AlreadyExists(
+            f"고치는 중인 판 {draft.revision}이 이미 있습니다.", draft.id, f"판 {draft.revision}"
+        )
     revision = (
         db.scalar(
             select(func.max(Estimate.revision)).where(Estimate.estimate_no == base.estimate_no)
@@ -1361,7 +1485,9 @@ def revise_estimate(
                 accepted=value.accepted,
                 rec_key=value.rec_key,
                 rec_feature=value.rec_feature,
-                updated_by=current.user.id,
+                # 값을 그대로 옮긴 것이라 누가 넣었는지도 앞 판 그대로 둔다
+                updated_by=value.updated_by,
+                updated_at=value.updated_at,
             )
         )
     _refresh(db, kit, row, current.user.id)
@@ -1464,12 +1590,13 @@ def download_document(
         keys = [k for zone in zones for k in keys if zone_of[k] == zone]
         sheet.append([section.label])
         sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
-        sheet.append([c.label + (f"({c.unit})" if c.unit else "") for c in section.columns])
+        columns = [c for c in section.columns if not c.internal]
+        sheet.append([c.label + (f"({c.unit})" if c.unit else "") for c in columns])
         for cell in sheet[sheet.max_row]:
             cell.font = Font(bold=True)
         for key in keys:
             out: list[Any] = []
-            for column in section.columns:
+            for column in columns:
                 if column.derived:
                     number = (
                         computed.amounts.get(key)
@@ -1486,7 +1613,7 @@ def download_document(
                 else:
                     out.append(stored.value)
             sheet.append(out)
-            for index, column in enumerate(section.columns, start=1):
+            for index, column in enumerate(columns, start=1):
                 cell = sheet.cell(row=sheet.max_row, column=index)
                 if column.kind in ("money", "number"):
                     cell.alignment = Alignment(horizontal="right")
@@ -1502,10 +1629,10 @@ def download_document(
                     Decimal(0),
                 )
                 tail: list[Any] = [f"{zone_of[key] or '구역 없음'} 소계"]
-                tail += [None] * (len(section.columns) - 2) + [won(subtotal)]
+                tail += [None] * (len(columns) - 2) + [won(subtotal)]
                 sheet.append(tail)
                 sheet.cell(row=sheet.max_row, column=1).font = Font(bold=True)
-                amount_cell = sheet.cell(row=sheet.max_row, column=len(section.columns))
+                amount_cell = sheet.cell(row=sheet.max_row, column=len(columns))
                 amount_cell.number_format = "#,##0"
                 amount_cell.font = Font(bold=True)
         sheet.append([])

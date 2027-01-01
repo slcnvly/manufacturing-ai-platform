@@ -65,6 +65,8 @@ export interface OrderChoices {
   order: OrderCard
   parts: string[]
   lines: FieldLine[]
+  // 고를 것이 없다: 창을 보이지 않고 바로 연다
+  no_choice: boolean
 }
 
 export interface FieldMaterial {

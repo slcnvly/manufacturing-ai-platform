@@ -70,6 +70,7 @@ from app.models import (
     User,
     WorkOrderLine,
 )
+from app.numbering import bundle_number
 from app.order_excel import safe_file_name
 from app.permissions import has_action, has_permission, require_action, require_permission
 from app.process_routes import NOT_IN_ROUTE, passes_through, processes_for_order
@@ -247,6 +248,8 @@ class OrderChoices(BaseModel):
     order: OrderCard
     parts: list[str]
     lines: list[LineOut]
+    # 고를 것이 없다: 화면은 창을 보이지 않고 바로 연다
+    no_choice: bool
 
 
 class DrawingOut(BaseModel):
@@ -1063,8 +1066,10 @@ def lookup(
     """번호로 작업지시를 찾는다(작업지시·수주·제품 LOT·원자재 LOT 번호).
 
     똑같은 번호가 있으면 그것만, 없으면 번호나 제품 이름의 일부가 같은 것을 준다.
+    이 공정에서 이미 열어 둔 작업이 있으면 그 작업(job_id)을 준다. 부위나 줄로 나누어 연 것이면
+    나머지를 고를 수 있게 작업지시도 함께 준다.
     """
-    profile, _screens_ = _screens(settings)
+    profile, screens = _screens(settings)
     text = no.strip()
     if not text:
         return []
@@ -1086,7 +1091,67 @@ def lookup(
     rows = db.execute(base.where(exact | by_lot)).all()  # type: ignore[operator]
     if not rows:
         rows = db.execute(base.where(partial)).all()  # type: ignore[arg-type]
-    return [_card(profile, order, name, process_code) for order, name in rows]
+    opened: dict[int, list[Any]] = {}
+    for row in db.execute(
+        select(
+            FieldJob,
+            WorkOrderLine.name.label("line_name"),
+            exists().where(FieldWorkSegment.job_id == FieldJob.id).label("started"),
+        )
+        .outerjoin(WorkOrderLine, WorkOrderLine.id == FieldJob.work_order_line_id)
+        .where(
+            FieldJob.production_order_id.in_([order.id for order, _name in rows]),
+            FieldJob.process_code == process_code,
+            FieldJob.closed_at.is_(None),
+        )
+        .order_by(FieldJob.updated_at.desc(), FieldJob.id.desc())
+    ):
+        opened.setdefault(row.FieldJob.production_order_id, []).append(row)
+    cards: list[OrderCard] = []
+    for order, name in rows:
+        jobs = opened.get(order.id, [])
+        cards += [
+            _card(
+                profile,
+                order,
+                name,
+                process_code,
+                row.FieldJob,
+                row.line_name,
+                row.started,
+                work.remaining(db, screens, row.FieldJob, "start"),
+            )
+            for row in jobs
+        ]
+        whole = any(not r.FieldJob.part and r.FieldJob.work_order_line_id is None for r in jobs)
+        if not whole:
+            cards.append(_card(profile, order, name, process_code))
+    return cards
+
+
+def _no_choice(
+    db: Session, screens: FieldScreens, order_id: int, process_code: str, parts: int, lines: int
+) -> bool:
+    """고를 것이 없어 창을 보이지 않고 바로 열어도 되는 작업인가.
+
+    부위가 없고, 줄이 하나 이하이거나 이 작업지시를 다른 공정에서 이미 전체 줄로 했을 때다.
+    이 공정에서 연 적이 있으면(마감했으면 재작업인지 물어야 한다) 바로 열지 않는다.
+    """
+    if parts:
+        return False
+    jobs = db.execute(
+        select(FieldJob.process_code, FieldJob.work_order_line_id).where(
+            FieldJob.production_order_id == order_id
+        )
+    ).all()
+    if any(job.process_code == process_code for job in jobs):
+        return False
+    made = [job for job in jobs if job.process_code != screens.inspection_process]
+    return (
+        lines <= 1
+        or process_code == screens.inspection_process
+        or (bool(made) and all(job.work_order_line_id is None for job in made))
+    )
 
 
 def _order(db: Session, order_id: int) -> ProductionOrder:
@@ -1110,14 +1175,16 @@ def get_order_choices(
     customer = db.scalar(select(Customer.customer_name).where(Customer.id == order.customer_id))
     use_parts = screens.uses_parts and process_code != screens.inspection_process
     lines = _order_lines(db, order.id)
+    parts = (
+        list(dict.fromkeys(b.part for b in work.bom_parts(db, order) if b.part))
+        if use_parts
+        else []
+    )
     return OrderChoices(
         order=_card(profile, order, customer or "", process_code),
-        parts=(
-            list(dict.fromkeys(b.part for b in work.bom_parts(db, order) if b.part))
-            if use_parts
-            else []
-        ),
+        parts=parts,
         lines=[_line_out(line) for line in lines],
+        no_choice=_no_choice(db, screens, order.id, process_code, len(parts), len(lines)),
     )
 
 
@@ -1800,6 +1867,9 @@ def close_job(
         )
         job.shipment_id = shipment.id
         if line is not None:
+            bundle_no = bundle_number(db, order, line.bundle_no)
+            # 작업지시서에도 같은 번호가 보이게 한다. 이미 적힌 번호는 바꾸지 않는다
+            line.bundle_no = line.bundle_no or bundle_no
             db.add(
                 ShipmentLine(
                     shipment_id=shipment.id,
@@ -1808,7 +1878,7 @@ def close_job(
                     spec_id=order.spec_id,
                     length_mm=line.length_mm,
                     quantity=job.good_qty,
-                    bundle_no=line.bundle_no,
+                    bundle_no=bundle_no,
                 )
             )
             # 지시한 수량을 양품으로 다 채웠을 때만 "만들었음"으로 본다
@@ -1820,6 +1890,8 @@ def close_job(
             rows = _order_lines(db, order.id)
             if rows and job.good_qty == sum((r.quantity for r in rows), Decimal(0)):
                 for number, row in enumerate(rows, start=1):
+                    bundle_no = bundle_number(db, order, row.bundle_no)
+                    row.bundle_no = row.bundle_no or bundle_no
                     db.add(
                         ShipmentLine(
                             shipment_id=shipment.id,
@@ -1828,7 +1900,7 @@ def close_job(
                             spec_id=order.spec_id,
                             length_mm=row.length_mm,
                             quantity=row.quantity,
-                            bundle_no=row.bundle_no,
+                            bundle_no=bundle_no,
                         )
                     )
                     row.is_produced = True

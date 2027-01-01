@@ -142,6 +142,9 @@ export interface SiteWorkOrder {
   due_date: string | null
   planned_ship_date: string | null
   work_order_no: string | null
+  // 작업지시서의 판과, 따르고 있는 견적("번호-n판")
+  revision: number
+  quote_no: string | null
   lines: {
     id: number
     line_no: number
@@ -159,6 +162,38 @@ export interface SiteWorkOrders {
   made_from_revision: number | null
   final_revision: number | null
   quote_revised: boolean
+}
+
+// 작업지시서 새 판 — GET /prc/sites/{id}/work-orders/revision
+export interface RevisionStep {
+  kind: 'changed' | 'new' | 'extra' | 'dropped' | 'same' | 'started' | 'short'
+  zone: string | null
+  spec_code: string | null
+  work_order_no: string | null
+  revision: number | null
+  before_quantity: string | null
+  after_quantity: string | null
+}
+
+export interface RevisionPlan {
+  needed: boolean
+  made_from: string | null
+  final: string | null
+  steps: RevisionStep[]
+  warnings: string[]
+  // 지금 바꿀 수 없으면 그 까닭
+  blocked: string | null
+}
+
+export interface WorkOrderHistory {
+  work_order_no: string | null
+  revision: number
+  status: 'changed' | 'dropped'
+  quote_no: string | null
+  product_name: string
+  planned_quantity: string | null
+  line_count: number
+  replaced_at: string
 }
 
 export interface SpecMapping {
@@ -206,7 +241,7 @@ export interface SiteQuoteLine {
   name: string
   drawing_spec_code: string | null
   quote_spec_code: string | null
-  rate_source: 'customer' | 'general' | 'direct' | null
+  rate_source: 'customer' | 'grade' | 'general' | 'direct' | null
   length_mm: string | null
   quantity: string | null
   weight_kg: string | null
@@ -1301,6 +1336,9 @@ export interface Shipment {
   claim_count: number
   // 이 출하에 든 출하 줄(출하 서류의 줄) 수
   line_count: number
+  // 다발번호의 수와, 실을 때 확인한 수
+  bundle_count: number
+  checked_bundle_count: number
   remarks: string | null
   data_source: DataKind
   created_at: string
@@ -1314,6 +1352,24 @@ export interface ShipmentLine {
   length_mm: string
   quantity: string
   bundle_no: string | null
+  checked_at: string | null
+}
+
+// 다발 라벨 자료 — GET /shp/shipments/{id}/labels
+export interface BundleLabels {
+  shipment_no: string
+  customer_name: string
+  site_name: string
+  order_no: string
+  work_order_no: string | null
+  zone: string | null
+  lines: ShipmentLine[]
+}
+
+export interface BundleCheck {
+  result: 'ok' | 'again' | 'other' | 'unknown'
+  message: string
+  items: ShipmentLine[]
 }
 
 export interface ShipmentPage extends Page<Shipment> {
