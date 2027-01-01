@@ -20,7 +20,7 @@ const STATE: Record<SiteCompareState, string> = {
   ready: '견줄 수 있음',
   no_quote: '최종 견적서 없음',
   no_drawing: '도면 없음',
-  not_dwg: 'DWG가 아닌 도면이 있음',
+  not_dwg: 'DWG·DXF가 아닌 도면이 있음',
   processing: '도면 처리 중',
   not_read: 'Autodesk로 읽지 않은 도면이 있음',
   rule_version: '부재 규칙 버전이 다름(도면을 다시 읽어야 함)',
@@ -205,7 +205,7 @@ function SiteCompare({ siteId, canWrite, status }: { siteId: number; canWrite: b
             <Flex key={d.cad_file_id} gap={8} wrap align="center">
               <span>{d.file_name}</span>
               <Tag color={JOB_STATUS[d.job_status].color}>지금 방식: {JOB_STATUS[d.job_status].text}</Tag>
-              {!d.readable && <Tag>DWG가 아니어서 Autodesk로 읽을 수 없음</Tag>}
+              {!d.readable && <Tag>DWG·DXF가 아니어서 Autodesk로 읽을 수 없음</Tag>}
               {d.run && <Tag color={RUN_STATUS[d.run.status].color}>Autodesk: {RUN_STATUS[d.run.status].text}</Tag>}
               {d.run?.reason && <span>{runReason(d.run.reason)}</span>}
               {d.run && (d.run.status === 'ok' || d.run.status === 'error') && !d.run.uploads_deleted && (

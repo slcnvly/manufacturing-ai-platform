@@ -202,6 +202,8 @@ PROFILE = CompanyProfile(
     # 같은 도면을 Autodesk로도 읽어 견준다(QTE-02 "Autodesk 비교" 탭, PM 확인 2026-12-25).
     # 키가 없는 서버에서는 보이지 않고, 키를 넣으면 나타난다
     autodesk_compare=True,
+    # 실제 도면도 보낼 수 있다(PM 확인 2026-12-25). 실제 자료 환경은 노트북에만 있다
+    autodesk_real_drawings=True,
     # 이 회사 양식: 기초데이터 양식(여러 시트)과 자료 요청 표(HUB-01)
     import_forms=frozenset({"baseline", "request_table"}),
     terms={
