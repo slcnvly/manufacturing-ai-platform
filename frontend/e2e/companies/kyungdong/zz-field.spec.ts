@@ -80,7 +80,11 @@ async function pickOrder(page: Page): Promise<void> {
   // 바코드 스캐너처럼 글자 뒤에 Enter
   await page.keyboard.press('Enter')
   await modal(page).locator('.pop-pick').first().click()
-  await expect(modal(page)).toContainText('작업 고르기')
+}
+
+// 고를 부위가 없으면 고르는 창 없이 바로 열린다
+async function choiceOf(process: string): Promise<{ parts: string[]; no_choice: boolean }> {
+  return api(admin, 'GET', `/field/orders/${target.order_id}?process_code=${process}`)
 }
 
 test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', async ({ page, watch }) => {
@@ -88,16 +92,25 @@ test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', as
   await page.getByRole('menuitem', { name: '현장 화면' }).click()
   await expect(page).toHaveURL(/\/pop$/)
   await expect(page.locator('.ant-layout-sider')).toHaveCount(0)
+  const choice = await choiceOf(WELD)
   await pickOrder(page)
-  const parts = modal(page).locator('.pop-btn').filter({ hasNotText: /취소|이 작업 열기|재작업/ })
-  if ((await parts.count()) > 0) {
-    await expect(button(page, '이 작업 열기 →')).toBeDisabled()
-    await parts.first().click()
+  if (!choice.no_choice) {
+    await expect(modal(page)).toContainText('작업 고르기')
+    if (choice.parts.length > 0) {
+      await expect(button(page, '이 작업 열기 →')).toBeDisabled()
+      await modal(page).getByRole('button', { name: choice.parts[0], exact: true }).click()
+    }
+    await button(page, '이 작업 열기 →').click()
   }
-  await button(page, '이 작업 열기 →').click()
 
   // 시작 전 확인: 남은 것이 노란 줄에 보이고 시작 단추가 꺼져 있다
   await expect(page.getByRole('heading', { name: '이번 제작의 기준을 확인하세요' })).toBeVisible()
+  // 지금 어느 주문인지 보이고, 새로 고쳐도 같은 주문의 같은 단계다
+  await expect(page.getByTestId('pop-order')).toContainText(target.order_no)
+  const here = page.url()
+  await page.reload()
+  await expect(page).toHaveURL(here)
+  await expect(page.getByTestId('pop-order')).toContainText(target.order_no)
   await expect(page.getByTestId('pop-notice')).toContainText('남은 확인 4건')
   await expect(button(page, '확인 필요 4건')).toBeDisabled()
   await button(page, '이번 제작에 쓸 도면 승인').click()
@@ -113,8 +126,12 @@ test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', as
   await expect(modal(page).locator('.pop-pick.is-selected')).toContainText('STS304')
   await button(page, '이 자재로 투입').click()
   await expect(page.locator('.ant-modal:visible')).toHaveCount(0)
+  // 확인한 것은 창을 열지 않고 그 줄을 한 번 누른다. 해당 없음은 이유를 적어야 해서 창에서 한다
+  const quick = button(page, /누르면 확인$/)
+  const before = await quick.count()
+  await quick.first().click()
+  await expect(quick).toHaveCount(before - 1)
   await button(page, '준비 체크').click()
-  await modal(page).getByRole('button', { name: /확인$/ }).first().click()
   await modal(page).getByRole('button', { name: /해당 없음/ }).click()
   await expect(button(page, '확인 저장')).toBeDisabled() // 해당 없음은 이유가 있어야 한다
   await modal(page).getByLabel('해당 없는 이유').fill('용접이 없는 부위')
@@ -127,6 +144,12 @@ test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', as
   await expect(page.getByTestId('elapsed')).toContainText('시작')
   await button(page, '중지 기록').click()
   await modal(page).getByRole('button', { name: '자재 대기' }).click()
+  // 저장하지 않고 나가려 하면 묻는다. "계속 입력"을 누르면 고른 것이 그대로 있다
+  await page.goBack()
+  await expect(modal(page)).toContainText('저장하지 않은 값이 있습니다')
+  await button(page, '계속 입력').click()
+  await expect(page).toHaveURL(/\/work$/)
+  await expect(modal(page).getByRole('button', { name: '자재 대기' })).toHaveAttribute('aria-pressed', 'true')
   watch.allow(503)
   await page.route('**/api/field/jobs/*/pause', (route) => route.fulfill({ status: 503, json: { detail: '잠시 뒤에 다시 하세요.' } }), { times: 1 })
   await modal(page).getByRole('button', { name: '중지 기록' }).click()
@@ -141,6 +164,9 @@ test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', as
 
   // 오늘 작업: 진행 중으로 보인다
   await button(page, '← 오늘 작업').click()
+  await expect(page.getByTestId('current-job')).toContainText(target.work_order_no ?? target.order_no)
+  // 새로 고쳐도 하던 작업이 먼저 보인다
+  await page.reload()
   await expect(page.getByTestId('current-job')).toContainText(target.work_order_no ?? target.order_no)
   await checkScreen(page, 'pop-1-today')
   await button(page, '현재 작업 이어하기 →').click()
@@ -169,8 +195,9 @@ test('60 현장 화면 — 고르기, 확인, 시작, 공수 기록, 마감', as
 
 test('61 현장 화면 — 적용하는 검사만 묻고, 끝나지 않으면 출하 확정을 막는다', async ({ page }) => {
   await page.goto(`/pop?process=${INSPECT}`)
+  const choice = await choiceOf(INSPECT)
   await pickOrder(page)
-  await button(page, '이 작업 열기 →').click()
+  if (!choice.no_choice) await button(page, '이 작업 열기 →').click()
   await expect(page.getByRole('heading', { name: /출하검사 확인/ })).toBeVisible()
   await expect(button(page, '필수 검사 미완료')).toBeDisabled()
   await expect(page.getByTestId('pop-notice')).toContainText('적용 여부')
@@ -214,9 +241,11 @@ test('61 현장 화면 — 적용하는 검사만 묻고, 끝나지 않으면 �
 
   // 검사가 끝나도 성적서·포장 확인이 남으면 확정하지 못한다
   await expect(button(page, '확인 필요 2건')).toBeDisabled()
-  await button(page, '성적서 · 포장 확인').click()
-  for (const check of await modal(page).getByRole('button', { name: /확인$/ }).all()) await check.click()
-  await button(page, '확인 저장').click()
+  const quick = button(page, /누르면 확인$/)
+  for (let left = await quick.count(); left > 0; left -= 1) {
+    await quick.first().click()
+    await expect(quick).toHaveCount(left - 1)
+  }
   await button(page, '출하 확정').click()
   await expect(button(page, '출하 확정함')).toBeDisabled()
   // 사무실의 출하관리에도 바로 있다

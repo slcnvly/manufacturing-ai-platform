@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { useJobRequest } from '../../../field/api'
-import { ChecksDialog, EvidenceDialog, InspectionDialog, inspectionState } from '../../../field/dialogs'
+import { CheckRows, ChecksDialog, EvidenceDialog, InspectionDialog, inspectionState } from '../../../field/dialogs'
 import { limitText, numberText } from '../../../field/format'
 import type { FieldInspection } from '../../../field/types'
 import { BigButton, Card, FieldDialog, FieldScreen, useDirectSave } from '../../../field/ui'
@@ -35,7 +35,6 @@ export function FinishPage({ job, setup }: JobPageProps) {
   const shown = job.inspections.filter((i) => i.applicability !== 'not_applicable')
   const skipped = job.inspections.filter((i) => i.applicability === 'not_applicable')
   const unfinished = shown.filter((i) => i.latest?.result !== 'pass')
-  const checks = job.checks.filter((c) => c.stage === 'ship')
   return (
     <FieldScreen
       name="품질검사"
@@ -93,11 +92,7 @@ export function FinishPage({ job, setup }: JobPageProps) {
       </Card>
       <Card tint title="출하 준비">
         <div className={unfinished.length > 0 ? 'pop-warn' : ''}>{unfinished.length > 0 ? `필수 검사 미완료 ${unfinished.length}건` : '필수 검사를 마쳤습니다'}</div>
-        {checks.map((c) => (
-          <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
-            {c.label} · {c.result === null ? '확인 필요' : '확인함'}
-          </div>
-        ))}
+        <CheckRows job={job} stage="ship" canWrite={setup.can_write && !shipped} />
         {job.lot && (
           <div>
             출하번호 {job.lot.shipment_no}

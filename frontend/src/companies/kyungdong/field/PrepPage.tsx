@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useJobRequest } from '../../../field/api'
-import { ChecksDialog, DrawingApproveDialog, DrawingDialog, MaterialDialog, WorkStandardDialog } from '../../../field/dialogs'
+import { CheckRows, ChecksDialog, DrawingApproveDialog, DrawingDialog, MaterialDialog, WorkStandardDialog } from '../../../field/dialogs'
 import { numberText } from '../../../field/format'
 import { BigButton, Card, FieldScreen, useDirectSave } from '../../../field/ui'
 import type { JobPageProps } from '../../index'
@@ -78,11 +78,7 @@ export function PrepPage({ job, setup }: JobPageProps) {
           부위 {job.card.part || '구분 없음'}
           {parts.length > 0 && ` · 연결 부품 ${parts.map((b) => `${b.item_name} ${numberText(b.quantity, b.unit)}`).join(', ')}`}
         </div>
-        {checks.map((c) => (
-          <div key={c.code} className={c.result === null ? 'pop-warn' : ''}>
-            {c.label} · {c.result === null ? '확인 필요' : c.result === 'ok' ? '확인함' : `해당 없음 (${c.note})`}
-          </div>
-        ))}
+        <CheckRows job={job} stage="start" canWrite={setup.can_write} />
       </Card>
       <Card tint title="투입 자재">
         {job.materials.length === 0 && <div className={job.needs_material ? 'pop-warn' : 'pop-muted'}>{job.needs_material ? '자재 LOT을 고르세요' : '고른 자재가 없습니다'}</div>}
