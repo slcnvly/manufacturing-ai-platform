@@ -113,7 +113,7 @@ export function AutodeskCompareTab({ fileId, canWrite, preview }: { fileId: numb
             )
           }
         >
-          {data && !data.readable && <Alert type="info" showIcon title="DWG 도면만 Autodesk로 읽을 수 있습니다." />}
+          {data && !data.readable && <Alert type="info" showIcon title="DWG·DXF 도면만 Autodesk로 읽을 수 있습니다." />}
           {run && (
             <Flex gap={8} wrap align="center" style={{ marginBottom: 8 }}>
               <Tag color={RUN_STATUS[run.status].color}>{RUN_STATUS[run.status].text}</Tag>
