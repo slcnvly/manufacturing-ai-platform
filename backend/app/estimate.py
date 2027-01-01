@@ -335,6 +335,8 @@ class EstimateKit:
     fill_preset: Callable[[list[ValueDraft], Preset], list[ValueDraft]] | None = None
     # 값은 다 있지만 확정하면 안 되는 까닭(예: 깎아 준 이유가 없음)
     line_blockers: Callable[[Cells], list[str]] | None = None
+    # 작업지시서 새 판을 만들기 전에 사람이 볼 것(예: 견적에서 직접 고친 수량이 부재 목록과 다름)
+    work_warnings: Callable[[Session, Any], list[str]] | None = None
 
     def section(self, key: str) -> Section | None:
         return next((s for s in self.sections if s.key == key), None)

@@ -75,6 +75,7 @@ from app.shp_inspections import router as shp_inspections_router
 from app.shp_lot_trace import router as shp_lot_trace_router
 from app.shp_shipments import router as shp_shipments_router
 from app.site_order_api import router as site_order_router
+from app.work_order_revision_api import router as work_order_revision_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(qte_weight_router)
     application.include_router(qte_site_router)
     application.include_router(qte_terms_router)
+    application.include_router(work_order_revision_router)
     application.include_router(qte_site_quote_router)
     application.include_router(estimate_router)
     application.include_router(qte_site_drawing_router)

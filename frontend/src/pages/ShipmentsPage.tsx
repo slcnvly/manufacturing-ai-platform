@@ -10,6 +10,7 @@ import { apiFetch, errorMessage } from '../api/client'
 import type { Shipment, ShipmentLine, ShipmentPage, ShippableOrder } from '../api/types'
 import { useMe } from '../auth/context'
 import { dueDatesHidden, manyLots, productLabel, shipmentColumns, shipmentLineColumns, word } from '../auth/companyWords'
+import { BundleCheckBox, BundleLabelButton } from '../components/Bundles'
 import { useCurrentCase } from '../components/currentCase'
 import { HelpNote } from '../components/HelpNote'
 import { ListSummary } from '../components/ListSummary'
@@ -47,6 +48,7 @@ function OnTimeTag({ shipment }: { shipment: Shipment }) {
 
 // 출하 줄(출하 서류의 줄): 줄이 있는 출하는 펼쳐서 본다. 칸의 순서와 머리글은 회사 프로필이 정한다.
 function ShipmentLines({ shipment }: { shipment: Shipment }) {
+  const canCheck = useMe().actions.includes('shipment.write')
   const lines = useQuery({
     queryKey: ['shp', 'shipments', shipment.id, 'lines'],
     queryFn: () => apiFetch<{ items: ShipmentLine[] }>(`/shp/shipments/${shipment.id}/lines`),
@@ -57,11 +59,22 @@ function ShipmentLines({ shipment }: { shipment: Shipment }) {
     spec: { key: 'spec', render: (_, r) => r.spec_code ?? '-' },
     length: { dataIndex: 'length_mm', align: 'right' },
     quantity: { dataIndex: 'quantity', align: 'right' },
-    bundle: { key: 'bundle', render: (_, r) => r.bundle_no ?? '-' },
+    bundle: {
+      key: 'bundle',
+      render: (_, r) =>
+        r.bundle_no === null ? (
+          '-'
+        ) : (
+          <>
+            {r.bundle_no} {r.checked_at !== null && <Tag color="green">확인함</Tag>}
+          </>
+        ),
+    },
   }
   if (lines.isError) return <Alert type="error" showIcon title={errorMessage(lines.error)} />
   return (
     <div role="group" aria-label={`출하 줄 ${shipment.shipment_no}`}>
+      {shipment.bundle_count > 0 && canCheck && shipment.shipped_at === null && <BundleCheckBox shipment={shipment} />}
       <Table<ShipmentLine>
         size="small"
         rowKey="line_no"
@@ -72,6 +85,11 @@ function ShipmentLines({ shipment }: { shipment: Shipment }) {
           .filter(([cell]) => cell in cells)
           .map(([cell, title]) => ({ title, ...cells[cell] }))}
       />
+      {shipment.bundle_count > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <BundleLabelButton shipment={shipment} />
+        </div>
+      )}
     </div>
   )
 }
@@ -88,7 +106,7 @@ function lineExpand() {
 // 오늘 나갈 것: 오늘까지 나갈 출하 예정을 먼저 보여 주고, 한 줄에서 수량을 확인하고 출하 완료까지 누른다.
 // 칸의 순서와 머리글은 회사가 쓰는 출하 서류를 따른다(회사 프로필). 검사가 끝나지 않은 건은 서버가 이유와 함께 막는다.
 function TodayShipments({ canWrite }: { canWrite: boolean }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const client = useQueryClient()
   const today = dayjs().format('YYYY-MM-DD')
   const planned = useQuery({
@@ -108,6 +126,21 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
     },
     onError: (error, row) => setBlocked((before) => ({ ...before, [row.id]: errorMessage(error) })),
   })
+  // 아직 확인하지 않은 다발이 있으면 막지 않고 한 번 더 묻는다
+  const finish = (row: Shipment) => {
+    const left = row.bundle_count - row.checked_bundle_count
+    if (left === 0) {
+      complete.mutate(row)
+      return
+    }
+    modal.confirm({
+      title: `확인하지 않은 다발이 ${left}개 있습니다.`,
+      content: `다발 ${row.bundle_count}개 가운데 ${row.checked_bundle_count}개만 확인했습니다. 줄을 펼치면 다발번호를 확인할 수 있습니다. 그래도 출하 완료로 저장할까요?`,
+      okText: '출하 완료',
+      cancelText: '돌아가기',
+      onOk: () => complete.mutate(row),
+    })
+  }
   // 진행 띠에서 고른 주문에 나갈 것이 남아 있으면 그 주문만 보인다(예정일이 없거나 뒤여도).
   // 다른 주문의 "출하 완료"를 잘못 누르지 않게 한다. 띠를 닫으면 모두 보인다
   const { data: orderCase } = useCurrentCase()
@@ -138,7 +171,7 @@ function TodayShipments({ canWrite }: { canWrite: boolean }) {
         blocked[r.id] ? (
           <Typography.Text type="danger">{blocked[r.id]}</Typography.Text>
         ) : canWrite ? (
-          <Button size="small" type="primary" loading={complete.isPending && complete.variables?.id === r.id} onClick={() => complete.mutate(r)}>
+          <Button size="small" type="primary" loading={complete.isPending && complete.variables?.id === r.id} onClick={() => finish(r)}>
             출하 완료
           </Button>
         ) : (

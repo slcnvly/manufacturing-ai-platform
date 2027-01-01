@@ -113,6 +113,7 @@ EXPECTED_TABLES = [
     "weight_rates",
     "work_conditions",
     "work_order_lines",
+    "work_order_revisions",
     "work_standards",
 ]
 

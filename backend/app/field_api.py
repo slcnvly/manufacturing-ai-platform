@@ -70,6 +70,7 @@ from app.models import (
     User,
     WorkOrderLine,
 )
+from app.numbering import bundle_number
 from app.order_excel import safe_file_name
 from app.permissions import has_action, has_permission, require_action, require_permission
 from app.process_routes import NOT_IN_ROUTE, passes_through, processes_for_order
@@ -1866,6 +1867,9 @@ def close_job(
         )
         job.shipment_id = shipment.id
         if line is not None:
+            bundle_no = bundle_number(db, order, line.bundle_no)
+            # 작업지시서에도 같은 번호가 보이게 한다. 이미 적힌 번호는 바꾸지 않는다
+            line.bundle_no = line.bundle_no or bundle_no
             db.add(
                 ShipmentLine(
                     shipment_id=shipment.id,
@@ -1874,7 +1878,7 @@ def close_job(
                     spec_id=order.spec_id,
                     length_mm=line.length_mm,
                     quantity=job.good_qty,
-                    bundle_no=line.bundle_no,
+                    bundle_no=bundle_no,
                 )
             )
             # 지시한 수량을 양품으로 다 채웠을 때만 "만들었음"으로 본다
@@ -1886,6 +1890,8 @@ def close_job(
             rows = _order_lines(db, order.id)
             if rows and job.good_qty == sum((r.quantity for r in rows), Decimal(0)):
                 for number, row in enumerate(rows, start=1):
+                    bundle_no = bundle_number(db, order, row.bundle_no)
+                    row.bundle_no = row.bundle_no or bundle_no
                     db.add(
                         ShipmentLine(
                             shipment_id=shipment.id,
@@ -1894,7 +1900,7 @@ def close_job(
                             spec_id=order.spec_id,
                             length_mm=row.length_mm,
                             quantity=row.quantity,
-                            bundle_no=row.bundle_no,
+                            bundle_no=bundle_no,
                         )
                     )
                     row.is_produced = True

@@ -1651,6 +1651,7 @@ class ProductionOrder(Base):
     __table_args__ = (
         CheckConstraint(DATA_SOURCE_CHECK, name="data_source"),
         CheckConstraint("work_order_seq >= 1", name="work_order_seq_positive"),
+        CheckConstraint("revision >= 1", name="revision_positive"),
         CheckConstraint(
             "planned_quantity IS NULL OR planned_quantity > 0", name="planned_quantity_positive"
         ),
@@ -1682,6 +1683,8 @@ class ProductionOrder(Base):
     order_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     due_date: Mapped[date | None] = mapped_column(Date)
     work_order_no: Mapped[str | None] = mapped_column(String(50), unique=True)
+    # 작업지시서의 판. 견적이 바뀌어 줄을 바꾸면 오른다(앞 판은 work_order_revisions)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
     work_order_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     remarks: Mapped[str | None] = mapped_column(String(500))
     data_source: Mapped[str] = mapped_column(String(16))
@@ -2421,6 +2424,46 @@ class ShipmentLine(Base):
     length_mm: Mapped[Decimal] = mapped_column(Numeric)
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     bundle_no: Mapped[str | None] = mapped_column(String(50))
+    # 출하할 때 다발번호를 찍어 확인한 때와 사람
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"))
+
+
+class WorkOrderRevision(Base):
+    """바뀌기 전의 작업지시서 한 판. 고치거나 지우지 않는다.
+
+    status: changed = 다음 판으로 바뀜, dropped = 새 판에서 없어짐(아직 만들지 않은 것만.
+    이때 production_orders의 줄은 없어지고 번호와 내용은 여기에만 남는다).
+    lines: [{name, length_mm, quantity}] — 숫자는 글자로 둔다.
+    """
+
+    __tablename__ = "work_order_revisions"
+    __table_args__ = (
+        CheckConstraint("status IN ('changed', 'dropped')", name="status"),
+        CheckConstraint(
+            "(status = 'dropped') = (production_order_id IS NULL)", name="dropped_has_no_order"
+        ),
+        Index("ix_work_order_revisions_site_id", "site_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    site_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sites.id"))
+    production_order_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("production_orders.id")
+    )
+    status: Mapped[str] = mapped_column(String(16))
+    order_no: Mapped[str] = mapped_column(String(50))
+    work_order_seq: Mapped[int] = mapped_column(Integer)
+    work_order_no: Mapped[str | None] = mapped_column(String(50))
+    revision: Mapped[int] = mapped_column(Integer)
+    quote_no: Mapped[str | None] = mapped_column(String(50))
+    product_name: Mapped[str] = mapped_column(String(200))
+    planned_quantity: Mapped[Decimal | None] = mapped_column(Numeric)
+    lines: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    replaced_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    replaced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class Site(Base):
