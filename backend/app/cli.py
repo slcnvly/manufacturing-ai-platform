@@ -467,13 +467,14 @@ def autodesk_enqueue(db: Session, path: str) -> tuple[int, int]:
         row.file_sha256: row.id
         for row in db.execute(
             select(CadFile.file_sha256, CadFile.id).where(
-                CadFile.file_sha256.in_(wanted), CadFile.file_format == "dwg"
+                CadFile.file_sha256.in_(wanted),
+                CadFile.file_format.in_(list(cad_autodesk.ACTIVITIES)),
             )
         )
     }
     missing = len(wanted) - len(found)
     if not wanted or missing:
-        raise CliError(f"목록 {len(wanted)}개 가운데 {missing}개가 올린 DWG에 없습니다.")
+        raise CliError(f"목록 {len(wanted)}개 가운데 {missing}개가 올린 도면(DWG·DXF)에 없습니다.")
     added = 0
     for digest in wanted:
         file_id = found[digest]

@@ -18,13 +18,14 @@ from app.audit import AuditContext, record_audit
 from app.cad_features import DrawingSpec
 from app.cad_vision import Reading, same_value
 from app.config import Settings, get_settings
-from app.models import CadAutodeskRun, CadFeature, CadFile
+from app.models import CadAutodeskRun, CadFeature, CadFile, CadFileContent
 from app.qte_cad import Db, Reader, Spec, Writer, _side_value
 
 router = APIRouter(prefix="/qte", tags=["QTE-02"])
 
 NOT_CONNECTED = "Autodesk가 아직 연결되지 않았습니다."
-DWG_ONLY = "DWG 도면만 Autodesk로 읽을 수 있습니다."
+CAD_ONLY = "DWG·DXF 도면만 Autodesk로 읽을 수 있습니다."
+DEMO_ONLY = "이 환경에서는 시연용 도면만 Autodesk로 보낼 수 있습니다."
 ALREADY_WAITING = "이미 기다리는 중이거나 읽고 있는 도면입니다."
 QUOTA_REACHED = "이번 달에 쓸 수 있는 무료 처리 시간을 다 썼습니다. 다음 달에 읽을 수 있습니다."
 
@@ -65,7 +66,7 @@ class CompareRow(BaseModel):
 
 class FileCompare(BaseModel):
     file_id: int
-    # DWG만 읽을 수 있다
+    # DWG와 DXF만 읽을 수 있다
     readable: bool
     run: RunOut | None
     rows: list[CompareRow]
@@ -197,7 +198,7 @@ def _compare(db: Session, spec: DrawingSpec, file_id: int) -> FileCompare:
         )
     return FileCompare(
         file_id=file_id,
-        readable=file_format == "dwg",
+        readable=file_format in cad_autodesk.ACTIVITIES,
         run=None if last is None else RunOut.model_validate(last, from_attributes=True),
         rows=rows,
     )
@@ -214,11 +215,14 @@ def request_autodesk(
 ) -> FileCompare:
     """이 도면을 Autodesk로 읽는 대기열에 넣는다."""
     if not _compare(db, spec, file_id).readable:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DWG_ONLY)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=CAD_ONLY)
     if cad_autodesk.availability(settings) is not None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NOT_CONNECTED)
     if not cad_autodesk.quota_left(db, settings, datetime.now(UTC)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=QUOTA_REACHED)
+    content = db.scalar(select(CadFileContent.content).where(CadFileContent.file_id == file_id))
+    if cad_autodesk.blocked_drawing(settings, content or b"") is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=DEMO_ONLY)
     # 같은 도면을 두 번 넣지 않게 도면 행을 잠그고 확인한다
     db.get(CadFile, file_id, with_for_update=True)
     run = cad_autodesk.enqueue(db, file_id, current.user.id)
