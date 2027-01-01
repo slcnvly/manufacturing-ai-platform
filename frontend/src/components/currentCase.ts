@@ -145,7 +145,7 @@ export function useCurrentCase(): { data: OrderCase | undefined; close: () => vo
   const address = pathname + search
   const ref = closed === address ? null : refOf(pathname, search)
   const byAddress = useCase(ref)
-  const byPicked = useCase(ref === null || byAddress.isError || byAddress.data === null ?(site === null ? null : { site }) : null)
+  const byPicked = useCase(ref === null || byAddress.isError || byAddress.data === null ? (site === null ? null : { site }) : null)
   const client = useQueryClient()
   const found = byAddress.data
   useEffect(() => {

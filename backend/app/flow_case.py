@@ -291,7 +291,7 @@ def get_case(
         if order and site is None and estimate is None:
             return None
         raise HTTPException(status.HTTP_404_NOT_FOUND, NO_CASE)
-    role =current.user.role
+    role = current.user.role
     customer = db.scalar(select(Customer.customer_name).where(Customer.id == found.customer_id))
     drawings = db.scalar(
         select(func.count()).select_from(SiteDrawing).where(SiteDrawing.site_id == found.id)
