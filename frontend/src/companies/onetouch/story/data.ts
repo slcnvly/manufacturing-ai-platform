@@ -109,21 +109,29 @@ async function loadSales(info: OrderCase, customer: string | undefined): Promise
   return out.sort((a, b) => a.line_no - b.line_no)
 }
 
-async function loadStory(site: number, customer: string | undefined): Promise<Story> {
+// 내 역할이 볼 수 있는 것. 볼 수 없는 것은 부르지 않는다(실제 권한 검사는 서버)
+interface Can {
+  quotes: boolean
+  prices: boolean
+  sales: boolean
+  ships: boolean
+}
+
+async function loadStory(site: number, customer: string | undefined, can: Can): Promise<Story> {
   const info = await apiFetch<OrderCase>('/flow/case', { query: { site } })
   const estimateId = Number(new URL(info.steps.find((s) => s.key === 'estimate')?.link ?? '/', window.location.origin).searchParams.get('estimate'))
   const orderNo = info.orders[0]?.order_no
   const ids = new Set(info.orders.map((o) => o.id))
   const [drawings, lists, estimate, sales, works, shipments, traces] = await Promise.all([
-    may(apiFetch<{ items: Drawing[] }>(`/qte/sites/${site}/drawings`)),
-    may(apiFetch<{ items: ListHead[] }>(`/qte/sites/${site}/member-lists`)),
-    estimateId > 0 ? may(apiFetch<Estimate>(`/qte/estimates/${estimateId}`)) : null,
-    loadSales(info, customer),
+    can.quotes ? may(apiFetch<{ items: Drawing[] }>(`/qte/sites/${site}/drawings`)) : null,
+    can.quotes ? may(apiFetch<{ items: ListHead[] }>(`/qte/sites/${site}/member-lists`)) : null,
+    can.quotes && can.prices && estimateId > 0 ? may(apiFetch<Estimate>(`/qte/estimates/${estimateId}`)) : null,
+    can.sales ? loadSales(info, customer) : [],
     ids.size > 0 ? may(apiFetch<{ items: WorkOrder[] }>(`/prc/sites/${site}/work-orders`)) : null,
-    orderNo ? may(apiFetch<{ items: Shipped[] }>('/shp/shipments', { query: { q: orderNo, page_size: 100 } })) : null,
+    can.ships && orderNo ? may(apiFetch<{ items: Shipped[] }>('/shp/shipments', { query: { q: orderNo, page_size: 100 } })) : null,
     Promise.all(
       info.orders.slice(0, 20).map(async (o) => {
-        const trace = o.work_order_no ? await may(apiFetch<Trace>('/shp/lot-trace', { query: { q: o.work_order_no } })) : null
+        const trace = can.ships && o.work_order_no ? await may(apiFetch<Trace>('/shp/lot-trace', { query: { q: o.work_order_no } })) : null
         return [o.id, trace] as const
       }),
     ),
@@ -148,9 +156,16 @@ async function loadStory(site: number, customer: string | undefined): Promise<St
 }
 
 export function useStory(site: number | null, customer: string | undefined) {
+  const me = useMe()
+  const can: Can = {
+    quotes: me.permissions.QTE !== undefined,
+    prices: me.can_view_prices,
+    sales: me.permissions.HUB !== undefined,
+    ships: me.permissions.SHP !== undefined,
+  }
   return useQuery({
-    queryKey: [...CASE_KEY, 'story', site, customer],
-    queryFn: () => loadStory(site ?? 0, customer),
+    queryKey: [...CASE_KEY, 'story', site, customer, can],
+    queryFn: () => loadStory(site ?? 0, customer, can),
     enabled: site !== null,
   })
 }

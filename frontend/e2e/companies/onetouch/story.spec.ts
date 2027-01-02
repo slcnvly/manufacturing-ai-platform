@@ -74,9 +74,8 @@ test('61 주문 따라가기 — 진행 중인 주문은 지금 단계가 열리
   await expect(page.getByLabel('지금 할 일')).toContainText('지금 할 일:')
 })
 
-test('62 주문 따라가기 — 없는 주문을 열면 까닭을 적는다', async ({ page }) => {
-  // 없는 번호(404)는 일부러 낸 것이라 오류로 세지 않는다
-  await page.route('**/api/flow/case?site=999999', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"detail":"이 번호의 주문을 찾을 수 없습니다."}' }))
+test('62 주문 따라가기 — 없는 주문을 열면 까닭을 적는다', async ({ page, watch }) => {
+  watch.allow(404)
   await page.goto('/story?site=999999')
   await expect(page.getByText('이 번호의 주문을 찾을 수 없습니다.')).toBeVisible()
 })

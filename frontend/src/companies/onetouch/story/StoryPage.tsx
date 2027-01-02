@@ -17,7 +17,8 @@ import { Alert, Button, Select, Spin } from 'antd'
 import dayjs from 'dayjs'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { apiFetchBlob, errorMessage } from '../../../api/client'
+import { apiFetch, apiFetchBlob, errorMessage } from '../../../api/client'
+import type { CadFileDetail } from '../../../api/types'
 import { useMe } from '../../../auth/context'
 import { CompanyBrand } from '../../../layout/CompanyBrand'
 import {
@@ -169,7 +170,14 @@ function More({ total }: { total: number }) {
 }
 
 function DrawingImage({ fileId }: { fileId: number }) {
-  const image = useQuery({ queryKey: ['story-drawing', fileId], queryFn: () => apiFetchBlob(`/qte/cad-files/${fileId}/preview`), staleTime: Infinity })
+  const image = useQuery({
+    queryKey: ['story-drawing', fileId],
+    // 미리보기가 있는 도면만 부른다. 없으면 null
+    queryFn: async () => {
+      const file = await apiFetch<CadFileDetail>(`/qte/cad-files/${fileId}`)
+      return file.extraction?.has_preview ? apiFetchBlob(`/qte/cad-files/${fileId}/preview`) : null
+    },
+  })
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!image.data) return
@@ -177,7 +185,7 @@ function DrawingImage({ fileId }: { fileId: number }) {
     setUrl(made)
     return () => URL.revokeObjectURL(made)
   }, [image.data])
-  if (image.isError) return <Empty>이 도면은 미리보기 그림이 없습니다.</Empty>
+  if (image.isError || image.data === null) return <Empty>이 도면은 미리보기 그림이 없습니다.</Empty>
   // SVG는 <img>로만 보여 준다(스크립트가 돌지 않는다)
   return url ? <img src={url} alt="거래처 도면 그림" /> : <Spin style={{ margin: 'auto' }} />
 }
