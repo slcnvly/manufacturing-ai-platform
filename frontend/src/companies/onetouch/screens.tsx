@@ -5,9 +5,11 @@
 import type { CompanyScreens } from '../index'
 import { FIELD } from './field'
 import logo from './logo.svg'
+import { StoryPage } from './story/StoryPage'
 
 export const SCREENS: CompanyScreens = {
   // 로고 그림 안에 "(주)원터치 ONETOUCH"가 들어 있어 이름 글자를 따로 적지 않는다(사용자 지시 2026-12-25)
   brand: { logo, logoIncludesName: true },
   field: FIELD,
+  orderStory: { label: '주문 따라가기', Page: StoryPage },
 }

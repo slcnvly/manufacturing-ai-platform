@@ -1,4 +1,4 @@
-import { DownOutlined, MenuOutlined, UserOutlined } from '@ant-design/icons'
+import { DownOutlined, MenuOutlined, PlayCircleFilled, UserOutlined } from '@ant-design/icons'
 import { App, Button, Dropdown, Flex, Layout, Menu } from 'antd'
 import type { MenuProps } from 'antd'
 import { useMemo, useState } from 'react'
@@ -7,6 +7,7 @@ import { CHANGE_PASSWORD_PATH } from '../auth/RequireAuth'
 import { useAuth, useMe } from '../auth/context'
 import { CaseBar } from '../components/CaseBar'
 import { useVisit } from '../components/currentCase'
+import { ORDER_STORY_PATH, orderStoryFor } from '../companies'
 import { MENU_GROUPS } from '../features'
 import { CompanyBrand } from './CompanyBrand'
 import { DataEnvironmentBanner } from './DataEnvironmentBanner'
@@ -37,7 +38,10 @@ export function AppLayout() {
       })),
     [me.permissions, me.closed_features, me.merged_features],
   )
+  const story = orderStoryFor(me)
   const items: MenuProps['items'] = [
+    // 주문 한 건을 처음부터 끝까지 보는 화면(있는 회사만)은 눈에 띄게 맨 위에
+    ...(story ? [{ key: ORDER_STORY_PATH, label: story.label, icon: <PlayCircleFilled />, style: { background: '#1677ff', color: '#fff', fontWeight: 700 } }] : []),
     // 첫 화면(역할별 할 일)은 메뉴 맨 위에 둔다
     { key: '/', label: '첫 화면 · 할 일' },
     // 현장 작업자용 전체 화면(쓰는 회사에서만)

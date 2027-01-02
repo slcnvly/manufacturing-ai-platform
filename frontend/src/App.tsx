@@ -3,6 +3,7 @@ import type { ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { CHANGE_PASSWORD_PATH, RequireAuth } from './auth/RequireAuth'
 import { useMe } from './auth/context'
+import { ORDER_STORY_PATH, orderStoryFor } from './companies'
 import { FEATURES, menuCodeOf, type Feature } from './features'
 import { FieldApp } from './field/FieldApp'
 import { AppLayout } from './layout/AppLayout'
@@ -127,6 +128,12 @@ function FeatureRoute({ feature }: { feature: Feature }) {
   return Page ? <Page /> : <PlaceholderPage feature={feature} />
 }
 
+// 주문 한 건을 단계별로 크게 보여 주는 화면(있는 회사만, companies/index.ts)
+function OrderStoryRoute() {
+  const story = orderStoryFor(useMe())
+  return story ? <story.Page /> : <Result status="404" title="페이지를 찾을 수 없습니다." />
+}
+
 function App() {
   return (
     <Routes>
@@ -135,6 +142,7 @@ function App() {
         <Route path={CHANGE_PASSWORD_PATH} element={<ChangePasswordPage />} />
         {/* 현장 화면: 왼쪽 메뉴 없이 전체 화면 */}
         <Route path="/pop/*" element={<FieldApp />} />
+        <Route path={ORDER_STORY_PATH} element={<OrderStoryRoute />} />
         <Route element={<AppLayout />}>
           {/* 첫 화면: 역할마다 지금 할 일(45개 기능 화면은 왼쪽 메뉴에 그대로 있다) */}
           <Route index element={<HomePage />} />
