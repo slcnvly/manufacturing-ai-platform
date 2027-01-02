@@ -351,7 +351,7 @@ function paper(index: number, at: Linked): ReactNode {
     const ends = [...traces.values()].flatMap((t) => t.processes.map((p) => p.ended_at ?? '')).sort()
     if (ends.length === 0) return <Empty>아직 생산 기록이 없습니다.</Empty>
     return (
-      <Paper title={doc} right={ends[0] ? `${fullDay(ends.at(-1))}에 다 만듦` : `작업지시 ${num(works.length)}건`}>
+      <Paper title={doc} right={ends[0] && info.steps[5].state === 'done' ?`${fullDay(ends.at(-1))}에 다 만듦` : `작업지시 ${num(works.length)}건`}>
         <table>
           <thead>
             <tr>

@@ -48,16 +48,15 @@ test('60 주문 따라가기 — 메뉴 맨 위에서 열고, 여덟 단계를 �
   await rail.first().click()
   for (const step of mine!.steps) {
     await expect(page.getByLabel(`${step.label} 단계`, { exact: true })).toBeVisible()
-    await expect(line).toHaveText(await line.innerText())
     expect(await line.innerText()).toBe(head)
     const text = await page.locator('.story').innerText()
     for (const other of others) expect(text, `${step.label} 단계에 다른 주문`).not.toContain(other)
     // 한 화면에 들어온다(스크롤 없음)
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true)
+    expect(await page.evaluate('document.documentElement.scrollHeight <= window.innerHeight')).toBe(true)
     await page.keyboard.press('ArrowRight')
   }
   // 새로 고쳐도 같은 주문, 같은 단계
-  await rail.nth(2).click().catch(() => page.goto(`/story?site=${mine!.site_id}&step=3`))
+  await page.goto(`/story?site=${mine!.site_id}&step=3`)
   await expect(page.getByLabel('견적 단계', { exact: true })).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('견적 단계', { exact: true })).toBeVisible()
