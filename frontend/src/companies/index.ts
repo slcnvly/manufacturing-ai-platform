@@ -58,12 +58,21 @@ export interface CompanyScreens {
   field?: CompanyFieldScreens
   quoteStructure?: QuoteStructureScreens
   importForms?: ImportFormScreen[]
+  // 주문 한 건을 단계별로 크게 보여 주는 화면(보기만 한다). 메뉴 맨 위와 첫 화면의 단추로 연다
+  orderStory?: { label: string; Page: ComponentType }
 }
+
+export const ORDER_STORY_PATH = '/story'
 
 const modules = import.meta.glob<{ SCREENS: CompanyScreens }>('./*/screens.tsx', { eager: true })
 
 export function companyScreens(code: string): CompanyScreens {
   return modules[`./${code}/screens.tsx`]?.SCREENS ?? {}
+}
+
+// 현장 단위 견적 구조를 쓰고 그 화면이 있는 회사에서, 주문 흐름을 볼 수 있는 역할에게만 있다
+export function orderStoryFor(me: { company_code: string; site_quotes: boolean; permissions: Partial<Record<string, unknown>> }) {
+  return me.site_quotes && me.permissions.PRC !== undefined ? companyScreens(me.company_code).orderStory : undefined
 }
 
 // 회사 표시. 로그인 전에는 회사 코드를 모른다(공개 응답은 회사 이름·데이터 종류뿐이다).

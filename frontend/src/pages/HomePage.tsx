@@ -1,5 +1,6 @@
 // 역할별 첫 화면: 로그인하면 내 역할이 지금 할 일이 묶음으로 보인다. 줄마다 바로 처리하러 가는 단추가 있다.
 // 묶음과 줄은 서버(/flow/home)가 역할에 맞게 준다. 이 화면에는 회사별 값이 없다.
+import { PlayCircleFilled } from '@ant-design/icons'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Col, Flex, Row, Typography } from 'antd'
 import { Fragment } from 'react'
@@ -7,6 +8,7 @@ import { useNavigate } from 'react-router'
 import { apiFetch, errorMessage } from '../api/client'
 import { useMe } from '../auth/context'
 import { LATE_COLOR, WorkBoard } from '../components/WorkBoard'
+import { ORDER_STORY_PATH, orderStoryFor } from '../companies'
 
 interface HomeRow {
   key: string
@@ -40,8 +42,14 @@ export function HomePage() {
   const navigate = useNavigate()
   const home = useQuery({ queryKey: ['flow', 'home'], queryFn: () => apiFetch<Home>('/flow/home') })
   const sections = home.data?.sections ?? []
+  const story = orderStoryFor(me)
   return (
     <Flex vertical gap={12}>
+      {story && (
+        <Button type="primary" size="large" icon={<PlayCircleFilled />} style={{ alignSelf: 'flex-start', height: 52, fontSize: 20, fontWeight: 700 }} onClick={() => void navigate(ORDER_STORY_PATH)}>
+          {story.label}
+        </Button>
+      )}
       <Flex justify="space-between" align="baseline" wrap gap={8}>
         <Typography.Title level={4} style={{ margin: 0 }}>
           {me.display_name} 님이 지금 할 일
